@@ -55,7 +55,7 @@ class ServiceSmokeTest {
         assertEquals(200, health.statusCode());
         assertEquals(200, installation.statusCode());
         assertTrue(installation.body().contains("\"databaseVersion\":\"17\""));
-        assertTrue(installation.body().contains("\"providerCount\":9"));
+        assertTrue(installation.body().contains("\"providerCount\":10"));
         assertTrue(installation.body().contains("\"dryRun\":\"DRY_RUN\""));
         assertTrue(health.body().contains("UP"));
         assertEquals(200, info.statusCode());
@@ -67,6 +67,7 @@ class ServiceSmokeTest {
         assertTrue(providers.body().contains("wepush.bot.dingtalk"));
         assertTrue(providers.body().contains("wepush.bot.wecom"));
         assertTrue(providers.body().contains("wepush.sms.aliyun"));
+        assertTrue(providers.body().contains("wepush.sms.ksyun"));
         assertTrue(providers.body().contains("wepush.wechat.official"));
         assertTrue(providers.body().contains("wepush.wechat.mini"));
         assertTrue(providers.body().contains("wepush.wecom.app"));
