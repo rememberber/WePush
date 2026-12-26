@@ -225,6 +225,9 @@ class ControlPlaneApiTest {
         JsonNode firstResultPage = accepted(get(itemPath + "?limit=1"), 200);
         assertEquals(1, firstResultPage.get("items").size());
         assertEquals("SUCCEEDED", firstResultPage.at("/items/0/state").textValue());
+        assertEquals("VALIDATED", firstResultPage.at("/items/0/submissionStatus").textValue());
+        assertEquals("NOT_APPLICABLE", firstResultPage.at("/items/0/deliveryStatus").textValue());
+        assertEquals("", firstResultPage.at("/items/0/receiptReference").textValue());
         assertTrue(firstResultPage.at("/page/hasMore").booleanValue());
         String cursor = firstResultPage.at("/page/nextCursor").textValue();
         JsonNode secondResultPage = accepted(get(itemPath + "?limit=1&cursor=" + cursor), 200);
@@ -295,6 +298,16 @@ class ControlPlaneApiTest {
         assertEquals(1, partial.at("/counters/failed").longValue());
 
         String retryBase = "/api/v1/workspaces/ws_default/runs/" + liveRun.get("id").textValue();
+        JsonNode liveItems = accepted(get(retryBase + "/items"), 200);
+        boolean sawAcceptance = false;
+        for (JsonNode item : liveItems.get("items")) {
+            if ("SUCCEEDED".equals(item.path("state").asText())) {
+                sawAcceptance = true;
+                assertEquals("ACCEPTED", item.path("submissionStatus").asText());
+                assertEquals("NOT_VERIFIED", item.path("deliveryStatus").asText());
+            }
+        }
+        assertTrue(sawAcceptance);
         JsonNode retryPreview = accepted(post(retryBase + "/retry-confirmation",
                 "{\"states\":[\"FAILED\"]}", null), 200);
         assertEquals(1, retryPreview.get("itemCount").longValue());
@@ -336,6 +349,26 @@ class ControlPlaneApiTest {
             assertTrue(eventFrame.contains("event:RUN_CREATED"));
             assertTrue(eventFrame.contains("\"total\":2"));
         }
+    }
+
+    @Test
+    void largeAudiencePreviewAndCommitDeduplicatesAcrossPersistenceBatches() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        StringBuilder csv = new StringBuilder("itemId,mobile\n");
+        for (int row = 0; row < 10_000; row++) csv.append("qa-").append(row).append(",test").append(row).append('\n');
+        csv.append("qa-0,duplicate\n,missing\n");
+        String base = "/api/v1/workspaces/ws_default/audience-imports";
+        JsonNode preview = accepted(multipart(base, Map.of("name", "QA large " + suffix, "format", "CSV",
+                "itemIdColumn", "itemId", "fieldMapping", "{\"mobile\":\"mobile\"}"),
+                "qa.csv", csv.toString()), 201);
+        assertEquals(10_002, preview.path("totalRows").longValue());
+        assertEquals(10_000, preview.path("acceptedRows").longValue());
+        assertEquals(2, preview.path("rejectedRows").longValue());
+        assertEquals(1, preview.path("duplicateRows").longValue());
+        String commit = base + "/" + preview.path("id").asText() + "/commit";
+        JsonNode created = accepted(post(commit, "{}", null), 200);
+        assertEquals(10_000, created.path("recordCount").longValue());
+        assertEquals(created.path("snapshotId"), accepted(post(commit, "{}", null), 200).path("snapshotId"));
     }
 
     private JsonNode accepted(HttpResponse<String> response, int expectedStatus) throws Exception {

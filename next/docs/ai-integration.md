@@ -47,19 +47,20 @@ Desktop 的 **导出通用 MCP 配置** 会准备本机运行文件并打开 JSO
 
 | 工具 | 能力 |
 | --- | --- |
-| `wepush_system_info` | 测试连接、版本及当前 Workspace |
+| `wepush_session` / `wepush_system_info` | 测试连接、版本、当前 Workspace 角色和可执行操作，不返回身份令牌或其他 Workspace |
 | `wepush_list_providers` / `wepush_provider_schema` | 发现渠道与账号、消息、收件人 Schema |
 | `wepush_list_resources` / `wepush_get_resource` | 分页查询或读取账号、消息、受众、任务及 Run |
 | `wepush_create_message` / `wepush_create_audience` / `wepush_create_job` | 创建草稿及任务，不发送 |
 | `wepush_dry_run` | 执行测试运行 |
 | `wepush_prepare_run` / `wepush_send_run` | 预览正式发送并使用确认令牌创建 Run |
+| `wepush_run_summary` | 查询 Run 状态、计数及受理/真实送达语义 |
 | `wepush_run_results` / `wepush_run_command` | 查询逐条结果、暂停、恢复或取消 |
 
-先读取现有资源及渠道 Schema，准备消息、受众、任务，再执行 Dry Run。大于 1000 条的受众使用 WePush CSV/TXT 导入。账号、密钥、调度和失败重发在本版本仍由 WePush 界面管理。
+先用 wepush_session 核对当前 Workspace 角色；VIEWER 仅查询，写操作预检需要 OPERATOR 或 ADMIN（旧 Service 没有 session 接口时角色为未知，由服务端继续强制授权）。账号查询不输出配置或密钥。再读取现有资源及渠道 Schema，准备消息、受众、任务，再执行 Dry Run。大于 1000 条的受众使用 WePush CSV/TXT 导入。账号、密钥、调度和失败重发在本版本仍由 WePush 界面管理。
 
-正式发送需要先取得预览、核对消息内容和受众，然后在用户授权范围内提交 `confirmationToken`、同一个 `idempotencyKey` 和 `userConfirmed: true`。`userConfirmed` 是供助手表达已有授权的参数，不是独立的人工身份验证；实际权限和令牌有效性由 Service 校验。
+正式发送需要先取得预览、核对消息内容和受众，然后在用户授权范围内提交 `confirmationToken`、同一个 `idempotencyKey` 和 `userConfirmed: true`。`userConfirmed` 是供助手表达已有授权的参数，不是独立的人工身份验证；实际权限和令牌有效性由 Service 校验。1.5.0 将预览令牌与唯一幂等键绑定，CLI/Skill 跨进程也只能使用同一配对；升级后旧预览若从未发送可重新准备，超时或已发送的旧预览必须先核对已有 Run，不得更换键重发。
 
-返回 Run ID 表示已创建运行，不表示收件人已收到消息。应继续查询 Run 状态和结果。网络超时不自动重试；需要重试时复用原幂等键与请求内容。`UNKNOWN` 不等于失败，不自动重发。
+返回 Run ID 表示已创建运行，不表示收件人已收到消息；SUCCEEDED 在 Dry Run 中仅表示验证通过，在真实 Run 中表示渠道受理或操作成功，不保证送达。应继续查询 Run 状态和结果。网络超时不自动重试；需要重试时复用原幂等键与请求内容。`UNKNOWN` 不等于失败，不自动重发。
 
 Skill 在 MCP 不可用时可以直接调用同一套工具：
 

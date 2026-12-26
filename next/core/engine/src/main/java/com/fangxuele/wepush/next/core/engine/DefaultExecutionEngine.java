@@ -379,28 +379,32 @@ public final class DefaultExecutionEngine implements ExecutionEngine {
             Instant itemDeadline = minimum(
                     ports.clock().now().plus(spec.policies().timeout().itemTimeout()), runDeadline);
             int attempt = 0;
-            ProviderResult result;
+            ProviderResult result = null;
             while (true) {
-                attempt++;
-                if (cancelled.get()) {
-                    return attempt == 1 ? unsent(recipient) : unknownAfterCancellation(recipient, attempt - 1);
+                if (cancelled.get() || !ports.clock().now().isBefore(itemDeadline)) {
+                    if (attempt == 0) return unsent(recipient, cancelled.get()
+                            ? "CANCELLED_BEFORE_SEND" : "DEADLINE_BEFORE_SEND");
+                    break;
                 }
-                rateGate.acquire();
-                result = invokeProvider(recipient, attempt, itemDeadline);
-                boolean canRetry = result.retryable()
+                if (!rateGate.acquire(itemDeadline, cancelled::get) || cancelled.get()
+                        || !ports.clock().now().isBefore(itemDeadline)) {
+                    if (attempt == 0) return unsent(recipient, cancelled.get()
+                            ? "CANCELLED_BEFORE_SEND" : "DEADLINE_BEFORE_SEND");
+                    break;
+                }
+                if (attempt > 0) retried.increment();
+                result = invokeProvider(recipient, ++attempt, itemDeadline);
+                // An ambiguous submission may already have reached the provider.
+                // Never automatically repeat it, even if a plugin marks it retryable.
+                boolean canRetry = result.outcome() == ItemState.FAILED && result.retryable()
                         && attempt < retryPolicy.maxAttempts()
                         && ports.clock().now().isBefore(itemDeadline)
                         && !cancelled.get();
-                if (!canRetry) {
-                    break;
-                }
-                retried.increment();
+                if (!canRetry) break;
                 Duration delay = result.retryAfter() == null
                         ? retryDelay(retryPolicy, attempt)
                         : result.retryAfter();
-                if (ports.clock().now().plus(delay).isAfter(itemDeadline)) {
-                    break;
-                }
+                if (!ports.clock().now().plus(delay).isBefore(itemDeadline)) break;
                 ports.clock().sleep(delay);
             }
             Map<String, String> metadata = new LinkedHashMap<>(result.metadata());
@@ -418,18 +422,14 @@ public final class DefaultExecutionEngine implements ExecutionEngine {
             ProviderSendRequest request = new ProviderSendRequest(
                     spec.runId(), recipient.itemId(), attempt, recipient, spec.messageConfig(),
                     spec.runId() + ":" + recipient.itemId(), itemDeadline);
-            Future<ProviderResult> call = executor.submit(() -> invokeSession(request));
             long remainingNanos = Duration.between(ports.clock().now(), itemDeadline).toNanos();
-            if (remainingNanos <= 0) {
-                call.cancel(true);
-                return timeoutResult();
-            }
+            if (remainingNanos <= 0) return timeoutResult();
+            Future<ProviderResult> call = executor.submit(() -> invokeSession(request));
             try {
                 ProviderResult result = call.get(remainingNanos, TimeUnit.NANOSECONDS);
                 if (result == null) {
-                    return ProviderResult.failure(
-                            "PROVIDER_NULL_RESULT", ErrorCategory.INTERNAL, false,
-                            "Provider returned no result");
+                    return new ProviderResult(ItemState.UNKNOWN, "PROVIDER_NULL_RESULT",
+                            ErrorCategory.INTERNAL, false, null, "Provider returned no result", "", Map.of());
                 }
                 return result;
             } catch (TimeoutException exception) {
@@ -437,9 +437,9 @@ public final class DefaultExecutionEngine implements ExecutionEngine {
                 return timeoutResult();
             } catch (ExecutionException exception) {
                 Throwable cause = exception.getCause();
-                return ProviderResult.failure(
-                        "PROVIDER_EXCEPTION", ErrorCategory.INTERNAL, false,
-                        cause == null ? "Provider call failed" : cause.getClass().getSimpleName());
+                return new ProviderResult(ItemState.UNKNOWN, "PROVIDER_EXCEPTION", ErrorCategory.INTERNAL,
+                        false, null, cause == null ? "Provider call failed" : cause.getClass().getSimpleName(),
+                        "", Map.of());
             } catch (InterruptedException exception) {
                 call.cancel(true);
                 throw exception;
@@ -456,23 +456,19 @@ public final class DefaultExecutionEngine implements ExecutionEngine {
         }
 
         private ProviderResult timeoutResult() {
-            boolean retryable = spec.policies().retry().retryTimeouts();
             return new ProviderResult(
-                    ItemState.UNKNOWN, "ITEM_TIMEOUT", ErrorCategory.TIMEOUT, retryable,
+                    ItemState.UNKNOWN, "ITEM_TIMEOUT", ErrorCategory.TIMEOUT, false,
                     null, "Provider result is unknown after timeout", "", Map.of());
         }
 
         private ItemResult unsent(RecipientRecord recipient) {
-            return new ItemResult(
-                    spec.runId(), recipient.itemId(), 0, ItemState.UNSENT,
-                    "CANCELLED_BEFORE_SEND", "", "", ports.clock().now(), Map.of());
+            return unsent(recipient, "CANCELLED_BEFORE_SEND");
         }
 
-        private ItemResult unknownAfterCancellation(RecipientRecord recipient, int attempts) {
+        private ItemResult unsent(RecipientRecord recipient, String code) {
             return new ItemResult(
-                    spec.runId(), recipient.itemId(), attempts, ItemState.UNKNOWN,
-                    "CANCELLED_IN_FLIGHT", "Provider outcome may be unknown", "",
-                    ports.clock().now(), Map.of());
+                    spec.runId(), recipient.itemId(), 0, ItemState.UNSENT,
+                    code, "", "", ports.clock().now(), Map.of());
         }
 
         private void persistResult(ItemResult result) {
@@ -712,18 +708,21 @@ public final class DefaultExecutionEngine implements ExecutionEngine {
             this.clock = clock;
         }
 
-        private synchronized void acquire() throws InterruptedException {
-            if (!limited) {
-                return;
+        private synchronized boolean acquire(Instant deadline, java.util.function.BooleanSupplier cancelled)
+                throws InterruptedException {
+            while (true) {
+                Instant now = clock.now();
+                if (cancelled.getAsBoolean() || !now.isBefore(deadline)) return false;
+                if (!limited) return true;
+                if (nextPermit == null || !nextPermit.isAfter(now)) {
+                    nextPermit = now.plus(interval);
+                    return true;
+                }
+                if (!nextPermit.isBefore(deadline)) return false;
+                // Bound sleep so a cancelled Run does not wait for a distant permit.
+                Duration wait = Duration.between(now, nextPermit);
+                clock.sleep(wait.compareTo(Duration.ofMillis(100)) > 0 ? Duration.ofMillis(100) : wait);
             }
-            Instant now = clock.now();
-            if (nextPermit == null || !nextPermit.isAfter(now)) {
-                nextPermit = now.plus(interval);
-                return;
-            }
-            Duration wait = Duration.between(now, nextPermit);
-            nextPermit = nextPermit.plus(interval);
-            clock.sleep(wait);
         }
     }
 

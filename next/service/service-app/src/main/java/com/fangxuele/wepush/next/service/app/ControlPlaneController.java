@@ -344,7 +344,7 @@ final class ControlPlaneController {
             @RequestParam(defaultValue = "100") int limit) {
         RunResultApplicationService.Page page = results.page(
                 new WorkspaceId(workspaceId), runId, cursor, limit);
-        return new ControlPlaneApi.RunItemResultPage(page.items().stream().map(this::result).toList(),
+        return new ControlPlaneApi.RunItemResultPage(page.items().stream().map(item -> result(item, page.dryRun())).toList(),
                 new ControlPlaneApi.CursorPage(page.nextCursor(), page.hasMore()));
     }
 
@@ -425,10 +425,12 @@ final class ControlPlaneController {
                 value.updatedAt(), value.version());
     }
 
-    private ControlPlaneApi.RunItemResultResponse result(RunItemResultRecord value) {
+    private ControlPlaneApi.RunItemResultResponse result(RunItemResultRecord value, boolean dryRun) {
+        Object metadata = json.read(value.metadata(), Object.class);
+        var evidence = com.fangxuele.wepush.next.service.application.RunDeliveryEvidence.from(value, dryRun, metadata);
         return new ControlPlaneApi.RunItemResultResponse(value.runId(), value.itemId(), value.attempts(),
                 value.state().name(), value.providerCode(), value.diagnostic(), value.externalRequestId(),
-                value.completedAt(), json.read(value.metadata(), Object.class));
+                value.completedAt(), metadata, evidence.submissionStatus(), evidence.deliveryStatus(), evidence.receiptReference());
     }
 
     private ControlPlaneApi.RunResponse run(RunDefinition value) {

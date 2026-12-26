@@ -1,0 +1,12 @@
+# Merge into your private Prometheus configuration; restrict the scrape network.
+global:
+  scrape_interval: 15s
+rule_files:
+  - /etc/prometheus/wepush-alerts.yaml
+scrape_configs:
+  - job_name: wepush-next
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["service-1:18990", "service-2:18990"]
+  # For Kubernetes prefer a PodMonitor or pod discovery, not a load-balanced
+  # Service target: each individual Service JVM should be monitored.

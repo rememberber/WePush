@@ -1,0 +1,21 @@
+name: wepush-next
+services:
+  service:
+    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.5.0}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEPUSH_HTTP_PORT:-18990}:18990"
+    environment:
+      WEPUSH_MODE: standalone
+      WEPUSH_EXECUTION_MODE: embedded
+      WEPUSH_DATABASE_KIND: sqlite
+      WEPUSH_ARTIFACT_KIND: local
+      WEPUSH_SECURITY_ENABLED: "true"
+      WEPUSH_BOOTSTRAP_TOKEN: ${WEPUSH_BOOTSTRAP_TOKEN:?set a random bootstrap token}
+    volumes:
+      - service-data:/var/lib/wepush-next
+    stop_grace_period: 45s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+volumes:
+  service-data:

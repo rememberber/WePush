@@ -212,6 +212,9 @@ export interface RunItemResult {
   externalRequestId: string;
   completedAt: string;
   metadata: Record<string, unknown>;
+  submissionStatus?: "VALIDATED" | "ACCEPTED" | "FAILED" | "UNKNOWN" | "UNSENT" | "SKIPPED";
+  deliveryStatus?: "NOT_APPLICABLE" | "NOT_VERIFIED" | "UNKNOWN";
+  receiptReference?: string;
 }
 
 export interface RunItemResultPage {

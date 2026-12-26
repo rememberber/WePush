@@ -32,19 +32,41 @@ spec:
       labels:
         app.kubernetes.io/name: wepush-next-service
     spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      # Secret projection may be root-owned/group-readable, but the Service
+      # explicitly rejects group/other access to the Agent CA key.
+      initContainers:
+        - name: prepare-private-ca
+          image: ghcr.io/rememberber/wepush-next-service:1.5.0
+          command: ["sh", "-ec", "umask 077; rm -f /target/ca-key.pem /target/ca-certificate.pem; cp /source/ca-key.pem /target/ca-key.pem; cp /source/ca-certificate.pem /target/ca-certificate.pem; chmod 0400 /target/ca-key.pem /target/ca-certificate.pem"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: agent-ca-source, mountPath: /source, readOnly: true }
+            - { name: agent-ca, mountPath: /target }
       containers:
         - name: service
-          image: ghcr.io/rememberber/wepush-next-service:1.4.0
+          image: ghcr.io/rememberber/wepush-next-service:1.5.0
           ports:
             - { name: http, containerPort: 18990 }
             - { name: agent-grpc, containerPort: 19090 }
           envFrom:
             - configMapRef: { name: wepush-next }
             - secretRef: { name: wepush-next-secrets }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet: { path: /actuator/health/readiness, port: http }
             initialDelaySeconds: 10
@@ -61,16 +83,19 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: tmp, mountPath: /tmp }
+            - { name: tmp, mountPath: /var/lib/wepush-next/tmp }
             - { name: agent-ca, mountPath: /var/lib/wepush/agent-ca, readOnly: true }
             - { name: agent-tls, mountPath: /var/lib/wepush/tls, readOnly: true }
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: agent-ca-source
+          secret: { secretName: wepush-next-agent-ca, defaultMode: 288 }
         - name: agent-ca
-          secret: { secretName: wepush-next-agent-ca }
+          emptyDir: { medium: Memory }
+
         - name: agent-tls
-          secret: { secretName: wepush-next-agent-tls }
+          secret: { secretName: wepush-next-agent-tls, defaultMode: 288 }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

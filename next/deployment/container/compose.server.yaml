@@ -5,15 +5,15 @@ services:
     depends_on: [service-1, service-2]
     volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
     ports:
-      - "127.0.0.1:18990:18990"
-      - "19090:19090"
+      - "127.0.0.1:${WEPUSH_HTTP_PORT:-18990}:18990"
+      - "127.0.0.1:${WEPUSH_GRPC_PORT:-19090}:19090"
   postgres:
     image: postgres:18-alpine
     environment:
       POSTGRES_DB: wepush
       POSTGRES_USER: wepush
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    volumes: ["postgres-data:/var/lib/postgresql"]
     healthcheck: {test: [CMD-SHELL, "pg_isready -U wepush"], interval: 5s, timeout: 3s, retries: 20}
   minio:
     image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
@@ -38,7 +38,10 @@ services:
       - ./secrets:/source:ro
       - service-secrets:/target
   service-1: &service
-    build: {context: ../.., dockerfile: deployment/container/service.Dockerfile}
+    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.5.0}
+    stop_grace_period: 45s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
     depends_on:
       postgres: {condition: service_healthy}
       minio-init: {condition: service_completed_successfully}

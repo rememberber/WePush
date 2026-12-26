@@ -54,6 +54,7 @@ done
 grep -q "version: $version" service/service-api/src/main/resources/openapi/openapi.yaml
 grep -q "当前版本：\`$version\`" README.md
 scripts/verify-compatibility.sh
+node scripts/verify-ui-boundaries.mjs
 
 required_files=(
   UNSIGNED-NOTICE.md

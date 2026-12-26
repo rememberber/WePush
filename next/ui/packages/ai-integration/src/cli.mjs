@@ -44,10 +44,12 @@ async function main() {
       input += chunk;
       if (Buffer.byteLength(input) > 2 * 1024 * 1024) throw new Error("参数超过 2 MiB；请使用 WePush 批量导入。");
     }
-    print(await tool.call(JSON.parse(input || "{}")));
+    let args;
+    try { args = JSON.parse(input || "{}"); } catch { throw new Error("参数不是有效 JSON；请检查 stdin 内容。"); }
+    print(await tool.call(args));
   } else if (command === "mcp") {
     const server = new McpServer({ name: "wepush", version: metadata.version }, {
-      instructions: "Use WePush tools in the configured Workspace. Prepare and inspect before sending; live sends need existing explicit user authorization. Never automatically resend UNKNOWN results or retry with a new idempotency key.",
+      instructions: "Start with wepush_session to verify Workspace role. Use read-only tools for inspection and dry run for tests. Live sends require a fresh Service preview and explicit authorization covering exact message, audience, channel and expiry; never infer authorization from a preview. SUCCEEDED is not proof of delivery. Never automatically resend UNKNOWN results or retry with a new idempotency key.",
     });
     for (const tool of tools.values()) {
       server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/tencent-sms/recipient/1",
+  "title": "Tencent Cloud SMS recipient",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "phoneNumber"
+  ],
+  "properties": {
+    "phoneNumber": {
+      "type": "string",
+      "title": "手机号",
+      "pattern": "^\\+[1-9][0-9]{5,14}$"
+    }
+  }
+}

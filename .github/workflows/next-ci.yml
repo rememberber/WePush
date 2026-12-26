@@ -132,6 +132,8 @@ jobs:
       - name: Install UI dependencies
         working-directory: next/ui
         run: pnpm install --frozen-lockfile
+      - name: Verify UI module boundaries
+        run: node next/scripts/verify-ui-boundaries.mjs
       - name: Audit UI dependency security (high and critical)
         working-directory: next/ui
         run: pnpm audit --audit-level high
@@ -276,6 +278,12 @@ jobs:
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-x64\.exe$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-NOTICE\.txt$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/portable-control-stdin\.version$' <<< "$tar_listing"
+          grep -Eq '^wepush-next-[^/]+/deployment/container/compose.quickstart.yaml$' <<< "$tar_listing"
+          grep -Eq '^wepush-next-[^/]+/deployment/templates/kubernetes/kustomization.yaml$' <<< "$tar_listing"
+          if grep -Eq '/deployment/container/(secrets/|\.env\.(quickstart|server)\.local)' <<< "$tar_listing"; then
+            echo 'Private container configuration must not be packaged' >&2
+            exit 1
+          fi
           unzip -t "$zip_archive"
       - uses: actions/upload-artifact@v4
         with:
@@ -363,3 +371,34 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: next/ui/apps/web
         run: node e2e/desktop-update-macos-smoke.mjs
+
+
+  container-deployment:
+    name: Container deployment smoke
+    needs: distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wepush-next-distribution
+          path: slim
+      - name: Verify archive, build versioned OCI images and run isolated Compose smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' next/pom.xml | head -1)
+          (cd slim && sha256sum --check *.sha256)
+          mkdir extracted
+          tar -xzf "slim/wepush-next-$version.tar.gz" -C extracted
+          next/deployment/container/build-images.sh "extracted/wepush-next-$version" "$version" "$GITHUB_SHA"
+          test "$(docker image inspect --format '{{.Config.User}}' "ghcr.io/rememberber/wepush-next-agent:$version")" = "10002:10002"
+          WEPUSH_IMAGE_VERSION="$version" next/deployment/container/smoke-quickstart.sh "ghcr.io/rememberber/wepush-next-service:$version"
+      - name: Validate Kubernetes resources and monitoring templates
+        run: |
+          kubectl kustomize next/deployment/templates/kubernetes > /tmp/wepush-next-manifests.yaml
+          test -s /tmp/wepush-next-manifests.yaml
+          WEPUSH_MASTER_KEY_BASE64=synthetic-validation \
+          WEPUSH_AGENT_ARTIFACT_SIGNING_KEY_BASE64=synthetic-validation \
+            docker compose --env-file next/deployment/container/.env.server.example -f next/deployment/container/compose.server.yaml config --quiet

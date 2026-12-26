@@ -94,6 +94,9 @@ jobs:
       - name: Verify Java, PostgreSQL, S3 and build distributions
         working-directory: next
         run: ./mvnw --batch-mode --no-transfer-progress verify
+      - name: Verify MCP against isolated Service
+        working-directory: next/ui
+        run: pnpm --filter @wepush-next/ai-integration test:service
       - name: Build, sign and verify carrier provider plugins
         working-directory: next
         shell: bash
@@ -145,6 +148,12 @@ jobs:
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-x64\.exe$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-NOTICE\.txt$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/portable-control-stdin\.version$' <<< "$tar_listing"
+          grep -Eq '^wepush-next-[^/]+/deployment/container/compose.quickstart.yaml$' <<< "$tar_listing"
+          grep -Eq '^wepush-next-[^/]+/deployment/templates/kubernetes/kustomization.yaml$' <<< "$tar_listing"
+          if grep -Eq '/deployment/container/(secrets/|\.env\.(quickstart|server)\.local)' <<< "$tar_listing"; then
+            echo 'Private container configuration must not be packaged' >&2
+            exit 1
+          fi
           unzip -t "wepush-next-${{ steps.metadata.outputs.version }}.zip"
       - name: Stage distribution assets
         env:
@@ -350,9 +359,66 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  container-images:
+    name: Publish versioned container images
+    needs: [distribution, desktop, runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wepush-next-distribution
+          path: slim
+      - name: Prepare verified distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#next-v}
+          (cd slim && sha256sum --check *.sha256)
+          mkdir extracted
+          tar -xzf "slim/wepush-next-$version.tar.gz" -C extracted
+          next/deployment/container/build-images.sh "extracted/wepush-next-$version" "$version" "$GITHUB_SHA"
+          WEPUSH_IMAGE_VERSION="$version" next/deployment/container/smoke-quickstart.sh "ghcr.io/rememberber/wepush-next-service:$version"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Publish version-only tags to repository GHCR packages
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#next-v}
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for component in service agent; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wepush-next-$component:$version"
+            # Failed releases can be retried without overwriting existing version tags.
+            if docker buildx imagetools inspect "$image" > /tmp/image-platforms 2>/tmp/image-error; then
+              grep -Fq 'linux/amd64' /tmp/image-platforms
+              grep -Fq 'linux/arm64' /tmp/image-platforms
+              docker pull --platform linux/amd64 "$image"
+              test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+              test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$version"
+              echo "Existing verified image retained: $image"
+              continue
+            elif ! grep -Eiq 'manifest unknown|not found' /tmp/image-error; then
+              cat /tmp/image-error >&2
+              exit 1
+            fi
+            docker buildx build --platform linux/amd64,linux/arm64 --push \
+              --build-arg "VERSION=$version" --build-arg "REVISION=$GITHUB_SHA" \
+              --file "next/deployment/container/$component.Dockerfile" \
+              --tag "$image" "extracted/wepush-next-$version"
+            docker buildx imagetools inspect "$image"
+          done
+          docker logout ghcr.io
+
   publish:
     name: Publish GitHub Release
-    needs: [distribution, desktop, runtime]
+    needs: [distribution, desktop, runtime, container-images]
     runs-on: ubuntu-latest
     permissions:
       contents: write

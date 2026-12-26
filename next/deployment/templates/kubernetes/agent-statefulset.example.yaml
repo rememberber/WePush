@@ -1,0 +1,65 @@
+# Optional Agent; create enrollment token Secret before applying. Do not scale
+# a single token to multiple pods; enroll each identity independently.
+apiVersion: v1
+kind: Service
+metadata:
+  name: wepush-next-agent
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: wepush-next-agent
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wepush-next-agent
+spec:
+  serviceName: wepush-next-agent
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wepush-next-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wepush-next-agent
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: ghcr.io/rememberber/wepush-next-agent:1.5.0
+          env:
+            - name: WEPUSH_AGENT_ID
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: WEPUSH_SERVICE_HOST
+              value: wepush-next
+            - name: WEPUSH_SERVICE_BASE_URL
+              value: https://wepush.example.com
+            - name: WEPUSH_AGENT_GRPC_PLAINTEXT
+              value: "false"
+            - name: WEPUSH_AGENT_ENROLLMENT_TOKEN
+              valueFrom: { secretKeyRef: { name: wepush-next-agent-enrollment, key: token } }
+          command: ["sh", "-ec"]
+          args:
+            - "umask 077; mkdir -p /var/lib/wepush-next-agent/tmp /var/lib/wepush-next-agent/plugins/active; exec java $WEPUSH_JAVA_OPTS -jar /opt/wepush-next/wepush-next-agent.jar"
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/wepush-next-agent }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 2Gi } }

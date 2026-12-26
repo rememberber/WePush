@@ -87,6 +87,97 @@ class DefaultExecutionEngineTest {
     }
 
     @Test
+    void ambiguousProviderResultAndThrownExceptionAreNotRetried() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        TestProvider provider = new TestProvider((request, token) -> {
+            calls.incrementAndGet();
+            if (request.itemId().equals("item-0")) return new ProviderResult(
+                    ItemState.UNKNOWN, "CONNECTION_DROPPED", ErrorCategory.TIMEOUT,
+                    true, Duration.ZERO, "response lost", "", Map.of());
+            throw new java.io.IOException("connection lost after submit");
+        });
+        TestPorts ports = new TestPorts(recipients(2));
+        try (DefaultExecutionEngine engine = new DefaultExecutionEngine(List.of(provider))) {
+            RunSummary summary = engine.start(spec("ambiguous", policies(1, 3)), ports.executionPorts())
+                    .completion().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(2, calls.get());
+            assertEquals(2, summary.unknown());
+            assertEquals(0, summary.retried());
+        }
+    }
+
+    @Test
+    void rateLimitBeyondItemDeadlineDoesNotInvokeProviderOrInventAnAttempt() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        TestProvider provider = new TestProvider((request, token) -> {
+            calls.incrementAndGet();
+            return ProviderResult.success("OK", request.itemId());
+        });
+        TestPorts ports = new TestPorts(recipients(2));
+        ExecutionPolicies policy = new ExecutionPolicies(
+                new ExecutionPolicies.ConcurrencyPolicy(1, 1, 1),
+                new ExecutionPolicies.RateLimitPolicy(1, Duration.ofSeconds(30)),
+                new ExecutionPolicies.RetryPolicy(3, Duration.ZERO, Duration.ZERO, 1.0, 0.0, false),
+                new ExecutionPolicies.TimeoutPolicy(Duration.ofSeconds(3), Duration.ofSeconds(10)),
+                new ExecutionPolicies.ResultPolicy(false, 2));
+        try (DefaultExecutionEngine engine = new DefaultExecutionEngine(List.of(provider))) {
+            RunSummary summary = engine.start(spec("throttle-deadline", policy), ports.executionPorts())
+                    .completion().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(1, calls.get());
+            assertEquals(1, summary.succeeded());
+            assertEquals(1, summary.unsent());
+            assertEquals(0, summary.unknown());
+        }
+    }
+
+    @Test
+    void rateLimitRetryAfterBeyondDeadlineDoesNotCountAnUnmadeRetry() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        TestProvider provider = new TestProvider((request, token) -> {
+            calls.incrementAndGet();
+            return new ProviderResult(ItemState.FAILED, "LIMIT", ErrorCategory.RATE_LIMITED,
+                    true, Duration.ofSeconds(30), "", "", Map.of());
+        });
+        TestPorts ports = new TestPorts(recipients(1));
+        try (DefaultExecutionEngine engine = new DefaultExecutionEngine(List.of(provider))) {
+            RunSummary summary = engine.start(spec("throttle-retry", policies(1, 3)), ports.executionPorts())
+                    .completion().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(1, calls.get());
+            assertEquals(1, summary.failed());
+            assertEquals(0, summary.retried());
+        }
+    }
+
+    @Test
+    void simulatedSleepWakeWallClockJumpExpiresRetryBudgetWithoutResend() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicReference<>(Instant.now());
+        ExecutionClock clock = new ExecutionClock() {
+            public Instant now() { return now.get(); }
+            public void sleep(Duration duration) { now.updateAndGet(value -> value.plus(duration).plusSeconds(60)); }
+        };
+        AtomicInteger calls = new AtomicInteger();
+        TestProvider provider = new TestProvider((request, token) -> {
+            calls.incrementAndGet();
+            return new ProviderResult(ItemState.FAILED, "LIMIT", ErrorCategory.RATE_LIMITED,
+                    true, Duration.ofMillis(1), "", "", Map.of());
+        });
+        TestPorts ports = new TestPorts(recipients(1));
+        ExecutionPolicies policy = new ExecutionPolicies(
+                new ExecutionPolicies.ConcurrencyPolicy(1, 1, 1),
+                ExecutionPolicies.RateLimitPolicy.unlimited(),
+                new ExecutionPolicies.RetryPolicy(3, Duration.ZERO, Duration.ZERO, 1.0, 0.0, false),
+                new ExecutionPolicies.TimeoutPolicy(Duration.ofSeconds(5), Duration.ofMinutes(2)),
+                new ExecutionPolicies.ResultPolicy(false, 2));
+        try (DefaultExecutionEngine engine = new DefaultExecutionEngine(List.of(provider))) {
+            RunSummary summary = engine.start(spec("sleep-wake", policy), ports.executionPorts(clock))
+                    .completion().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(1, calls.get());
+            assertEquals(1, summary.failed());
+            assertEquals(0, summary.retried());
+        }
+    }
+
+    @Test
     void commandsAreIdempotentAndCancellationLeavesUnstartedRecipientsUnsent() throws Exception {
         CountDownLatch enteredProvider = new CountDownLatch(1);
         TestProvider provider = new TestProvider((request, token) -> {
@@ -371,7 +462,9 @@ class DefaultExecutionEngineTest {
             this.recipients = List.copyOf(recipients);
         }
 
-        private ExecutionPorts executionPorts() {
+        private ExecutionPorts executionPorts() { return executionPorts(ExecutionClock.system()); }
+
+        private ExecutionPorts executionPorts(ExecutionClock clock) {
             AtomicInteger cursor = new AtomicInteger();
             RecipientSource source = new RecipientSource() {
                 @Override
@@ -418,7 +511,7 @@ class DefaultExecutionEngineTest {
                     resultSink,
                     ArtifactSink.none(),
                     eventSink,
-                    ExecutionClock.system());
+                    clock);
         }
     }
 }

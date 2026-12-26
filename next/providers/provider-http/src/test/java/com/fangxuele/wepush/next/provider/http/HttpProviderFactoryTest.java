@@ -77,6 +77,33 @@ class HttpProviderFactoryTest {
     }
 
     @Test
+    void submittedLoopbackRequestWithLostResponseIsUnknownNotDelivered() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/notify", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            calls.incrementAndGet();
+            // Simulate the remote accepting bytes before losing its response.
+            exchange.close();
+        });
+        server.start();
+        try {
+            ConfigDocument account = json("account", """
+                    {"baseUrl":"http://127.0.0.1:%d","allowPrivateAddresses":true,"connectTimeout":"PT2S"}
+                    """.formatted(server.getAddress().getPort()));
+            ConfigDocument message = json("message", """
+                    {"method":"POST","path":"/notify","bodyTemplate":"{}"}
+                    """);
+            ProviderResult result = send(account, message, recipient(), false);
+            assertEquals(1, calls.get());
+            assertEquals(com.fangxuele.wepush.next.core.api.ItemState.UNKNOWN, result.outcome());
+            assertFalse(result.retryable());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void blocksLoopbackTargetsByDefault() throws Exception {
         ConfigDocument account = json("account", """
                 {"baseUrl":"http://127.0.0.1:9"}

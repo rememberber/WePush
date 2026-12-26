@@ -1,2 +1,3 @@
 /secrets/
 /.env.server.local
+/.env.quickstart.local

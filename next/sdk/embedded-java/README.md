@@ -13,7 +13,7 @@ Embedded Java SDK 让 Java 应用在自己的 JVM 进程内直接运行 WePush C
 
 它刻意不包含 Service API、数据库、Spring、Agent、调度器、多租户控制面和 Provider 插件发现。应用只获得执行内核，其他生命周期由应用自己管理。
 
-> `1.4.0` 发行包和独立 Java SDK 附件包含 Embedded SDK 及所需 POM/JAR。
+> `1.5.0` 发行包和独立 Java SDK 附件包含 Embedded SDK 及所需 POM/JAR。
 
 ## 要求与依赖
 
@@ -30,21 +30,21 @@ cd next
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>embedded-java</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>provider-http</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>provider-standard</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 ```
 
-`provider-standard` 中包含 SMTP、飞书/钉钉/企微机器人、阿里云短信、微信公众号、小程序和企业微信应用消息。它只加入 Classpath，不会被 Embedded SDK 自动启用；调用方仍须显式 `.provider(new SmtpProviderFactory())` 或注册其他允许的 Factory。Account、Message、Recipient 和 SecretRef 示例见[内置 Provider 指南](../../docs/provider-guide.md)。
+`provider-standard` 中包含 SMTP、飞书/钉钉/企微机器人、阿里云、金山云、腾讯云与华为云短信，微信公众号、小程序、企业微信应用消息，以及极光推送/短信。它只加入 Classpath，不会被 Embedded SDK 自动启用；调用方仍须显式 `.provider(new SmtpProviderFactory())` 或注册其他允许的 Factory。Account、Message、Recipient 和 SecretRef 示例见[内置 Provider 指南](../../docs/provider-guide.md)。
 
 ## 最小可运行示例
 

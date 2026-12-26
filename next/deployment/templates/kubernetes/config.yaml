@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wepush-next
+data:
+  WEPUSH_MODE: server
+  WEPUSH_BIND_ADDRESS: "0.0.0.0"
+  WEPUSH_AGENT_GRPC_ADDRESS: "0.0.0.0"
+  WEPUSH_AGENT_PUBLIC_BASE_URL: https://wepush.example.com
+  WEPUSH_S3_SERVER_SIDE_ENCRYPTION: AES256
+  WEPUSH_EXECUTION_MODE: remote
+  WEPUSH_DATABASE_KIND: postgresql
+  WEPUSH_DATABASE_URL: jdbc:postgresql://postgresql.database.svc:5432/wepush
+  WEPUSH_ARTIFACT_KIND: s3
+  WEPUSH_ENVIRONMENT: production
+  WEPUSH_SECURITY_ENABLED: "true"
+  WEPUSH_AGENT_GRPC_TLS_ENABLED: "true"
+  WEPUSH_AGENT_GRPC_TLS_REQUIRE_CLIENT_CERTIFICATE: "true"
+  WEPUSH_AGENT_CA_KEY_PATH: /var/lib/wepush/agent-ca/ca-key.pem
+  WEPUSH_AGENT_CA_CERTIFICATE_PATH: /var/lib/wepush/agent-ca/ca-certificate.pem
+  WEPUSH_AGENT_GRPC_TLS_CERTIFICATE_CHAIN: /var/lib/wepush/tls/tls.crt
+  WEPUSH_AGENT_GRPC_TLS_PRIVATE_KEY: /var/lib/wepush/tls/tls.key
+  WEPUSH_AGENT_GRPC_TLS_TRUST_CERTIFICATES: /var/lib/wepush/tls/ca.crt

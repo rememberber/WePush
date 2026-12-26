@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/huawei-sms/account/1",
+  "title": "Huawei Cloud SMS account",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "appKey",
+    "appSecret"
+  ],
+  "properties": {
+    "appKey": {
+      "type": "string",
+      "title": "应用标识",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "appSecret": {
+      "$ref": "#/$defs/secretRef"
+    },
+    "connectTimeout": {
+      "type": "string",
+      "title": "连接超时",
+      "default": "PT10S"
+    },
+    "region": {
+      "type": "string",
+      "title": "应用接入地域",
+      "enum": [
+        "cn-north-4",
+        "ap-southeast-1"
+      ],
+      "default": "cn-north-4"
+    }
+  },
+  "$defs": {
+    "secretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "title": "命名空间",
+          "default": "huawei-sms"
+        },
+        "name": {
+          "type": "string",
+          "title": "密钥名称",
+          "x-wepush-secret": true
+        },
+        "version": {
+          "type": "string",
+          "title": "版本",
+          "default": "v1"
+        }
+      }
+    }
+  }
+}

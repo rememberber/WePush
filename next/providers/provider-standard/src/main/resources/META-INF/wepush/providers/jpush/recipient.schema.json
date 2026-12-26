@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/jpush/recipient/1",
+  "title": "Jiguang Push recipient",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "registrationId"
+  ],
+  "properties": {
+    "registrationId": {
+      "type": "string",
+      "title": "终端注册 ID",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    }
+  }
+}

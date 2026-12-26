@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/jsms/message/1",
+  "title": "Jiguang SMS message",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "templateId"
+  ],
+  "properties": {
+    "templateId": {
+      "type": "string",
+      "title": "已审核模板 ID",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "templateParamJsonTemplate": {
+      "type": "string",
+      "title": "模板参数 JSON",
+      "default": "{}",
+      "description": "数组按模板顺序填写字符串；极光短信对象以模板变量名为键。支持受众变量。",
+      "x-wepush-code-language": "json",
+      "x-wepush-variable": true
+    },
+    "signId": {
+      "type": "string",
+      "title": "签名 ID（空为默认签名）",
+      "pattern": "^$|^[0-9]{1,10}$"
+    }
+  }
+}

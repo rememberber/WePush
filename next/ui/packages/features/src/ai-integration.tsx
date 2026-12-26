@@ -49,7 +49,7 @@ export function AiIntegrationPanel({ serviceUrl, workspaceId, desktop }: {
       <p>其他 MCP 客户端：将命令中的 <code>--target codex</code> 改为 <code>--target generic</code>，然后导入生成的 mcp.json。</p>
     </>}
     <p>Codex 安装包含 MCP 配置和 <code>~/.agents/skills/wepush</code>；已有配置会先备份。启用认证时，请在 AI 客户端环境中设置 <code>WEPUSH_API_TOKEN</code>。安装器不会复制当前登录 Token。</p>
-    <p>安装后可说：“用 WePush 列出任务并执行 Dry Run”。正式发送沿用预览确认流程。</p>
+    <p>安装后可说：“用 WePush 查看当前 Workspace 权限并列出任务”。VIEWER Token 仅查询，OPERATOR 可准备任务与 Dry Run。正式发送必须核对最新预览并明确确认；渠道受理不等于真实送达。</p>
     {result ? <div role="status" className={result.ok ? "ai-integration-result" : "inline-error"}><p>{result.message}</p>{result.output ? <pre className="ai-integration-output">{result.output}</pre> : null}</div> : null}
   </section>;
 }

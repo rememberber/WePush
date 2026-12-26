@@ -119,7 +119,15 @@ public final class ControlPlaneApi {
 
     public record RunItemResultResponse(String runId, String itemId, int attempts, String state,
                                         String providerCode, String diagnostic, String externalRequestId,
-                                        Instant completedAt, Object metadata) {
+                                        Instant completedAt, Object metadata, String submissionStatus,
+                                        String deliveryStatus, String receiptReference) {
+        // Preserve the original public Java SDK constructor for existing clients.
+        public RunItemResultResponse(String runId, String itemId, int attempts, String state,
+                                     String providerCode, String diagnostic, String externalRequestId,
+                                     Instant completedAt, Object metadata) {
+            this(runId, itemId, attempts, state, providerCode, diagnostic, externalRequestId, completedAt,
+                    metadata, null, null, null);
+        }
     }
 
     public record CursorPage(String nextCursor, boolean hasMore) {

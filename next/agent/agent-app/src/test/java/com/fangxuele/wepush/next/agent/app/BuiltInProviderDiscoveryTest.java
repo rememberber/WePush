@@ -19,6 +19,7 @@ class BuiltInProviderDiscoveryTest {
 
         assertEquals(Set.of("wepush.http", "wepush.email.smtp", "wepush.bot.feishu",
                 "wepush.bot.dingtalk", "wepush.bot.wecom", "wepush.sms.aliyun", "wepush.sms.ksyun",
+                "wepush.sms.tencent", "wepush.sms.huawei", "wepush.push.jiguang", "wepush.sms.jiguang",
                 "wepush.wechat.official", "wepush.wechat.mini", "wepush.wecom.app"), providers);
     }
 }

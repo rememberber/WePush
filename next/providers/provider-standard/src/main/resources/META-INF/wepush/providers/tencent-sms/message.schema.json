@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/tencent-sms/message/1",
+  "title": "Tencent Cloud SMS message",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "templateId"
+  ],
+  "properties": {
+    "templateId": {
+      "type": "string",
+      "title": "已审核模板 ID",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "templateParamJsonTemplate": {
+      "type": "string",
+      "title": "模板参数 JSON",
+      "default": "[]",
+      "description": "数组按模板顺序填写字符串；极光短信对象以模板变量名为键。支持受众变量。",
+      "x-wepush-code-language": "json",
+      "x-wepush-variable": true
+    },
+    "signName": {
+      "type": "string",
+      "title": "审核签名（按模板要求）",
+      "maxLength": 100
+    }
+  }
+}

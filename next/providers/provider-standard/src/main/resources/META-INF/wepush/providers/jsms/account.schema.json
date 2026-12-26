@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/jsms/account/1",
+  "title": "Jiguang SMS account",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "appKey",
+    "masterSecret"
+  ],
+  "properties": {
+    "appKey": {
+      "type": "string",
+      "title": "应用标识",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "masterSecret": {
+      "$ref": "#/$defs/secretRef"
+    },
+    "connectTimeout": {
+      "type": "string",
+      "title": "连接超时",
+      "default": "PT10S"
+    }
+  },
+  "$defs": {
+    "secretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "title": "命名空间",
+          "default": "jsms"
+        },
+        "name": {
+          "type": "string",
+          "title": "密钥名称",
+          "x-wepush-secret": true
+        },
+        "version": {
+          "type": "string",
+          "title": "版本",
+          "default": "v1"
+        }
+      }
+    }
+  }
+}

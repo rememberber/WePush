@@ -145,7 +145,8 @@ class WePushClientTest {
             byte[] body = """
                     {"items":[{"runId":"run_1","itemId":"alice","attempts":1,"state":"SUCCEEDED",
                     "providerCode":"DRY_RUN","diagnostic":"","externalRequestId":"",
-                    "completedAt":"2026-08-22T10:00:00Z","metadata":{}}],
+                    "completedAt":"2026-08-22T10:00:00Z","metadata":{},"submissionStatus":"VALIDATED",
+                    "deliveryStatus":"NOT_APPLICABLE","receiptReference":""}],
                     "page":{"nextCursor":"next.abc","hasMore":true}}
                     """.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -160,6 +161,8 @@ class WePushClientTest {
             ControlPlaneApi.RunItemResultPage page = client.workspace("ws_default")
                     .runItems("run_1", "cursor.abc", 1);
             assertEquals("alice", page.items().getFirst().itemId());
+            assertEquals("VALIDATED", page.items().getFirst().submissionStatus());
+            assertEquals("NOT_APPLICABLE", page.items().getFirst().deliveryStatus());
             assertEquals("next.abc", page.page().nextCursor());
         }
         assertEquals("limit=1&cursor=cursor.abc", query.get());

@@ -7,3 +7,7 @@ com.fangxuele.wepush.next.provider.standard.WeChatOfficialProviderFactory
 com.fangxuele.wepush.next.provider.standard.WeChatMiniProviderFactory
 com.fangxuele.wepush.next.provider.standard.WeComAppProviderFactory
 com.fangxuele.wepush.next.provider.standard.KsyunSmsProviderFactory
+com.fangxuele.wepush.next.provider.standard.TencentSmsProviderFactory
+com.fangxuele.wepush.next.provider.standard.HuaweiSmsProviderFactory
+com.fangxuele.wepush.next.provider.standard.JPushProviderFactory
+com.fangxuele.wepush.next.provider.standard.JsmsProviderFactory

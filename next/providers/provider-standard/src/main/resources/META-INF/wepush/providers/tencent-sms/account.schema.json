@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/tencent-sms/account/1",
+  "title": "Tencent Cloud SMS account",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "secretId",
+    "secretKey",
+    "sdkAppId"
+  ],
+  "properties": {
+    "secretId": {
+      "type": "string",
+      "title": "应用标识",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "secretKey": {
+      "$ref": "#/$defs/secretRef"
+    },
+    "connectTimeout": {
+      "type": "string",
+      "title": "连接超时",
+      "default": "PT10S"
+    },
+    "sdkAppId": {
+      "type": "string",
+      "title": "短信 SdkAppId",
+      "pattern": "^[0-9]{1,32}$"
+    },
+    "region": {
+      "type": "string",
+      "title": "地域",
+      "default": "ap-guangzhou"
+    }
+  },
+  "$defs": {
+    "secretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "namespace",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "title": "命名空间",
+          "default": "tencent-sms"
+        },
+        "name": {
+          "type": "string",
+          "title": "密钥名称",
+          "x-wepush-secret": true
+        },
+        "version": {
+          "type": "string",
+          "title": "版本",
+          "default": "v1"
+        }
+      }
+    }
+  }
+}

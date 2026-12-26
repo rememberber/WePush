@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wepush.dev/schemas/providers/jpush/message/1",
+  "title": "Jiguang Push message",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "alert"
+  ],
+  "properties": {
+    "alert": {
+      "type": "string",
+      "title": "通知内容",
+      "minLength": 1,
+      "maxLength": 3000,
+      "x-wepush-variable": true,
+      "default": "您好，{{name}}"
+    },
+    "platform": {
+      "type": "string",
+      "title": "平台",
+      "enum": [
+        "all",
+        "android",
+        "ios"
+      ],
+      "default": "all"
+    },
+    "apnsProduction": {
+      "type": "boolean",
+      "title": "APNs 生产环境",
+      "default": false
+    },
+    "timeToLive": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 864000,
+      "default": 86400
+    }
+  }
+}

@@ -33,7 +33,7 @@ class StandardProviderEngineIntegrationTest {
                 .map(ServiceLoader.Provider::get)
                 .filter(provider -> !provider.descriptor().providerId().equals("wepush.http"))
                 .toList();
-        assertEquals(9, standard.size());
+        assertEquals(13, standard.size());
         assertTrue(standard.stream().allMatch(provider ->
                 provider.descriptor().capabilities().stream().anyMatch(
                         capability -> capability.name().equals("DRY_RUN"))));
@@ -61,7 +61,7 @@ class StandardProviderEngineIntegrationTest {
                 assertEquals(1, summary.succeeded(), provider.descriptor().providerId());
             }
         }
-        assertEquals(9, store.results().size());
+        assertEquals(13, store.results().size());
         assertTrue(store.results().stream().allMatch(result -> result.providerCode().equals("DRY_RUN")));
     }
 
@@ -83,6 +83,22 @@ class StandardProviderEngineIntegrationTest {
                     "{\"accessKeyId\":\"test-id\",\"accessKeySecret\":" + SECRET + "}",
                     "{\"signName\":\"WePush\",\"templateId\":\"123\",\"templateParamJsonTemplate\":\"{\\\"name\\\":\\\"{{name}}\\\"}\"}",
                     Map.of("phoneNumber", "13800138000", "name", "Alice"));
+            case "wepush.sms.tencent" -> new Fixture(
+                    "{\"secretId\":\"test-id\",\"secretKey\":" + SECRET + ",\"sdkAppId\":\"123\"}",
+                    "{\"templateId\":\"123\",\"signName\":\"WePush\"}",
+                    Map.of("phoneNumber", "+8613800138000"));
+            case "wepush.sms.huawei" -> new Fixture(
+                    "{\"appKey\":\"test-id\",\"appSecret\":" + SECRET + "}",
+                    "{\"templateId\":\"abc\",\"sender\":\"1069\"}",
+                    Map.of("phoneNumber", "+8613800138000"));
+            case "wepush.sms.jiguang" -> new Fixture(
+                    "{\"appKey\":\"test-id\",\"masterSecret\":" + SECRET + "}",
+                    "{\"templateId\":\"123\"}",
+                    Map.of("phoneNumber", "13800138000"));
+            case "wepush.push.jiguang" -> new Fixture(
+                    "{\"appKey\":\"test-id\",\"masterSecret\":" + SECRET + "}",
+                    "{\"alert\":\"Hello {{name}}\"}",
+                    Map.of("registrationId", "test-registration", "name", "Alice"));
             case "wepush.wechat.official" -> new Fixture(
                     "{\"appId\":\"app-id\",\"appSecret\":" + SECRET + "}",
                     "{\"type\":\"TEMPLATE\",\"payloadJsonTemplate\":\"{\\\"template_id\\\":\\\"tpl\\\",\\\"data\\\":{\\\"name\\\":{\\\"value\\\":\\\"{{name}}\\\"}}}\"}",

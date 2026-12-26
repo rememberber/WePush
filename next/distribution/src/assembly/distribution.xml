@@ -169,6 +169,33 @@
             <fileMode>0644</fileMode>
         </fileSet>
         <fileSet>
+            <directory>${project.basedir}/../deployment</directory>
+            <outputDirectory>deployment</outputDirectory>
+            <includes>
+                <include>container/service.Dockerfile</include>
+                <include>container/agent.Dockerfile</include>
+                <include>container/compose.*.yaml</include>
+                <include>container/haproxy.cfg</include>
+                <include>container/.env.server.example</include>
+                <include>templates/README.md</include>
+                <include>templates/nginx/wepush-next.conf</include>
+                <include>templates/traefik/compose.override.yaml</include>
+                <include>templates/kubernetes/*.yaml</include>
+                <include>templates/monitoring/*.yaml</include>
+            </includes>
+            <fileMode>0644</fileMode>
+        </fileSet>
+        <fileSet>
+            <directory>${project.basedir}/../deployment/container</directory>
+            <outputDirectory>deployment/container</outputDirectory>
+            <includes>
+                <include>build-images.sh</include>
+                <include>generate-dev-secrets.sh</include>
+                <include>smoke-quickstart.sh</include>
+            </includes>
+            <fileMode>0755</fileMode>
+        </fileSet>
+        <fileSet>
             <directory>src/main/distribution</directory>
             <outputDirectory>/</outputDirectory>
             <includes>

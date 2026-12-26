@@ -1,6 +1,6 @@
 # WePush Next 内置 Provider 指南
 
-本文适用于 `1.4.0`，说明内置 Provider 的最小配置、Recipient 字段、发送语义和故障处理。所有渠道都连接用户自己的服务或渠道账号；WePush 不代注册账号、不转售消息额度、不代收款，也不把凭据上传到官方公共平台。CMPP、SMGP、SGIP、SMPP 不属于内置 Provider，而是独立签名 Agent 插件；协议能力、构建和安装见 [`plugins/README.md`](../plugins/README.md)及[《部署与运维》](deployment-and-operations.md)。
+本文适用于 `1.5.0`，说明内置 Provider 的最小配置、Recipient 字段、发送语义和故障处理。所有渠道都连接用户自己的服务或渠道账号；WePush 不代注册账号、不转售消息额度、不代收款，也不把凭据上传到官方公共平台。CMPP、SMGP、SGIP、SMPP 不属于内置 Provider，而是独立签名 Agent 插件；协议能力、构建和安装见 [`plugins/README.md`](../plugins/README.md)及[《部署与运维》](deployment-and-operations.md)。
 
 ## 1. 共同行为
 
@@ -15,9 +15,15 @@ Service 和 Agent 随发行包内置以下 Provider：
 | `wepush.bot.wecom` | 企业微信群机器人 | `0.1.0` |
 | `wepush.sms.aliyun` | 阿里云短信 | `0.1.0` |
 | `wepush.sms.ksyun` | 金山云短信 | `0.1.0` |
+| `wepush.sms.tencent` | 腾讯云短信 3.0 | `0.1.0` |
+| `wepush.sms.huawei` | 华为云短信 | `0.1.0` |
+| `wepush.sms.jiguang` | 极光短信 | `0.1.0` |
+| `wepush.push.jiguang` | 极光推送 | `0.1.0` |
 | `wepush.wechat.official` | 微信公众号 | `0.1.0` |
 | `wepush.wechat.mini` | 微信小程序 | `0.1.0` |
 | `wepush.wecom.app` | 企业微信应用消息 | `0.1.0` |
+
+新渠道配置、回执语义与 Classic 对照见[渠道兼容矩阵](classic-next-channel-matrix.md)。
 
 金山云短信完整配置见[金山云短信配置说明](../../docs/ksyun-sms.md)。
 

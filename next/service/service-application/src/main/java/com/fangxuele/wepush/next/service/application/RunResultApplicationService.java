@@ -27,10 +27,9 @@ public final class RunResultApplicationService {
             throw new ApplicationProblem(ApplicationProblem.Kind.BAD_REQUEST, "INVALID_PAGE_LIMIT",
                     "Result page limit must be between 1 and 500");
         }
-        if (runs.findById(workspaceId, runId).isEmpty()) {
-            throw new ApplicationProblem(ApplicationProblem.Kind.NOT_FOUND, "RUN_NOT_FOUND",
-                    "Run was not found: " + runId);
-        }
+        var run = runs.findById(workspaceId, runId).orElseThrow(() ->
+                new ApplicationProblem(ApplicationProblem.Kind.NOT_FOUND, "RUN_NOT_FOUND",
+                        "Run was not found: " + runId));
         Position position = position(cursor);
         List<RunItemResultRecord> loaded = results.page(workspaceId, runId,
                 position.completedAt(), position.itemId(), limit + 1);
@@ -42,7 +41,7 @@ public final class RunResultApplicationService {
             nextCursor = cursors.encode(CURSOR_PURPOSE,
                     last.completedAt() + "\u0000" + last.itemId());
         }
-        return new Page(items, nextCursor, hasMore);
+        return new Page(items, nextCursor, hasMore, run.dryRun());
     }
 
     private Position position(String cursor) {
@@ -63,7 +62,7 @@ public final class RunResultApplicationService {
         }
     }
 
-    public record Page(List<RunItemResultRecord> items, String nextCursor, boolean hasMore) {
+    public record Page(List<RunItemResultRecord> items, String nextCursor, boolean hasMore, boolean dryRun) {
     }
 
     private record Position(Instant completedAt, String itemId) {

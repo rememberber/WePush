@@ -1,0 +1,13 @@
+groups:
+  - name: wepush-next
+    rules:
+      - alert: WePushServiceScrapeUnavailable
+        expr: up{job="wepush-next"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "WePush Next Service metrics unavailable" }
+      - alert: WePushServiceNoMetrics
+        expr: absent(up{job="wepush-next"})
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "No WePush Next targets discovered" }
