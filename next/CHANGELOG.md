@@ -4,6 +4,21 @@
 
 ## Unreleased
 
+## 1.3.1 — 2026-12-26
+
+### Fixed
+
+- Desktop 与 WebUI 复用 Classic Logo、macOS ICNS、Windows ICO 和 Web favicon；Linux 窗口图标同步统一。
+- 优化亮色/暗色主题、字体、间距、窄屏布局、表单标签及键盘可访问性；搜索支持快捷键跳转，历史按钮可前进/后退。
+- 连接状态与实际 Service 地址同步；修正总览每日趋势图和快速开始流程。
+- 便携式 Service 托管与 Desktop 一致的 WebUI 及品牌资产。
+- 补充 Web 自动化、Windows PE 资源及 Mac 原生端到端品牌验证。
+
+### Compatibility
+
+- 保持 Flyway V17、REST/SSE、Provider SPI、Agent 协议与 Java 25 基线，不改变数据目录或发送确认机制。
+- 从 1.3.0 升级前备份；回滚恢复 1.3.0 完整备份。
+
 ## 1.3.0 — 2026-12-26
 
 ### Added

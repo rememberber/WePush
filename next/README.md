@@ -1,28 +1,28 @@
 # WePush Next
 
-WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以按需拥有重复代码，彼此不建立共享源码依赖。
+WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以按需拥有重复代码，彼此不建立共享业务源码依赖；Next 复用 Classic 品牌静态素材。
 
 > 产品定位：WePush Next 是开源、可下载、可安装、由用户自行部署和运维的消息推送产品。项目不建设官方公共 SaaS、注册计费订阅、公共租户平台或云 KMS/Secret Manager 集成。正式范围和分版本计划见[《产品目标、边界与路线图》](docs/product-scope-and-roadmap.md)。
 
-> 当前版本：`1.3.0` Stable。[下载 `next-v1.3.0`](https://github.com/rememberber/WePush/releases/tag/next-v1.3.0)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.3.0/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.3.0.md`](docs/releases/1.3.0.md)。
+> 当前版本：`1.3.1` Stable。[下载 `next-v1.3.1`](https://github.com/rememberber/WePush/releases/tag/next-v1.3.1)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.3.1/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.3.1.md`](docs/releases/1.3.1.md)。
 
 第一次下载和使用请从[《WePush Next 对外使用指南》](docs/user-guide.md)开始。渠道账号、模板、Recipient、SecretRef、限流和错误语义见[《内置 Provider 指南》](docs/provider-guide.md)。
 
-`1.3.0` 新增 Desktop 便携式后端与首次启动引导，同时保留 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
+`1.3.1` 统一 Classic 品牌素材，优化 Desktop/Web 交互、响应式布局及主题，同时保留 `1.3.0` 的 Desktop 便携式后端、首次启动引导和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
 
 ## 下载与安装
 
-正式发行物统一位于 [`next-v1.3.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.3.0)：
+正式发行物统一位于 [`next-v1.3.1` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.3.1)：
 
 | 使用方式 | 选择的发行物 |
 | --- | --- |
-| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.3.0-<os>-<arch>` 完整包，已包含 Java Runtime |
-| 已有 Java 25+ 或分组件部署 | `wepush-next-1.3.0.tar.gz` 或 `wepush-next-1.3.0.zip` 精简包 |
-| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-1.3.0-<os>-<arch>`（包含便携后端和 Java Runtime） |
-| Java 集成 | `wepush-next-java-sdk-1.3.0.zip` |
-| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.3.0.zip` 及 `wepush-provider-trusted-key-1.3.0.env` |
+| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.3.1-<os>-<arch>` 完整包，已包含 Java Runtime |
+| 已有 Java 25+ 或分组件部署 | `wepush-next-1.3.1.tar.gz` 或 `wepush-next-1.3.1.zip` 精简包 |
+| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-1.3.1-<os>-<arch>`（包含便携后端和 Java Runtime） |
+| Java 集成 | `wepush-next-java-sdk-1.3.1.zip` |
+| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.3.1.zip` 及 `wepush-provider-trusted-key-1.3.1.env` |
 
-下载后先验证 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.3.0` Release Notes](docs/releases/1.3.0.md)。
+下载后先验证 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.3.1` Release Notes](docs/releases/1.3.1.md)。
 
 完整包解压后执行统一 Standalone 安装入口：
 
@@ -174,9 +174,11 @@ try (var engine = WePushEngine.builder()
 }
 ```
 
-从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.3.0` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
+从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.3.1` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
 
-## `1.3.0` 已交付基线
+## `1.3.1` 已交付基线
+
+- Desktop/Web 统一 Classic Logo、favicon 和系统应用图标；支持快捷搜索、导航历史、改进的主题、紧凑布局、运行趋势图和动态表单。便携式 Service 提供同一套 WebUI。
 
 - Core API、Provider SPI、虚拟线程 Engine，以及 HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云/金山云短信、微信公众号、小程序和企业微信应用消息 Provider；CMPP、SMGP、SGIP、SMPP 以四个独立签名插件交付。
 - Agent Protocol、Protobuf/gRPC 双向控制流、Sequence/Fencing Runtime、持久 Journal、加密 Secret Envelope、远端 Core 执行适配与常驻 Agent 包。

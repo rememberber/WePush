@@ -6,7 +6,7 @@
 
 ## 1. 里程碑结论
 
-`next/` 的当前稳定基线为 `1.3.0`：新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享源码依赖，允许各自存在相似实现。
+`next/` 的当前稳定基线为 `1.3.1`：统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
 
 ```text
 React WebUI / Electron Desktop / Remote Java SDK
