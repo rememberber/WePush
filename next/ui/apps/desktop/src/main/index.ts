@@ -15,6 +15,9 @@ const productionOrigin = "wepush://app";
 const rendererRoot = app.isPackaged
   ? join(process.resourcesPath, "web/dist")
   : resolve(currentDirectory, "../../../web/dist");
+const appIcon = app.isPackaged
+  ? join(process.resourcesPath, "brand", process.platform === "win32" ? "WePush.ico" : "wepush.png")
+  : resolve(currentDirectory, "../../../../../../src/main/resources/icon/logo-512.png");
 const executeFile = promisify(execFile);
 const serviceName = "WePushNextService";
 const serviceLabel = "com.fangxuele.wepush-next.service";
@@ -53,6 +56,7 @@ async function createWindow(): Promise<void> {
     minWidth: 920,
     minHeight: 640,
     title: "WePush Next",
+    icon: appIcon,
     backgroundColor: "#f7f7f5",
     show: false,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
@@ -350,7 +354,7 @@ function appleScriptString(value: string): string { return value.replaceAll("\\"
 function firstLines(value: string, count: number): string { return value.split(/\r?\n/).slice(0, count).join("\n"); }
 
 app.whenReady().then(async () => {
-  portable = new PortableService(app.getPath("userData"), join(process.resourcesPath, "backend"));
+  portable = new PortableService(app.getPath("userData"), join(process.resourcesPath, "backend"), rendererRoot);
   registerIpcHandlers();
   if (app.isPackaged) {
     protocol.handle("wepush", (request) => {

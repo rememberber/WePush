@@ -9,7 +9,7 @@
   --wp-border-strong: #d1d1cb;
   --wp-text: #20201e;
   --wp-text-secondary: #6f6f69;
-  --wp-text-tertiary: #989890;
+  --wp-text-tertiary: #686a64;
   --wp-accent: #191918;
   --wp-accent-contrast: #ffffff;
   --wp-success: #3e7b5b;
@@ -39,7 +39,7 @@
   --wp-border-strong: #505149;
   --wp-text: #f0f0eb;
   --wp-text-secondary: #b6b7ae;
-  --wp-text-tertiary: #898a82;
+  --wp-text-tertiary: #a4a69c;
   --wp-accent: #f0f0eb;
   --wp-accent-contrast: #1a1b18;
   --wp-success: #87c8a1;
@@ -69,6 +69,8 @@ body {
   background: var(--wp-bg);
   color: var(--wp-text);
   font-family: var(--wp-font);
+  font-size: 14px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 

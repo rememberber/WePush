@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "pnpm build && electron .",
     "package": "pnpm --filter @wepush-next/web build && pnpm build && node scripts/package.mjs",
-    "test": "node --disable-warning=ExperimentalWarning --test scripts/portable-service.test.mjs"
+    "test": "node --disable-warning=ExperimentalWarning --test scripts/*.test.mjs"
   },
   "dependencies": {
     "@wepush-next/ai-integration": "workspace:*",
@@ -18,6 +18,8 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "electron": "43.4.1",
+    "pe-library": "2.0.3",
+    "resedit": "3.1.1",
     "typescript": "catalog:"
   }
 }

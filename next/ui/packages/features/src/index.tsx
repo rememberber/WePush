@@ -100,7 +100,28 @@ const implementedPages: readonly PageId[] = [
 export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   const client = useMemo(() => new WePushClient(apiBaseUrl), [apiBaseUrl]);
   const [credentialReady, setCredentialReady] = useState(() => !window.wepushDesktop);
-  const [activePage, setActivePage] = useState<PageId>("overview");
+  const [navigationHistory, setNavigationHistory] = useState<{ pages: PageId[]; index: number }>({ pages: ["overview"], index: 0 });
+  const activePage = navigationHistory.pages[navigationHistory.index] ?? "overview";
+  const [commandOpen, setCommandOpen] = useState(false);
+  const navigate = useCallback((page: PageId) => {
+    setNavigationHistory((current) => current.pages[current.index] === page ? current : {
+      pages: [...current.pages.slice(0, current.index + 1), page], index: current.index + 1,
+    });
+  }, []);
+  const historyStep = useCallback((direction: number) => {
+    setNavigationHistory((current) => ({ ...current, index: Math.max(0, Math.min(current.pages.length - 1, current.index + direction)) }));
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((current) => !current);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: "instant" }); }, [activePage]);
   const [system, setSystem] = useState<SystemInfo>();
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -172,13 +193,16 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   }, [credentialReady, refresh, activePage]);
 
   return (
-    <div className="app-shell">
-      <Sidebar activePage={activePage} onNavigate={setActivePage} connected={!connectionError && Boolean(system)}
+    <div className="app-shell" data-desktop-platform={window.wepushDesktop?.platform ?? "web"}>
+      <Sidebar activePage={activePage} onNavigate={navigate} connected={!connectionError && Boolean(system)}
         system={system} workspaces={workspaces} workspaceId={workspaceId} onWorkspaceChange={setWorkspaceId}
-        activeRuns={overview?.activeRuns ?? 0} />
+        activeRuns={overview?.activeRuns ?? 0} serviceHost={serviceDisplayHost(client.baseUrl)} />
       <div className="app-workspace">
         <Topbar title={pageTitles[activePage]} connected={!connectionError && Boolean(system)}
-          theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
+          theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+          onOpenCommand={() => setCommandOpen(true)}
+          canBack={navigationHistory.index > 0} canForward={navigationHistory.index < navigationHistory.pages.length - 1}
+          onBack={() => historyStep(-1)} onForward={() => historyStep(1)} />
         <main className="app-content">
           {activePage === "overview" ? (
             <Overview
@@ -190,44 +214,49 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
               loading={loading}
               error={connectionError}
               onRefresh={() => void refresh()}
-              onNavigate={setActivePage}
+              onNavigate={navigate}
             />
           ) : null}
           {activePage === "providers" ? <ProvidersPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} loading={loading} /> : null}
-          {activePage === "accounts" ? <AccountsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={setActivePage} /> : null}
+          {activePage === "accounts" ? <AccountsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
           {activePage === "messages" ? <MessagesPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} /> : null}
           {activePage === "audiences" ? <AudiencesPage key={workspaceId} client={client} workspaceId={workspaceId} /> : null}
-          {activePage === "jobs" ? <JobsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={setActivePage} /> : null}
-          {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={setActivePage} /> : null}
+          {activePage === "jobs" ? <JobsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
+          {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
           {activePage === "agents" ? <AgentsPage client={client} /> : null}
           {activePage === "docs" ? <ApiDocsPage client={client} /> : null}
           {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} /> : null}
           {!implementedPages.includes(activePage) ? (
-            <ComingSoon page={activePage} onNavigate={setActivePage} />
+            <ComingSoon page={activePage} onNavigate={navigate} />
           ) : null}
         </main>
       </div>
+      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} onNavigate={(page) => { navigate(page); setCommandOpen(false); }} />
     </div>
   );
 }
 
+function serviceDisplayHost(baseUrl: string): string {
+  try { return new URL(baseUrl || window.location.origin).host || "Service"; } catch { return baseUrl || "Service"; }
+}
+
 function Sidebar({ activePage, onNavigate, connected, system, workspaces, workspaceId, onWorkspaceChange,
-  activeRuns }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
+  activeRuns, serviceHost }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
     system?: SystemInfo; workspaces: Workspace[]; workspaceId: string; onWorkspaceChange: (id: string) => void;
-    activeRuns: number }) {
+    activeRuns: number; serviceHost: string }) {
   const standalone = system?.mode.toLowerCase() === "standalone";
   const selected = workspaces.find((workspace) => workspace.id === workspaceId);
   return (
     <aside className="sidebar">
       <div className="brand-row">
-        <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
+        <img className="brand-mark" src="/brand/wepush-logo.png" alt="WePush Logo" width="30" height="30" />
         <span>WePush</span>
         <Badge tone="neutral">Next</Badge>
       </div>
-      <label className="workspace-switcher">
+      <label className="workspace-switcher" title={standalone ? "Local workspace" : selected?.name ?? workspaceId}>
         <span className="workspace-avatar">L</span>
-        <span><strong>{standalone ? "Local workspace" : selected?.name ?? workspaceId}</strong><small>{standalone ? "Standalone" : "Self-hosted Server"}</small></span>
-        {!standalone ? <select aria-label="选择 Workspace" value={workspaceId}
+        <span><strong>{standalone ? "Local workspace" : selected?.name ?? workspaceId}</strong><small>{standalone ? "Standalone" : system ? "Self-hosted Server" : "等待 Service 连接"}</small></span>
+        {!standalone && workspaces.length > 0 ? <select aria-label="选择 Workspace" value={workspaceId}
           onChange={(event) => onWorkspaceChange(event.target.value)}>{workspaces.map((workspace) =>
             <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select> : null}
       </label>
@@ -240,6 +269,9 @@ function Sidebar({ activePage, onNavigate, connected, system, workspaces, worksp
                 type="button"
                 key={item.id}
                 className={item.id === activePage ? "nav-item nav-item--active" : "nav-item"}
+                title={item.label}
+                aria-label={item.id === "runs" ? item.label + " " + activeRuns : item.label}
+                aria-current={item.id === activePage ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
               >
                 <Icon name={item.icon} />
@@ -252,23 +284,29 @@ function Sidebar({ activePage, onNavigate, connected, system, workspaces, worksp
       </nav>
       <div className="sidebar-status">
         <span className={connected ? "status-dot status-dot--online" : "status-dot"} />
-        <span><strong>{connected ? "Service 已连接" : "Service 未连接"}</strong><small>127.0.0.1:18990</small></span>
+        <span><strong>{connected ? "Service 已连接" : "Service 未连接"}</strong><small title={serviceHost}>{serviceHost}</small></span>
       </div>
-      <button className="profile-row" type="button">
-        <span className="profile-avatar">Z</span>
-        <span><strong>本地管理员</strong><small>Owner</small></span>
-        <span>•••</span>
+      <button className="profile-row" type="button" title="设置与诊断" aria-label="设置与诊断" onClick={() => onNavigate("settings")}>
+        <span className="profile-avatar"><Icon name="settings" /></span>
+        <span><strong>设置与诊断</strong><small>Service · Token</small></span>
+        <span aria-hidden="true">›</span>
       </button>
     </aside>
   );
 }
 
-function Topbar({ title, connected, theme, onToggleTheme }: { title: string; connected: boolean;
-  theme: "light" | "dark"; onToggleTheme: () => void }) {
+function Topbar({ title, connected, theme, onToggleTheme, onOpenCommand, canBack, canForward, onBack, onForward }: {
+  title: string; connected: boolean; theme: "light" | "dark"; onToggleTheme: () => void;
+  onOpenCommand: () => void; canBack: boolean; canForward: boolean; onBack: () => void; onForward: () => void;
+}) {
+  const mac = window.wepushDesktop?.platform === "darwin" || /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <header className="topbar">
       <div className="topbar-title">
-        <div className="history-controls" aria-hidden="true"><span>‹</span><span>›</span></div>
+        <div className="history-controls">
+          <button type="button" aria-label="后退" title="后退" onClick={onBack} disabled={!canBack}>‹</button>
+          <button type="button" aria-label="前进" title="前进" onClick={onForward} disabled={!canForward}>›</button>
+        </div>
         <h1>{title}</h1>
       </div>
       <div className="topbar-actions">
@@ -277,12 +315,58 @@ function Topbar({ title, connected, theme, onToggleTheme }: { title: string; con
           aria-pressed={theme === "dark"} title={theme === "dark" ? "浅色主题" : "深色主题"}>
           <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
         </button>
-        <button className="command-button" type="button"><Icon name="search" /><span>搜索或跳转</span><kbd>⌘ K</kbd></button>
-        <span className={connected ? "connection-pill connection-pill--online" : "connection-pill"}>
-          <span className={connected ? "status-dot status-dot--online" : "status-dot"} />{connected ? "Connected" : "Offline"}
+        <button className="command-button" type="button" aria-label="搜索或跳转" title="搜索或跳转" onClick={onOpenCommand}>
+          <Icon name="search" /><span>搜索或跳转</span><kbd>{mac ? "⌘ K" : "Ctrl K"}</kbd>
+        </button>
+        <span className={connected ? "connection-pill connection-pill--online" : "connection-pill"} aria-label={connected ? "Service 已连接" : "Service 未连接"} title={connected ? "Service 已连接" : "Service 未连接"}>
+          <span className={connected ? "status-dot status-dot--online" : "status-dot"} />{connected ? "已连接" : "未连接"}
         </span>
       </div>
     </header>
+  );
+}
+
+function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate: (page: PageId) => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [selection, setSelection] = useState(0);
+  const searchTerms: Record<PageId, string> = {
+    overview: "home dashboard 总览 首页", runs: "runs 执行 运行 结果 日志", providers: "provider 渠道 通道 插件",
+    accounts: "account 账号 凭据", messages: "message 模板 消息", audiences: "audience 受众 收件人 CSV",
+    jobs: "job schedule 定时 任务 调度", agents: "agent 执行器", docs: "api 文档 接口", settings: "setting 设置 诊断 token AI MCP",
+  };
+  const matches = navigation.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
+    .filter((item) => (item.label + " " + searchTerms[item.id]).toLowerCase().includes(query.trim().toLowerCase()));
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (open && dialog && !dialog.open) {
+      setQuery(""); setSelection(0); dialog.showModal(); inputRef.current?.focus();
+    } else if (!open && dialog?.open) dialog.close();
+  }, [open]);
+  const current = matches[Math.min(selection, Math.max(0, matches.length - 1))];
+  return (
+    <dialog className="command-palette" ref={dialogRef} aria-labelledby="command-title" onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="command-content">
+        <header><h2 id="command-title">跳转到页面</h2><button type="button" className="text-button" onClick={onClose} aria-label="关闭搜索">Esc ×</button></header>
+        <div className="command-input"><Icon name="search" /><input ref={inputRef} value={query} aria-label="搜索页面" placeholder="搜索页面名称，例如：账号、Provider、设置"
+          onChange={(event) => { setQuery(event.target.value); setSelection(0); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") { event.preventDefault(); setSelection((i) => Math.min(i + 1, Math.max(0, matches.length - 1))); }
+            if (event.key === "ArrowUp") { event.preventDefault(); setSelection((i) => Math.max(i - 1, 0)); }
+            if (event.key === "Enter" && current) { event.preventDefault(); onNavigate(current.id); }
+          }} /></div>
+        <div className="command-results" aria-label="搜索结果">
+          {matches.map((item, index) => <button type="button" key={item.id} className={item.id === current?.id ? "command-result command-result--active" : "command-result"}
+            onMouseEnter={() => setSelection(index)} onClick={() => onNavigate(item.id)}>
+            <Icon name={item.icon} /><span>{item.label}</span><small>{item.group}</small>
+          </button>)}
+          {!matches.length ? <p className="command-empty">没有匹配的页面，试试其他关键词。</p> : null}
+        </div>
+        <footer>↑ ↓ 选择 · Enter 跳转</footer>
+      </div>
+    </dialog>
   );
 }
 
@@ -326,23 +410,17 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
         <section className="panel activity-panel">
           <PanelHeader title="运行情况" description="最近 14 天" action={<button type="button" className="text-button" onClick={() => onNavigate("runs")}>查看全部 <span>→</span></button>} />
           <div className="activity-summary"><strong>{overview?.totalRuns ?? 0}</strong><span>次运行</span><span className="delta neutral">成功 {overview?.succeededRuns ?? 0} · 问题 {overview?.problemRuns ?? 0}</span></div>
-          <div className="chart-empty" aria-label="运行趋势数据">
-            <div className="chart-grid-lines"><i /><i /><i /><i /></div>
-            <svg viewBox="0 0 640 120" preserveAspectRatio="none" role="img" aria-label="空趋势线">
-              <polyline points={trendPoints(overview?.trend ?? [])} fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            <div className="chart-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>现在</span></div>
-          </div>
+          <RunTrend trend={overview?.trend ?? []} />
           <div className="chart-legend"><span><i className="legend-dot success" />成功 {overview?.succeededRuns ?? 0}</span><span><i className="legend-dot danger" />问题 {overview?.problemRuns ?? 0}</span></div>
         </section>
 
         <section className="panel quick-start-panel">
           <PanelHeader title="快速开始" description="完成第一条消息链路" />
           <ol className="step-list">
-            <Step done={providers.length > 0} number="01" title="连接 Provider" detail={providers.length ? `${providers[0]?.displayName ?? "Provider"} 已发现` : "配置 API 端点和凭据"} onClick={() => onNavigate("providers")} />
+            <Step number="01" title="配置发送账号" detail={providers.length ? `已发现 ${providers.length} 个渠道 · 配置所需账号` : "配置 API 端点和凭据"} onClick={() => onNavigate("providers")} />
             <Step number="02" title="创建消息模板" detail="定义内容与变量" onClick={() => onNavigate("messages")} />
             <Step number="03" title="导入受众" detail="添加第一批收件人" onClick={() => onNavigate("audiences")} />
-            <Step number="04" title="发起运行" detail="Dry Run 后正式发送" onClick={() => onNavigate("jobs")} />
+            <Step done={Boolean(overview?.totalRuns)} number="04" title="发起运行" detail="Dry Run 后正式发送" onClick={() => onNavigate("jobs")} />
           </ol>
         </section>
       </div>
@@ -1702,10 +1780,26 @@ function downloadBlob(blob: Blob, name: string): void {
   download.click(); download.remove(); window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 0);
 }
 
-function trendPoints(trend: RunOverview["trend"]): string {
-  if (!trend.length) return "0,95 640,95";
+function RunTrend({ trend }: { trend: RunOverview["trend"] }) {
+  const hasRuns = trend.some((point) => point.total > 0);
   const maximum = Math.max(1, ...trend.map((point) => point.total));
-  return trend.map((point, index) => `${trend.length === 1 ? 320 : index * 640 / (trend.length - 1)},${105 - point.total / maximum * 90}`).join(" ");
+  const points = (kind: "succeeded" | "problem") => trend.map((point, index) =>
+    `${trend.length === 1 ? 320 : index * 640 / (trend.length - 1)},${105 - point[kind] / maximum * 90}`).join(" ");
+  const labels = trend.map((point, index) => ({ point, index })).filter(({ index }) => index === 0 || index === trend.length - 1 || index % 4 === 0);
+  return <div className="chart-empty" aria-label="最近 14 天运行趋势">
+    <div className="chart-grid-lines" aria-hidden="true"><i /><i /><i /><i /></div>
+    {hasRuns ? <svg viewBox="0 0 640 120" preserveAspectRatio="none" role="img" aria-label="每日成功和问题运行数">
+      <polyline points={points("succeeded")} fill="none" stroke="var(--wp-success)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <polyline points={points("problem")} fill="none" stroke="var(--wp-danger)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      {trend.flatMap((point, index) => (["succeeded", "problem"] as const).filter((kind) => point[kind] > 0).map((kind) =>
+        <circle key={point.day + kind} cx={trend.length === 1 ? 320 : index * 640 / (trend.length - 1)}
+          cy={105 - point[kind] / maximum * 90} r="3" fill={kind === "succeeded" ? "var(--wp-success)" : "var(--wp-danger)"}>
+          <title>{point.day}：成功 {point.succeeded}，问题 {point.problem}</title></circle>))}
+    </svg> : <div className="chart-no-data">最近 14 天暂无运行记录</div>}
+    <div className="chart-labels">{labels.map(({ point, index }) => <span key={point.day}
+      data-edge={trend.length === 1 ? undefined : index === 0 ? "start" : index === trend.length - 1 ? "end" : undefined}
+      style={{ left: `${trend.length === 1 ? 50 : index * 100 / (trend.length - 1)}%` }}>{point.day.slice(5)}</span>)}</div>
+  </div>;
 }
 
 function runTone(state: string): "neutral" | "success" | "warning" | "danger" | "info" {

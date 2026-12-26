@@ -1,7 +1,7 @@
 // Exercises the packaged Electron app, its real IPC bridge, and its bundled local backend.
 import { _electron, expect } from "@playwright/test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createConnection } from "node:net";
@@ -30,6 +30,19 @@ try {
   await page.getByRole("button", { name: "启动便携式后端" }).click();
   await expect(page.getByText("Service 已连接", { exact: true })).toBeVisible({ timeout: 45_000 });
   console.log("Portable backend ready");
+  const webRoot = "http://127.0.0.1:18990";
+  const webIndex = await fetch(webRoot);
+  assert.ok(webIndex.ok, "Portable Service must host the bundled Web UI");
+  assert.match(await webIndex.text(), /favicon\.ico/);
+  for (const [path, classic] of [
+    ["/brand/wepush-logo.png", "../../../../src/main/resources/icon/logo-128.png"],
+    ["/favicon.ico", "../../../../icons/web/favicon.ico"],
+  ]) {
+    const response = await fetch(webRoot + path);
+    assert.ok(response.ok, path);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL("../" + classic, import.meta.url)));
+  }
+  console.log("Service-hosted Web uses the exact Classic brand assets");
   await nav("Providers").click();
   await page.getByRole("button", { name: /HTTP wepush.http/ }).click();
   const base = page.locator("#schema-field-baseUrl");

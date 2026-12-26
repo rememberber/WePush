@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
-export function Button({ className = "", variant = "secondary", ...props }: ButtonProps) {
-  return <button className={`wp-button wp-button--${variant} ${className}`} {...props} />;
+export function Button({ className = "", variant = "secondary", type = "button", ...props }: ButtonProps) {
+  return <button type={type} className={`wp-button wp-button--${variant} ${className}`} {...props} />;
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -43,9 +43,9 @@ interface EmptyStateProps {
   action?: ReactNode;
 }
 
-export function FieldLabel({ children, hint }: { children: ReactNode; hint?: string }) {
+export function FieldLabel({ children, hint, htmlFor }: { children: ReactNode; hint?: string; htmlFor?: string }) {
   return (
-    <label className="wp-field-label">
+    <label className="wp-field-label" htmlFor={htmlFor}>
       <span>{children}</span>
       {hint ? <small>{hint}</small> : null}
     </label>

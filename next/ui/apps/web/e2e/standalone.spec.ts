@@ -17,19 +17,19 @@ test("loads the self-hosted workspace, discovers Providers and keeps browser tok
   await expect(page.getByText("Local HTTP", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("浏览器不会获得本机文件或服务管理权限")).toBeVisible();
 
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByLabel("Bearer Token").fill("browser-session-token");
   await page.getByRole("button", { name: "保存并验证" }).click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("wepush.apiToken"))).toBe("browser-session-token");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("wepush.apiToken"))).toBeNull();
   await page.reload();
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.getByLabel("Bearer Token")).toHaveValue("browser-session-token");
 });
 
 test("browser offers a downloadable AI installer and platform-specific command", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.getByRole("heading", { name: "AI 助手接入" })).toBeVisible();
   await expect(page.getByRole("button", { name: "一键接入 Codex" })).toHaveCount(0);
   await page.getByLabel("AI 助手连接的 Service URL").fill("https://push.example.com/wepush");
@@ -60,7 +60,7 @@ test("desktop one-click entry passes the selected connection and reports install
     };
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByLabel("AI 助手连接的 Service URL").fill("http://127.0.0.1:18990");
   await page.getByRole("button", { name: "一键接入 Codex" }).click();
   await expect(page.getByRole("status")).toContainText("已安装 Codex MCP 和 WePush Skill");
@@ -97,3 +97,35 @@ async function respond(route: Route): Promise<void> {
   }
   await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 }
+
+test("uses Classic branding and real keyboard page navigation in a narrow dark viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.locator(".connection-pill")).toHaveAttribute("aria-label", "Service 已连接");
+  await expect(page.locator(".connection-pill")).toBeVisible();
+  const logo = page.getByRole("img", { name: "WePush Logo" });
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(128);
+  const favicon = await page.request.get("/favicon.ico");
+  expect(favicon.ok()).toBeTruthy();
+  expect((await favicon.body()).byteLength).toBeGreaterThan(0);
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await expect(nav.getByRole("button", { name: "总览", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "搜索或跳转", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("textbox", { name: "搜索页面" }).fill("provider");
+  await page.keyboard.press("Enter");
+  await expect(nav.getByRole("button", { name: "Providers", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "切换到深色主题" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.getByRole("button", { name: "后退", exact: true }).click();
+  await expect(nav.getByRole("button", { name: "总览", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "前进", exact: true }).click();
+  await expect(nav.getByRole("button", { name: "Providers", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});

@@ -50,12 +50,14 @@ if (process.platform === "darwin") {
   const executableName = "WePush Next";
   await rename(join(destination, "Contents", "MacOS", "Electron"),
     join(destination, "Contents", "MacOS", executableName));
+  await cp(join(repositoryRoot, "assets", "mac", "WePush.icns"), join(resources, "WePush.icns"));
   const versions = macBundleVersions(desktopMetadata.version);
   const plistValues = {
     CFBundleDisplayName: "WePush Next",
     CFBundleExecutable: executableName,
     CFBundleIdentifier: "com.fangxuele.wepush.next.desktop",
     CFBundleName: "WePush Next",
+    CFBundleIconFile: "WePush.icns",
     CFBundleShortVersionString: versions.marketing,
     CFBundleVersion: versions.build,
   };
@@ -67,13 +69,23 @@ if (process.platform === "darwin") {
   destination = join(releaseRoot, directory);
   await cp(electronDist, destination, { recursive: true, verbatimSymlinks: true });
   resources = join(destination, "resources");
-  if (process.platform === "win32") await rename(join(destination, "electron.exe"), join(destination, "WePush Next.exe"));
+  if (process.platform === "win32") {
+    const exe = join(destination, "WePush Next.exe");
+    await rename(join(destination, "electron.exe"), exe);
+    // Edit the unsigned distribution copy only. Preserve all existing icon group IDs and languages.
+    const { applyWindowsBrand } = await import("./windows-brand.mjs");
+    await applyWindowsBrand(exe, join(repositoryRoot, "assets", "windows", "WePush.ico"));
+  }
   else {
     await rename(join(destination, "electron"), join(destination, "wepush-next"));
     await chmod(join(destination, "wepush-next"), 0o755);
   }
 }
 
+const brand = join(resources, "brand");
+await mkdir(brand, { recursive: true });
+await cp(join(repositoryRoot, "src", "main", "resources", "icon", "logo-512.png"), join(brand, "wepush.png"));
+await cp(join(repositoryRoot, "assets", "windows", "WePush.ico"), join(brand, "WePush.ico"));
 const packagedApp = join(resources, "app");
 await mkdir(packagedApp, { recursive: true });
 await cp(join(appRoot, "dist"), join(packagedApp, "dist"), { recursive: true });

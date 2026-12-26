@@ -1,7 +1,8 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
 import { access, mkdir, open, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -57,10 +58,12 @@ export class PortableService {
 
   private readonly userData: string;
   private readonly bundledRoot: string;
+  private readonly rendererRoot?: string;
 
-  constructor(userData: string, bundledRoot: string) {
+  constructor(userData: string, bundledRoot: string, rendererRoot?: string) {
     this.userData = userData;
     this.bundledRoot = bundledRoot;
+    this.rendererRoot = rendererRoot;
     this.dataRoot = join(userData, "portable-service");
     this.logPath = join(this.dataRoot, "service.log");
     this.selectionPath = join(userData, "portable-service-root.json");
@@ -105,7 +108,9 @@ export class PortableService {
       if (await portOccupied(18990)) return portableResult(false, "18990 端口已有服务，请使用重新连接；不会停止其他进程。");
       const bundledJava = join(root, "runtime", "bin", process.platform === "win32" ? "java.exe" : "java");
       const java = await exists(bundledJava) ? bundledJava : "java";
-      const env = portableEnvironment(this.dataRoot);
+      const webDirectory = this.rendererRoot && await exists(join(this.rendererRoot, "index.html"))
+        ? this.rendererRoot : await exists(join(root, "web", "index.html")) ? join(root, "web") : undefined;
+      const env = portableEnvironment(this.dataRoot, webDirectory ? pathToFileURL(webDirectory + sep).href : undefined);
       const version = await promisify(execFile)(java, ["-version"], { env, timeout: 10_000, windowsHide: true });
       const major = /version\s+"(\d+)/i.exec(version.stderr + version.stdout)?.[1];
       if (!major || Number(major) < 25) return portableResult(false, "需要 Java 25 或更新版本，推荐选择包含 runtime 的官方发行包。");
