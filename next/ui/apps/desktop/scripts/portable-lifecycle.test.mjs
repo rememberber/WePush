@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -23,6 +23,21 @@ async function file(root, path, contents) {
   await writeFile(join(root, ...parts, name), contents);
 }
 const sha = (data) => createHash("sha256").update(data).digest("hex");
+async function verifyPrivateKey(path) {
+  if (process.platform !== "win32") {
+    assert.equal((await stat(path)).mode & 0o077, 0);
+    return;
+  }
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+    "$acl = Get-Acl -LiteralPath $env:WEPUSH_TEST_KEY_PATH",
+    "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
+    "if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or -not $acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid) { throw 'Restored key ACL is not owner-only' }",
+  ].join("\n");
+  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+    { env: { ...process.env, WEPUSH_TEST_KEY_PATH: path }, windowsHide: true, timeout: 30_000 });
+}
 
 test("portable backup verifies hashes, excludes service logs, preserves pre-restore data", () => fixture(async (root) => {
   const data = join(root, "portable-service"), exports = join(root, "exports");
@@ -33,11 +48,13 @@ test("portable backup verifies hashes, excludes service logs, preserves pre-rest
   await file(data, "service.log", "not included");
   const backup = await createPortableBackup(data, exports, "1.4.0");
   const manifest = JSON.parse(await readFile(join(backup, "manifest.json"), "utf8"));
+  await verifyPrivateKey(join(backup, "data", "secrets", "master-key.json"));
   assert.ok(!manifest.files.some((item) => item.path.startsWith("service.log")));
   await file(data, "wepush-next.db", "v2 user data");
   await assert.rejects(restorePortableBackup(data, backup, "1.3.3"), /版本高于/);
   const recovery = await restorePortableBackup(data, backup, "1.4.0");
   assert.equal(await readFile(join(data, "wepush-next.db"), "utf8"), "fake database v1");
+  await verifyPrivateKey(join(data, "secrets", "master-key.json"));
   assert.equal(await readFile(join(recovery, "wepush-next.db"), "utf8"), "v2 user data");
   await file(backup, "data/secrets/master-key.json", "corrupt");
   await assert.rejects(restorePortableBackup(data, backup), /SHA-256/);
@@ -84,6 +101,7 @@ test("offline system backup import/export preserves source, validates format and
   await file(data, "wepush-next.db", "prior portable");
   const recovery = await importSystemBackup(data, source, "1.4.0");
   assert.equal(await readFile(join(data, "wepush-next.db"), "utf8"), "fake system db");
+  await verifyPrivateKey(join(data, "secrets", "master-key.json"));
   assert.equal(await readFile(join(recovery, "wepush-next.db"), "utf8"), "prior portable");
   await file(data, "wepush-next.db", "portable database after migration");
   const archive = await exportSystemMigration(data, source, destination, "1.4.0");
@@ -93,6 +111,7 @@ test("offline system backup import/export preserves source, validates format and
   const second = join(root, "second");
   await importSystemBackup(second, unpacked, "1.4.0");
   assert.equal(await readFile(join(second, "wepush-next.db"), "utf8"), "portable database after migration");
+  await verifyPrivateKey(join(second, "secrets", "master-key.json"));
   assert.equal(await readFile(join(source, "payload/data/service/wepush-next.db"), "utf8"), "fake system db");
   const disallowed = join(root, "remote");
   await systemBackup(disallowed, platform, "1.4.0", "WEPUSH_EXECUTION_MODE=remote");

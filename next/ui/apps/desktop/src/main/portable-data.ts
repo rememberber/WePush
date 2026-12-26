@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { access, chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { execFile } from "node:child_process";
@@ -81,6 +82,43 @@ function verifyDigests(actual: FileDigest[], expected: FileDigest[], checkBytes 
   }
 }
 
+// Windows ignores POSIX mode bits. Protect the staging directory before copying
+// secrets, and set the restored key owner/DACL explicitly so Java's strict
+// LocalMasterKeyRing permission verification remains intact. Never change the
+// source backup's ACL or weaken the Service's validation.
+async function protectWindowsPath(path: string, directory: boolean): Promise<void> {
+  if (process.platform !== "win32") return;
+  const systemRoot = process.env.SystemRoot || "C:\\Windows";
+  const powershell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User",
+    "$path = $env:WEPUSH_PRIVATE_COPY_PATH",
+    "if ($env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1') {",
+    "  $acl = New-Object System.Security.AccessControl.DirectorySecurity",
+    "  $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'",
+    "} else {",
+    "  $acl = New-Object System.Security.AccessControl.FileSecurity",
+    "  $inherit = [System.Security.AccessControl.InheritanceFlags]::None",
+    "}",
+    "$acl.SetOwner($sid)",
+    "$acl.SetAccessRuleProtection($true, $false)",
+    "$rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow)",
+    "$acl.AddAccessRule($rule)",
+    "Set-Acl -LiteralPath $path -AclObject $acl",
+    "$actual = Get-Acl -LiteralPath $path",
+    "if ($actual.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $actual.AreAccessRulesProtected) { throw 'Private ACL verification failed' }",
+    "$rules = $actual.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
+    "if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or $rules[0].AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { throw 'Private ACL verification failed' }"
+  ].join("\n");
+  try {
+    await promisify(execFile)(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, WEPUSH_PRIVATE_COPY_PATH: path, WEPUSH_PRIVATE_COPY_DIRECTORY: directory ? "1" : "0" },
+      windowsHide: true, timeout: 30_000,
+    });
+  } catch { throw new Error("无法限制备份或恢复数据的 Windows 访问权限，操作已停止"); }
+}
+
 async function copyInventory(source: string, destination: string, files: FileDigest[]) {
   await mkdir(destination, { recursive: true, mode: 0o700 });
   for (const file of files) {
@@ -90,8 +128,15 @@ async function copyInventory(source: string, destination: string, files: FileDig
     const info = await lstat(from);
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) throw new Error("备份来源在复制过程中发生变化");
     await mkdir(dirname(to), { recursive: true, mode: 0o700 });
-    await copyFile(from, to, constants.COPYFILE_EXCL);
-    if (process.platform !== "win32") await chmod(to, 0o600);
+    if (process.platform === "win32") {
+      // Creating the destination as a new file inherits the already restricted
+      // stage DACL; Windows CopyFile can instead carry source security attributes.
+      await pipeline(createReadStream(from), createWriteStream(to, { flags: "wx", mode: 0o600 }));
+      if (/(^|\/)(secrets\/master-key\.json|agent-ca\/ca-key\.pem)$/i.test(path)) await protectWindowsPath(to, false);
+    } else {
+      await copyFile(from, to, constants.COPYFILE_EXCL);
+      await chmod(to, 0o600);
+    }
   }
   verifyDigests(await inventory(destination), files);
 }
@@ -109,6 +154,7 @@ export async function createPortableBackup(dataRoot: string, destination: string
   const stage = await mkdtemp(join(target, ".wepush-portable-backup-"));
   const finalPath = join(target, backupName());
   try {
+    await protectWindowsPath(stage, true);
     const files = await inventory(root, logFile);
     await copyInventory(root, join(stage, "data"), files);
     const manifest: PortableManifest = { format: portableFormat, createdAt: new Date().toISOString(),
@@ -152,6 +198,7 @@ async function restoreCheckedData(dataRoot: string, input: string, files: FileDi
   const recovery = join(parent, "portable-service.pre-restore-" + randomUUID());
   let moved = false;
   try {
+    await protectWindowsPath(stage, true);
     await copyInventory(input, stage, files);
     if (await exists(dest)) { await assertPrivateDirectory(dest); await rename(dest, recovery); moved = true; }
     try { await rename(stage, dest); }
@@ -251,6 +298,7 @@ export async function exportSystemMigration(dataRoot: string, targetBackup: stri
   const pendingArchive = join(stage, name);
   const final = join(actual, name);
   try {
+    await protectWindowsPath(stage, true);
     await copyInventory(join(system.root, "payload"), join(stage, "payload"),
       system.files.filter((file) => !file.path.startsWith("data/service/")));
     await copyInventory(dataRoot, join(stage, "payload", "data", "service"), portableFiles);
