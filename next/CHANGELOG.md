@@ -4,6 +4,23 @@
 
 ## Unreleased
 
+## 1.3.2 — 2026-12-26
+
+### Security
+
+- 更新 Electron、Vite、Vitest、MCP SDK、Zod、smol-toml 以及受影响的传递依赖，固定已修复版本；CI 和 Release 新增高危/严重依赖审计门禁。
+
+### Fixed
+
+- CI 与 Release 复用一致的 Java Runtime 打包逻辑，按安装的 Temurin 精确构建版本准备 jmods，并显式配置 jlink module path。
+- Desktop 便携式 Service 通过私有子进程 stdin 控制通道安全关闭，无需网络管理接口；Windows 不再以强制终止模拟优雅关停。旧 Windows 手动后端包需升级。
+- 三平台 CI 和 Release 都运行实际 Electron 业务回归：启动、HTTP 账号、消息、CSV、Dry Run、下载结果、停止、重启持久化与退出。
+
+### Compatibility
+
+- 不新增 Flyway 迁移，保持 V17、REST/SSE、Provider SPI、Agent 协议与 Java 25；不改变数据目录与正式发送确认机制。
+- 从 1.3.1 升级前备份；回滚须恢复 1.3.1 完整备份。
+
 ## 1.3.1 — 2026-12-26
 
 ### Fixed

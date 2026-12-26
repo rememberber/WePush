@@ -1,12 +1,12 @@
 # WePush Next 实现状态
 
-更新时间：2026-09-26
+更新时间：2026-12-26
 
 产品范围和后续优先级以[《产品目标、边界与路线图》](product-scope-and-roadmap.md)为准。Next 的长期定位是用户自行下载、安装、部署和运维；不建设官方公共 SaaS、注册计费订阅、云 KMS/Secret Manager 或恶意公共租户物理隔离。
 
 ## 1. 里程碑结论
 
-`next/` 的当前稳定基线为 `1.3.1`：统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
+`next/` 的当前稳定基线为 `1.3.2`：升级受影响 UI/AI 依赖，统一 CI/Release Runtime 构建和三平台真实业务回归，完善便携式 Service 私有控制通道关停；`1.3.1` 统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
 
 ```text
 React WebUI / Electron Desktop / Remote Java SDK
@@ -120,7 +120,7 @@ Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Se
 - 真实 gRPC 纵向链路覆盖 Hello/Welcome、Lease Ack、受保护文档、Secret、Command Ack、Event 去重、Agent Artifact 上传/Commit、Run Completion。
 - 插件测试覆盖有效签名、未知签名者、Zip Slip 和空目录。
 - 安装脚本通过 POSIX shell 语法、PowerShell AST、launchd plist、WinSW XML 与 Compose 配置校验；三平台自测实际覆盖备份内容摘要、完整恢复和强制升级失败回退。
-- 浏览器 Playwright E2E 覆盖 Standalone/Provider/会话 Token；三平台打包后启动 Desktop 冒烟；定时矩阵在 Java 25、SQLite/PostgreSQL 上执行长稳健康检查。
+- 浏览器 Playwright E2E 覆盖 Standalone/Provider/会话 Token；CI 与 Release 共享三平台 Java Runtime 打包及真实 Desktop 业务回归门禁（独立便携后端、账号、消息、受众、Dry Run、CSV 下载、停止和重启持久化）；pnpm 高危/严重依赖审计纳入两套流水线；定时矩阵在 Java 25、SQLite/PostgreSQL 上执行长稳健康检查。
 - 发行归档生成系统 Java 精简包和含 Runtime 的平台完整包，并检查离线 WinSW、Service/Agent/WebUI/安装/恢复脚本及 Remote/Embedded Java SDK 均存在。
 
 `.github/workflows/next-ci.yml` 另外使用真实 PostgreSQL 18 和固定 MinIO 版本验证：

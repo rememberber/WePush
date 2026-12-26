@@ -292,6 +292,12 @@ Classic 与 Next 可以复用业务需求、测试数据和验收经验，但不
 - 改善页面导航、快捷搜索、主题、表单、趋势图和窄屏布局；便携式 Service 提供同一套 WebUI。
 - 保持 V17、API、Agent 和 Java 25 兼容边界，原生及浏览器回归覆盖品牌资源与 Dry Run。
 
+### 6.10 `1.3.2`：P0 安全及质量门禁
+
+- 修复 UI/AI 依赖告警，固定已修复依赖版本；CI/Release 增加高危和严重告警门禁。
+- 复用三平台 Runtime 打包流程，匹配 Temurin JDK 的 jmods；三平台真实 Desktop 端到端测试覆盖 Dry Run、CSV 下载、退出及持久化。
+- Desktop 自有便携后端通过私有 stdin 控制通道实现安全关停，保持 V17、API、Agent 和 Java 25 兼容边界。
+
 ## 7. 优先级规则
 
 后续任务使用以下顺序决策：
