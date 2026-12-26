@@ -58,7 +58,7 @@ try {
   await expect(base).toBeVisible({ timeout: 10_000 });
   await page.getByLabel("账号名称").fill("Portable QA HTTP");
   await base.fill("https://example.invalid");
-  await page.locator("#schema-field-auth").fill('{"type":"NONE"}');
+  await page.locator("#schema-field-auth").selectOption("0");
   // A background poll must not discard unsaved form data.
   await new Promise((done) => setTimeout(done, 6_000));
   await expect(base).toHaveValue("https://example.invalid");

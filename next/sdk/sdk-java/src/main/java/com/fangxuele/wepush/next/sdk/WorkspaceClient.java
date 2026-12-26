@@ -1,6 +1,7 @@
 package com.fangxuele.wepush.next.sdk;
 
 import com.fangxuele.wepush.next.service.api.ControlPlaneApi;
+import com.fangxuele.wepush.next.service.api.ClassicMigrationApi;
 
 import java.io.InputStream;
 import java.util.List;
@@ -135,6 +136,20 @@ public final class WorkspaceClient {
     /** The caller owns and must close the returned stream. */
     public InputStream downloadAudienceImportErrors(String importId) {
         return transport.getStream(base + "/audience-imports/" + pathId(importId) + "/errors.csv");
+    }
+
+    /** Preview a closed Classic SQLite database copy. The caller must trust the target Service. */
+    public ClassicMigrationApi.Preview previewClassicMigration(Path source) {
+        return transport.postClassicDatabase(base + "/classic-migration/preview", source, ClassicMigrationApi.Preview.class);
+    }
+
+    /** Commit an unchanged preview only after the caller confirms the original backup is safely saved. */
+    public ClassicMigrationApi.Result commitClassicMigration(Path source, String fingerprint, boolean backupConfirmed) {
+        if (!backupConfirmed || fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("confirm a saved backup and a valid Classic migration preview first");
+        }
+        return transport.postClassicDatabase(base + "/classic-migration/commit?fingerprint=" + fingerprint
+                + "&backupConfirmed=true", source, ClassicMigrationApi.Result.class);
     }
 
     public List<ControlPlaneApi.JobResponse> jobs() {

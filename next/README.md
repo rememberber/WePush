@@ -4,25 +4,25 @@ WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以
 
 > 产品定位：WePush Next 是开源、可下载、可安装、由用户自行部署和运维的消息推送产品。项目不建设官方公共 SaaS、注册计费订阅、公共租户平台或云 KMS/Secret Manager 集成。正式范围和分版本计划见[《产品目标、边界与路线图》](docs/product-scope-and-roadmap.md)。
 
-> 当前版本：`1.3.3` Stable。[下载 `next-v1.3.3`](https://github.com/rememberber/WePush/releases/tag/next-v1.3.3)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.3.3/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.3.3.md`](docs/releases/1.3.3.md)。
+> 当前版本：`1.4.0` Stable。[下载 `next-v1.4.0`](https://github.com/rememberber/WePush/releases/tag/next-v1.4.0)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.4.0/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.4.0.md`](docs/releases/1.4.0.md)。
 
 第一次下载和使用请从[《WePush Next 对外使用指南》](docs/user-guide.md)开始。渠道账号、模板、Recipient、SecretRef、限流和错误语义见[《内置 Provider 指南》](docs/provider-guide.md)。
 
-`1.3.3` 新增 Desktop 自动检查与安全更新、Web 可选 Service 检查，并修复 macOS 窗口拖拽；继续沿用 `1.3.2` 的依赖安全、统一构建门禁、三平台业务回归与便携式后端关停。继续保留 `1.3.1` 的 Classic 品牌与交互优化、`1.3.0` 的 Desktop 便携式后端和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
+`1.4.0` 新增新建推送向导、可视化复杂表单、Excel/粘贴导入、Classic 安全迁移以及便携后端和 Workspace/Token 管理；延续 `1.3.3` 的 Desktop 自动检查与安全更新、Web 可选 Service 检查和 macOS 窗口拖拽修复；继续沿用 `1.3.2` 的依赖安全、统一构建门禁、三平台业务回归与便携式后端关停。继续保留 `1.3.1` 的 Classic 品牌与交互优化、`1.3.0` 的 Desktop 便携式后端和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
 
 ## 下载与安装
 
-正式发行物统一位于 [`next-v1.3.3` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.3.3)：
+正式发行物统一位于 [`next-v1.4.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.4.0)：
 
 | 使用方式 | 选择的发行物 |
 | --- | --- |
-| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.3.3-<os>-<arch>` 完整包，已包含 Java Runtime |
-| 已有 Java 25+ 或分组件部署 | `wepush-next-1.3.3.tar.gz` 或 `wepush-next-1.3.3.zip` 精简包 |
-| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-1.3.3-<os>-<arch>`（包含便携后端和 Java Runtime） |
-| Java 集成 | `wepush-next-java-sdk-1.3.3.zip` |
-| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.3.3.zip` 及 `wepush-provider-trusted-key-1.3.3.env` |
+| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.4.0-<os>-<arch>` 完整包，已包含 Java Runtime |
+| 已有 Java 25+ 或分组件部署 | `wepush-next-1.4.0.tar.gz` 或 `wepush-next-1.4.0.zip` 精简包 |
+| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-1.4.0-<os>-<arch>`（包含便携后端和 Java Runtime） |
+| Java 集成 | `wepush-next-java-sdk-1.4.0.zip` |
+| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.4.0.zip` 及 `wepush-provider-trusted-key-1.4.0.env` |
 
-下载后先验证 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.3.3` Release Notes](docs/releases/1.3.3.md)。
+下载后先验证 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.4.0` Release Notes](docs/releases/1.4.0.md)。
 
 完整包解压后执行统一 Standalone 安装入口：
 
@@ -174,9 +174,9 @@ try (var engine = WePushEngine.builder()
 }
 ```
 
-从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.3.3` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
+从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.4.0` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
 
-## `1.3.3` 已交付基线
+## `1.4.0` 已交付基线
 
 - Desktop 首次提供自动检查、可选后台下载、SHA-256 校验、用户确认安装、旧程序备份和启动失败恢复；macOS 原生拖拽区域修复。Web 可选 Service 自动检查。
 

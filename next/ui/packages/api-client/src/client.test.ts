@@ -159,4 +159,35 @@ describe("WePushClient", () => {
       }),
     );
   });
+  it("uploads only the selected Classic backup to the selected workspace with an authenticated preview and commit", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({sha256:"sha", fingerprint:"fp", entries:[], readyCount:1, skippedCount:0, duplicateCount:0})))
+      .mockResolvedValueOnce(new Response(JSON.stringify({imported:1, accounts:1, messages:0, audiences:0})))
+      .mockResolvedValueOnce(new Response("stale preview", {status:409}));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File(["synthetic backup"], "WePush.db");
+    const client = new WePushClient("http://localhost:18990", "fixture-token");
+    const preview = await client.previewClassicMigration(file, "ws_fixture");
+    expect(preview.fingerprint).toBe("fp");
+    expect(await client.commitClassicMigration(file, preview.fingerprint, "ws_fixture")).toMatchObject({imported:1});
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "http://localhost:18990/api/v1/workspaces/ws_fixture/classic-migration/preview",
+      expect.objectContaining({ method:"POST", body:file, headers:{Accept:"application/json", "Content-Type":"application/octet-stream", Authorization:"Bearer fixture-token"} }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://localhost:18990/api/v1/workspaces/ws_fixture/classic-migration/commit?fingerprint=fp&backupConfirmed=true",
+      expect.objectContaining({method:"POST", body:file}));
+    await expect(client.commitClassicMigration(file, preview.fingerprint, "ws_fixture")).rejects.toMatchObject({status:409});
+  });
+
+  it("sends sensitive management uploads only to HTTPS or loopback and rejects redirects", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{"configured":true}'));
+    vi.stubGlobal("fetch", fetchMock);
+    const insecure = new WePushClient("http://example.invalid", "fixture-token");
+    await expect(insecure.previewClassicMigration(new File(["fixture"], "classic.db"))).rejects.toThrow("HTTPS or a loopback");
+    await expect(insecure.replaceSecretSecure("accounts", "fixture", "v1", "test-only")).rejects.toThrow("HTTPS or a loopback");
+    expect(fetchMock).not.toHaveBeenCalled();
+    const secure = new WePushClient("https://example.invalid", "fixture-token");
+    const result = await secure.replaceSecretSecure("accounts", "fixture", "v1", "test-only");
+    expect(result.configured).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith("https://example.invalid/api/v1/workspaces/ws_default/secrets/accounts/fixture/versions/v1",
+      expect.objectContaining({method:"PUT", redirect:"error", headers:expect.objectContaining({Authorization:"Bearer fixture-token"}), body:'{"value":"test-only"}'}));
+  });
+
 });

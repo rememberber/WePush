@@ -25,6 +25,11 @@ public final class WorkspacesClient {
         return transport.getJson("/api/v1/workspaces/" + workspaceId, Workspace.class);
     }
 
+    /** Rename without changing Workspace identity or contents, using the last observed version. */
+    public Workspace rename(String workspaceId, String name, long version) {
+        return transport.patchJson(path(workspaceId), new RenameWorkspace(name, version), Workspace.class);
+    }
+
     public WorkspacePolicy policy(String workspaceId) {
         return transport.getJson(path(workspaceId) + "/policy", WorkspacePolicy.class);
     }
@@ -41,6 +46,7 @@ public final class WorkspacesClient {
     }
 
     private record CreateWorkspace(String name) {}
+    private record RenameWorkspace(String name, long version) {}
     public record Workspace(String id, String name, String status, Instant createdAt, long version) {}
     public record UpdateWorkspacePolicy(int maxAgents, int maxConcurrentRuns, int maxTotalConcurrency,
                                         long artifactQuotaBytes, long artifactRetentionSeconds) { }

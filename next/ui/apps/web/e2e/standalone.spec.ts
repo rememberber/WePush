@@ -77,6 +77,8 @@ async function respond(route: Route): Promise<void> {
   const url = new URL(route.request().url());
   const path = url.pathname;
   let body: unknown;
+  // Keep this existing fixture as a 1.0 Service to verify backward compatibility.
+  if (path === "/api/v1/session" || path.endsWith("/api-tokens/detailed")) { await route.fulfill({ status: 404, json: { message: "Not Found" } }); return; }
   if (path === "/api/v1/system/info") {
     body = { product: "WePush Next", version: "1.0.0", mode: "standalone", serverTime: now };
   } else if (path === "/api/v1/providers") {

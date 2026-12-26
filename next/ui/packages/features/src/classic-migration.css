@@ -1,0 +1,19 @@
+.classic-migration { display:grid; gap:16px; max-width:1280px; margin:0 auto; }
+.classic-migration .panel { padding:24px; min-width:0; }
+.classic-migration h2,.classic-migration h3 { margin-top:0; }
+.classic-migration-steps { display:grid; gap:10px; padding-inline-start:24px; }
+.classic-migration-steps strong { display:block; margin-bottom:3px; }
+.classic-migration-file { display:grid; gap:8px; margin:16px 0; }
+.classic-migration-file input { width:100%; }
+.classic-migration .inline-warning { padding:12px; border:1px solid currentColor; border-radius:8px; }
+.classic-check { display:flex; gap:8px; align-items:flex-start; margin:16px 0; line-height:1.5; }
+.classic-check input { margin-top:4px; flex-shrink:0; }
+.classic-counts { display:flex; gap:8px; flex-wrap:wrap; }
+.classic-hash,.classic-target { overflow-wrap:anywhere; }
+.classic-filter { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+.classic-migration-table { overflow:auto; margin-bottom:20px; }
+.classic-migration-table table { border-collapse:collapse; min-width:760px; width:100%; text-align:left; }
+.classic-migration-table td,.classic-migration-table th { padding:10px 12px; border-bottom:1px solid var(--wp-border,rgba(128,128,128,.25)); vertical-align:top; }
+.classic-migration-table small { display:block; }
+.classic-migration-table td { max-width:320px; overflow-wrap:anywhere; }
+@media(max-width:700px){.classic-migration .panel{padding:14px;}}

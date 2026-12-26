@@ -334,6 +334,26 @@ export interface RecipientInput {
   fields: Record<string, unknown>;
 }
 
+export interface ClassicMigrationEntry {
+  kind: "ACCOUNT" | "MESSAGE" | "AUDIENCE";
+  classicId: number;
+  name: string;
+  providerId: string;
+  providerVersion: string;
+  status: "READY" | "SKIP" | "DUPLICATE";
+  reason: string;
+  recipientCount: number;
+}
+export interface ClassicMigrationPreview {
+  sha256: string;
+  fingerprint: string;
+  entries: ClassicMigrationEntry[];
+  readyCount: number;
+  skippedCount: number;
+  duplicateCount: number;
+}
+export interface ClassicMigrationResult { imported: number; accounts: number; messages: number; audiences: number; }
+
 export class ApiError extends Error {
   readonly status: number;
   readonly responseBody: string;
@@ -534,6 +554,25 @@ export class WePushClient {
     const body = await response.text();
     if (!response.ok) throw new ApiError(response.status, body);
     return JSON.parse(body) as AudienceImport;
+  }
+
+  async previewClassicMigration(file: File, workspaceId = "ws_default", signal?: AbortSignal): Promise<ClassicMigrationPreview> {
+    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, "/classic-migration/preview")), {
+      method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
+    });
+    const body = await response.text();
+    if (!response.ok) throw new ApiError(response.status, body);
+    return JSON.parse(body) as ClassicMigrationPreview;
+  }
+
+  async commitClassicMigration(file: File, fingerprint: string, workspaceId = "ws_default", signal?: AbortSignal): Promise<ClassicMigrationResult> {
+    const query = new URLSearchParams({ fingerprint, backupConfirmed: "true" });
+    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, `/classic-migration/commit?${query}`)), {
+      method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
+    });
+    const body = await response.text();
+    if (!response.ok) throw new ApiError(response.status, body);
+    return JSON.parse(body) as ClassicMigrationResult;
   }
 
   commitAudienceImport(importId: string, workspaceId = "ws_default",
@@ -739,6 +778,27 @@ export class WePushClient {
     return this.getJson<SecretMetadata>(this.secretPath(workspaceId, namespace, name, version), signal);
   }
 
+  async replaceSecretSecure(namespace: string, name: string, version: string, value: string,
+    workspaceId = "ws_default", signal?: AbortSignal): Promise<SecretMetadata> {
+    const response = await fetch(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
+      method: "PUT", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/json" }),
+      body: JSON.stringify({ value }), signal,
+    });
+    const body = await response.text();
+    if (!response.ok) throw new ApiError(response.status, body);
+    return JSON.parse(body) as SecretMetadata;
+  }
+
+  async secureSecretMetadata(namespace: string, name: string, version: string,
+    workspaceId = "ws_default", signal?: AbortSignal): Promise<SecretMetadata> {
+    const response = await fetch(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
+      method: "GET", redirect: "error", headers: this.headers({ Accept: "application/json" }), signal,
+    });
+    const body = await response.text();
+    if (!response.ok) throw new ApiError(response.status, body);
+    return JSON.parse(body) as SecretMetadata;
+  }
+
   async schedules(workspaceId = "ws_default", signal?: AbortSignal): Promise<Schedule[]> {
     return (await this.schedulePage({}, workspaceId, signal)).items;
   }
@@ -924,6 +984,16 @@ export class WePushClient {
   private secretPath(workspaceId: string, namespace: string, name: string, version: string): string {
     return this.workspacePath(workspaceId,
       `/secrets/${pathId(namespace)}/${pathId(name)}/versions/${pathId(version)}`);
+  }
+
+  private secureUploadDestination(path: string): string {
+    const destination = this.resolve(path);
+    const url = new URL(destination, typeof window !== "undefined" ? window.location.href : undefined);
+    if (url.username || url.password || (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) {
+      throw new Error("Sensitive uploads require HTTPS or a loopback Service");
+    }
+    return destination;
   }
 
   private resolve(path: string): string {

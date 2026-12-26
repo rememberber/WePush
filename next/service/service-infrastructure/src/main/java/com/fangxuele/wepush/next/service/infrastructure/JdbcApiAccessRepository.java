@@ -83,17 +83,17 @@ public final class JdbcApiAccessRepository implements ApiAccessRepository {
     }
 
     @Override
-    public List<ApiToken> listTokens(String workspaceId) {
+    public List<TokenSummary> listTokens(String workspaceId) {
         return jdbc.query("""
-                SELECT t.id, t.principal_id, t.name, t.token_hash, t.expires_at, t.revoked_at,
+                SELECT t.id, t.principal_id, t.name, b.role, t.expires_at, t.revoked_at,
                        t.created_at, t.last_used_at
                 FROM api_token t
                 JOIN role_binding b ON b.principal_id = t.principal_id
                 JOIN api_principal p ON p.id = t.principal_id
                 WHERE b.workspace_id = ? AND p.system_role IS NULL
                 ORDER BY t.created_at DESC, t.id
-                """, (rs, ignored) -> new ApiToken(rs.getString("id"), rs.getString("principal_id"),
-                rs.getString("name"), rs.getString("token_hash"),
+                """, (rs, ignored) -> new TokenSummary(rs.getString("id"), rs.getString("principal_id"),
+                rs.getString("name"), Role.valueOf(rs.getString("role")),
                 Instant.parse(rs.getString("expires_at")), instant(rs.getString("revoked_at")),
                 Instant.parse(rs.getString("created_at")), instant(rs.getString("last_used_at"))),
                 workspaceId);

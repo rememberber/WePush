@@ -49,6 +49,13 @@ final class ApiAccessController {
                 value.createdAt(), value.lastUsedAt())).toList();
     }
 
+    @GetMapping("/api/v1/workspaces/{workspaceId}/api-tokens/detailed")
+    List<DetailedTokenSummaryResponse> detailedTokens(@PathVariable String workspaceId) {
+        return access.list(workspaceId).stream().map(value -> new DetailedTokenSummaryResponse(value.id(),
+                value.principalId(), value.name(), value.expiresAt(), value.revokedAt(),
+                value.createdAt(), value.lastUsedAt(), value.role().name())).toList();
+    }
+
     @DeleteMapping("/api/v1/workspaces/{workspaceId}/api-tokens/{tokenId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void revoke(@PathVariable String workspaceId, @PathVariable String tokenId) {
@@ -79,6 +86,11 @@ final class ApiAccessController {
     record TokenSummaryResponse(String tokenId, String principalId, String name,
                                 Instant expiresAt, Instant revokedAt, Instant createdAt,
                                 Instant lastUsedAt) {
+    }
+
+    record DetailedTokenSummaryResponse(String tokenId, String principalId, String name,
+                                        Instant expiresAt, Instant revokedAt, Instant createdAt,
+                                        Instant lastUsedAt, String role) {
     }
 
     record AuditResponse(String id, String workspaceId, String actorType, String actorId,

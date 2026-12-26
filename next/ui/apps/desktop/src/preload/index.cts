@@ -14,6 +14,19 @@ contextBridge.exposeInMainWorld("wepushDesktop", Object.freeze({
     install: () => ipcRenderer.invoke("wepush:update:install"),
     reveal: () => ipcRenderer.invoke("wepush:update:reveal"),
   }),
+  lifecycle: Object.freeze({
+    state: () => ipcRenderer.invoke("wepush:lifecycle:state"),
+    preferences: (preferences: { firstRunComplete?: boolean; launchAtLogin?: boolean; autoStartPortable?: boolean }) =>
+      ipcRenderer.invoke("wepush:lifecycle:preferences", preferences),
+    openData: () => ipcRenderer.invoke("wepush:lifecycle:open-data"),
+    openBackups: () => ipcRenderer.invoke("wepush:lifecycle:open-backups"),
+    backup: () => ipcRenderer.invoke("wepush:lifecycle:backup"),
+    restore: () => ipcRenderer.invoke("wepush:lifecycle:restore"),
+    importSystem: () => ipcRenderer.invoke("wepush:lifecycle:import-system"),
+    exportSystem: () => ipcRenderer.invoke("wepush:lifecycle:export-system"),
+    upgrade: () => ipcRenderer.invoke("wepush:lifecycle:upgrade"),
+    rollback: () => ipcRenderer.invoke("wepush:lifecycle:rollback"),
+  }),
   token: Object.freeze({
     load: () => ipcRenderer.invoke("wepush:token:load") as Promise<string>,
     save: (token: string) => ipcRenderer.invoke("wepush:token:save", token) as Promise<void>,

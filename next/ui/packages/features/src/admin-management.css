@@ -1,0 +1,18 @@
+.admin-management .admin-caption { color: var(--wp-text-tertiary); font-size: 12px; line-height: 1.6; }
+.admin-management .admin-empty { color: var(--wp-text-secondary); font-size: 13px; margin: 15px 0; }
+.admin-management .admin-list { padding: 0; margin: 14px 0; display: grid; gap: 8px; list-style: none; }
+.admin-management .admin-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px; border: 1px solid var(--wp-border); border-radius: 10px; background: var(--wp-surface); }
+.admin-management .admin-meta { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.admin-management .admin-meta strong { color: var(--wp-text); font-size: 13px; }
+.admin-management .admin-meta small { font-size: 11px; color: var(--wp-text-tertiary); }
+.admin-management .admin-badges, .admin-management .admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.admin-management .admin-inline-form, .admin-management .admin-token-form { display: flex; align-items: flex-end; gap: 9px; flex-wrap: wrap; margin: 12px 0; }
+.admin-management .admin-inline-form .simple-field, .admin-management .admin-token-form .simple-field { min-width: 120px; flex: 1 1 160px; }
+.admin-management .admin-confirm { max-width: 320px; min-width: 0; padding: 8px; border-radius: 8px; background: var(--wp-danger-bg); color: var(--wp-danger); font-size: 12px; }
+.admin-management .admin-confirm p, .admin-management .one-time-secret p { margin: 0 0 7px; font-size: 12px; }
+.admin-management .admin-notice { padding: 8px; border-radius: 8px; background: var(--wp-success-bg); color: var(--wp-success); font-size: 12px; }
+@media (max-width: 700px) {
+  .admin-management .admin-row { flex-direction: column; align-items: stretch; }
+  .admin-management .admin-inline-form, .admin-management .admin-token-form { align-items: stretch; }
+  .admin-management .admin-inline-form .simple-field, .admin-management .admin-token-form .simple-field { flex-basis: 100%; }
+}

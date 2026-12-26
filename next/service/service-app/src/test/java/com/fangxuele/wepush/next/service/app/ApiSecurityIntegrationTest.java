@@ -96,6 +96,99 @@ class ApiSecurityIntegrationTest {
         assertTrue(events.toString().contains("DENIED"));
     }
 
+    @Test
+    void supportsScopedSessionsWorkspaceRenameAndTokenManagementWithoutPrivilegeEscalation() throws Exception {
+        assertEquals(401, get("/api/v1/session", null).statusCode());
+        assertEquals(401, get("/api/v1/session", "invalid-token").statusCode());
+        JsonNode adminSession = json.readTree(get("/api/v1/session", ADMIN).body());
+        assertTrue(adminSession.get("securityEnabled").asBoolean());
+        assertTrue(adminSession.get("systemAdministrator").asBoolean());
+        assertEquals("token_bootstrap", adminSession.get("tokenId").asText());
+        assertTrue(!adminSession.toString().contains(ADMIN));
+
+        JsonNode created = json.readTree(post("/api/v1/workspaces", ADMIN,
+                "{\"name\":\"Scoped UI workspace\"}").body());
+        String workspaceId = created.get("id").asText();
+        String path = "/api/v1/workspaces/" + workspaceId;
+        JsonNode viewer = issue(path, "VIEWER");
+        JsonNode operator = issue(path, "OPERATOR");
+        JsonNode administrator = issue(path, "ADMIN");
+        for (JsonNode issued : java.util.List.of(viewer, operator, administrator)) {
+            String token = issued.get("token").asText();
+            HttpResponse<String> response = get("/api/v1/session", token);
+            assertEquals(200, response.statusCode(), response.body());
+            assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+            JsonNode session = json.readTree(response.body());
+            assertTrue(session.get("securityEnabled").asBoolean());
+            assertTrue(!session.get("systemAdministrator").asBoolean());
+            assertEquals(issued.get("tokenId").asText(), session.get("tokenId").asText());
+            assertEquals(1, session.get("workspaces").size());
+            assertEquals(workspaceId, session.get("workspaces").get(0).get("id").asText());
+            assertEquals(issued.get("role").asText(), session.get("workspaces").get(0).get("role").asText());
+            assertTrue(!session.toString().contains(token));
+            assertTrue(!session.toString().contains("ws_default"));
+            // Real Web/Desktop startup calls for a scoped identity.
+            assertEquals(200, get("/api/v1/system/info", token).statusCode());
+            assertEquals(200, get("/api/v1/providers", token).statusCode());
+            assertEquals(200, get(path + "/overview", token).statusCode());
+            assertEquals(403, get("/api/v1/workspaces", token).statusCode());
+            assertEquals(403, get("/api/v1/agents", token).statusCode());
+            assertEquals(403, get("/api/v1/workspaces/ws_default/overview", token).statusCode());
+            assertEquals(403, post("/api/v1/workspaces", token, "{\"name\":\"denied\"}").statusCode());
+        }
+
+        String rename = "{\"name\":\"New name\",\"version\":" + created.get("version").asLong() + "}";
+        for (JsonNode issued : java.util.List.of(viewer, operator)) {
+            String token = issued.get("token").asText();
+            assertEquals(403, patch(path, token, rename).statusCode());
+            assertEquals(403, get(path + "/api-tokens", token).statusCode());
+            assertEquals(403, get(path + "/api-tokens/detailed", token).statusCode());
+            assertEquals(403, delete(path + "/api-tokens/" + administrator.get("tokenId").asText(), token).statusCode());
+        }
+        String workspaceAdmin = administrator.get("token").asText();
+        assertEquals(403, patch("/api/v1/workspaces/ws_default", workspaceAdmin, rename).statusCode());
+        assertEquals(400, patch(path, workspaceAdmin, "{\"name\":\"no version\"}").statusCode());
+        HttpResponse<String> renamed = patch(path, workspaceAdmin, rename);
+        assertEquals(200, renamed.statusCode(), renamed.body());
+        JsonNode updated = json.readTree(renamed.body());
+        assertEquals("New name", updated.get("name").asText());
+        assertEquals(workspaceId, updated.get("id").asText());
+        assertEquals(created.get("version").asLong() + 1, updated.get("version").asLong());
+        assertEquals(409, patch(path, workspaceAdmin, rename).statusCode());
+
+        JsonNode originalList = json.readTree(get(path + "/api-tokens", workspaceAdmin).body());
+        assertEquals(3, originalList.size());
+        assertTrue(!originalList.get(0).has("role")); // 1.3 SDK rejects unknown JSON properties.
+        JsonNode tokenList = json.readTree(get(path + "/api-tokens/detailed", workspaceAdmin).body());
+        assertEquals(3, tokenList.size());
+        assertTrue(!tokenList.toString().contains("tokenHash"));
+        assertTrue(!tokenList.toString().contains(viewer.get("token").asText()));
+        assertTrue(java.util.stream.StreamSupport.stream(tokenList.spliterator(), false).anyMatch(
+                item -> "VIEWER".equals(item.get("role").asText())));
+        String viewerTokenId = viewer.get("tokenId").asText();
+        assertEquals(404, delete(path + "/api-tokens/token_bootstrap", ADMIN).statusCode());
+        assertEquals(204, delete(path + "/api-tokens/" + viewerTokenId, workspaceAdmin).statusCode());
+        assertEquals(401, get("/api/v1/session", viewer.get("token").asText()).statusCode());
+        JsonNode revoked = json.readTree(get(path + "/api-tokens", workspaceAdmin).body());
+        assertTrue(java.util.stream.StreamSupport.stream(revoked.spliterator(), false).anyMatch(
+                item -> viewerTokenId.equals(item.get("tokenId").asText()) && !item.get("revokedAt").isNull()));
+    }
+
+    private JsonNode issue(String path, String role) throws Exception {
+        HttpResponse<String> response = post(path + "/api-tokens", ADMIN,
+                "{\"name\":\"scoped " + role + "\",\"role\":\"" + role + "\",\"ttl\":\"P1D\"}");
+        assertEquals(201, response.statusCode(), response.body());
+        return json.readTree(response.body());
+    }
+
+    private HttpResponse<String> patch(String path, String token, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path))
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> get(String path, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).GET();
         if (token != null) request.header("Authorization", "Bearer " + token);

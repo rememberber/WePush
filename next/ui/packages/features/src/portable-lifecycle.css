@@ -1,0 +1,18 @@
+.portable-lifecycle-panel { padding: 18px; margin-top: 16px; }
+.portable-lifecycle-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; flex-wrap: wrap; }
+.portable-lifecycle-heading h3, .portable-lifecycle-heading p { margin: 0 0 6px; }
+.portable-lifecycle-version { font-size: 12px; color: var(--wp-text-secondary); white-space: nowrap; }
+.portable-guide { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--wp-border); border-radius: 8px; }
+.portable-guide h4, .portable-lifecycle-grid h4 { margin: 0 0 10px; }
+.portable-guide ol { padding-left: 23px; margin: 8px 0 14px; line-height: 1.7; }
+.portable-lifecycle-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 14px 0; }
+.portable-lifecycle-grid article { padding: 14px; border: 1px solid var(--wp-border); border-radius: 8px; min-width: 0; }
+.portable-lifecycle-grid p, .portable-lifecycle-hint { font-size: 12px; color: var(--wp-text-secondary); line-height: 1.6; }
+.portable-lifecycle-toggle { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
+.portable-lifecycle-toggle input { flex: 0 0 auto; }
+.portable-port-list { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.portable-port-list span { font-size: 12px; border: 1px solid var(--wp-border); border-radius: 6px; padding: 3px 8px; }
+.portable-port-list .portable-port-conflict { border-color: var(--wp-danger); color: var(--wp-danger); }
+.portable-lifecycle-grid .form-actions { flex-wrap: wrap; justify-content: start; }
+.portable-lifecycle-output { overflow-wrap: anywhere; font-family: monospace; font-size: 12px; }
+@media (max-width: 800px) { .portable-lifecycle-grid { grid-template-columns: 1fr; } }

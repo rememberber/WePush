@@ -1,0 +1,5 @@
+.audience-input-source { min-width:0; display:grid; gap:8px; margin-bottom:16px; }
+.audience-input-source .simple-field { margin-bottom:0; }
+.audience-input-source > small { color:var(--wp-text-tertiary); font-size:11px; line-height:1.5; }
+.audience-input-source > label:not(.simple-field) { display:flex; align-items:center; gap:6px; font-size:12px; }
+.audience-input-source input[type=file] { width:100%; padding-top:6px; }

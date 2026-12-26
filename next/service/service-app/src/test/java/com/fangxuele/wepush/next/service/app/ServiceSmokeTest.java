@@ -82,6 +82,19 @@ class ServiceSmokeTest {
                 .firstValue("Access-Control-Allow-Origin").orElseThrow());
     }
 
+    @Test
+    void exposesLocalUnauthenticatedAdministrativeSession() throws Exception {
+        HttpResponse<String> response = get("/api/v1/session");
+        assertEquals(200, response.statusCode(), response.body());
+        var session = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body());
+        assertTrue(!session.get("securityEnabled").asBoolean());
+        assertTrue(session.get("systemAdministrator").asBoolean());
+        assertEquals("standalone-local", session.get("principalId").asText());
+        assertTrue(session.get("tokenId").isNull());
+        assertTrue(java.util.stream.StreamSupport.stream(session.get("workspaces").spliterator(), false)
+                .anyMatch(item -> "ws_default".equals(item.get("id").asText()) && "ADMIN".equals(item.get("role").asText())));
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
                         URI.create("http://127.0.0.1:" + port + path))

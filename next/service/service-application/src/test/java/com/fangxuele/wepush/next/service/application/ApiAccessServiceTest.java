@@ -67,7 +67,7 @@ final class ApiAccessServiceTest {
         }
 
         @Override
-        public List<ApiToken> listTokens(String workspaceId) {
+        public List<TokenSummary> listTokens(String workspaceId) {
             return List.of();
         }
 

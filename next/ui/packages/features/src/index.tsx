@@ -12,7 +12,7 @@ import {
   type Run,
   type RunItemResult,
   type Schedule,
-  type ApiTokenSummary,
+  ApiError,
   type AuditEvent,
   type SystemInfo,
   type Workspace,
@@ -22,9 +22,16 @@ import {
   type LiveConfirmation,
   WePushClient,
 } from "@wepush-next/api-client";
-import { defaultsForSchema, SchemaForm, type JsonSchema } from "@wepush-next/schema-renderer";
+import { defaultsForSchema, SchemaForm, validateSchema, type JsonSchema } from "@wepush-next/schema-renderer";
 import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
 import { AiIntegrationPanel, type AiIntegrationBridge } from "./ai-integration";
+import { PushWizard } from "./push-wizard";
+import { sessionInfo, type AdminSession } from "./admin-api";
+import { AdminManagementPanel } from "./admin-management";
+import { ClassicMigrationPage } from "./classic-migration";
+import { SecretSetupPanel } from "./secret-setup";
+import { AudienceImportSource, type PreparedAudienceSource } from "./import-tools";
+import { PortableLifecyclePanel } from "./portable-lifecycle";
 import { useProductUpdates, ProductUpdatePanel, UpdateNotice, type DesktopUpdateBridge, type ProductUpdates } from "./updates";
 
 interface DesktopCommandResult { ok: boolean; message: string; output: string; name?: string }
@@ -58,6 +65,7 @@ declare global {
 
 type PageId =
   | "overview"
+  | "wizard"
   | "providers"
   | "accounts"
   | "messages"
@@ -66,6 +74,7 @@ type PageId =
   | "runs"
   | "agents"
   | "docs"
+  | "migration"
   | "settings";
 
 interface NavigationItem {
@@ -77,7 +86,7 @@ interface NavigationItem {
 type IconName = "home" | "plug" | "key" | "message" | "people" | "task" | "pulse" | "agent" | "code" | "settings";
 
 const navigation: { label: string; items: NavigationItem[] }[] = [
-  { label: "工作台", items: [{ id: "overview", label: "总览", icon: "home" }, { id: "runs", label: "运行中心", icon: "pulse" }] },
+  { label: "工作台", items: [{ id: "overview", label: "总览", icon: "home" }, { id: "wizard", label: "新建推送", icon: "message" }, { id: "runs", label: "运行中心", icon: "pulse" }] },
   {
     label: "配置",
     items: [
@@ -88,14 +97,14 @@ const navigation: { label: string; items: NavigationItem[] }[] = [
       { id: "jobs", label: "任务与调度", icon: "task" },
     ],
   },
-  { label: "系统", items: [{ id: "agents", label: "Agents", icon: "agent" }, { id: "docs", label: "API 文档", icon: "code" }, { id: "settings", label: "设置", icon: "settings" }] },
+  { label: "系统", items: [{ id: "agents", label: "Agents", icon: "agent" }, { id: "docs", label: "API 文档", icon: "code" }, { id: "migration", label: "Classic 迁移", icon: "task" }, { id: "settings", label: "设置", icon: "settings" }] },
 ];
 
 const pageTitles: Record<PageId, string> = Object.fromEntries(
   navigation.flatMap((group) => group.items.map((item) => [item.id, item.label])),
 ) as Record<PageId, string>;
 const implementedPages: readonly PageId[] = [
-  "overview", "providers", "accounts", "messages", "audiences", "jobs", "runs", "agents", "docs", "settings",
+  "overview", "wizard", "providers", "accounts", "messages", "audiences", "jobs", "runs", "agents", "docs", "migration", "settings",
 ];
 
 export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
@@ -127,12 +136,14 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [session, setSession] = useState<AdminSession>();
   const [workspaceId, setWorkspaceId] = useState("ws_default");
   const [overview, setOverview] = useState<RunOverview>();
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string>();
   const refreshSequence = useRef(0);
   const updates = useProductUpdates(client, window.wepushDesktop?.updates, credentialReady && Boolean(system) && !connectionError);
+  const canManageWorkspace = Boolean(session && (session.systemAdministrator || session.workspaces.some((item) => item.id === workspaceId && item.role === "ADMIN")));
   const [theme, setTheme] = useState<"light" | "dark">(() => initialTheme());
 
   useEffect(() => {
@@ -145,13 +156,19 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
     const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(4_000)]) : AbortSignal.timeout(4_000);
     try {
       const nextSystem = await client.systemInfo(requestSignal);
+      // The additive session endpoint lets workspace-scoped users connect without
+      // probing global administrator-only endpoints. Older Service versions still work.
+      const nextSession = await sessionInfo(client, requestSignal).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return undefined;
+        throw error;
+      });
       const [nextProviders, nextAgents, nextWorkspaces] = await Promise.all([
         client.providers(requestSignal),
-        client.agents(requestSignal),
-        client.workspaces(requestSignal),
+        !nextSession || nextSession.systemAdministrator ? client.agents(requestSignal) : Promise.resolve([]),
+        nextSession ? Promise.resolve(nextSession.workspaces) : client.workspaces(requestSignal),
       ]);
-      const nextWorkspaceId = nextSystem.mode.toLowerCase() === "standalone" ? "ws_default"
-        : nextWorkspaces.some((item) => item.id === workspaceId) ? workspaceId : nextWorkspaces[0]?.id ?? "ws_default";
+      const nextWorkspaceId = nextWorkspaces.some((item) => item.id === workspaceId) ? workspaceId
+        : nextWorkspaces.find((item) => item.id === "ws_default")?.id ?? nextWorkspaces[0]?.id ?? "ws_default";
       const nextOverview = await client.overview(nextWorkspaceId, requestSignal);
       if (signal?.aborted || sequence !== refreshSequence.current) return;
       setSystem(nextSystem);
@@ -159,12 +176,19 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
       setProviders((current) => JSON.stringify(current) === JSON.stringify(nextProviders) ? current : nextProviders);
       setAgents(nextAgents);
       setWorkspaces(nextWorkspaces);
+      setSession(nextSession ?? { securityEnabled: true, systemAdministrator: true, principalId: "legacy", tokenId: null,
+        workspaces: nextWorkspaces.map((workspace) => ({ ...workspace, role: "ADMIN" as const })), legacy: true });
       setWorkspaceId(nextWorkspaceId);
       setOverview(nextOverview);
       setConnectionError(undefined);
     } catch (error) {
       if (signal?.aborted || sequence !== refreshSequence.current) return;
       setSystem(undefined); setOverview(undefined);
+      // A transient connection failure must not reset a draft form. Clear private
+      // identity metadata when credentials are actually rejected.
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        setSession(undefined); setAgents([]); setWorkspaces([]);
+      }
       setConnectionError(error instanceof Error ? error.message : "无法连接 Service");
     } finally {
       if (!signal?.aborted && sequence === refreshSequence.current) setLoading(false);
@@ -198,7 +222,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
     <div className="app-shell" data-desktop-platform={window.wepushDesktop?.platform ?? "web"}>
       <Sidebar activePage={activePage} onNavigate={navigate} connected={!connectionError && Boolean(system)}
         system={system} workspaces={workspaces} workspaceId={workspaceId} onWorkspaceChange={setWorkspaceId}
-        activeRuns={overview?.activeRuns ?? 0} serviceHost={serviceDisplayHost(client.baseUrl)} />
+        activeRuns={overview?.activeRuns ?? 0} serviceHost={serviceDisplayHost(client.baseUrl)} globalAdmin={Boolean(session?.systemAdministrator)} workspaceAdmin={canManageWorkspace} />
       <div className="app-workspace">
         <Topbar title={pageTitles[activePage]} connected={!connectionError && Boolean(system)}
           theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")}
@@ -220,21 +244,23 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
               onNavigate={navigate}
             />
           ) : null}
-          {activePage === "providers" ? <ProvidersPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} loading={loading} /> : null}
+          {activePage === "wizard" ? <PushWizard key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} canManageSecrets={canManageWorkspace} onOpenRuns={() => navigate("runs")} onOpenAdvanced={() => navigate("jobs")} /> : null}
+          {activePage === "providers" ? <ProvidersPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} loading={loading} canManageSecrets={canManageWorkspace} /> : null}
           {activePage === "accounts" ? <AccountsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
           {activePage === "messages" ? <MessagesPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} /> : null}
           {activePage === "audiences" ? <AudiencesPage key={workspaceId} client={client} workspaceId={workspaceId} /> : null}
           {activePage === "jobs" ? <JobsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
           {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
-          {activePage === "agents" ? <AgentsPage client={client} /> : null}
+          {activePage === "agents" ? (session?.systemAdministrator ? <AgentsPage client={client} /> : <div className="page"><EmptyState icon={<Icon name="agent" />} title="仅系统管理员可管理 Agents" description="请在设置中切换具有相应权限的身份。" /></div>) : null}
           {activePage === "docs" ? <ApiDocsPage client={client} /> : null}
-          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} updates={updates} /> : null}
+          {activePage === "migration" ? (canManageWorkspace ? <ClassicMigrationPage key={workspaceId} client={client} workspaceId={workspaceId} /> : <div className="page"><EmptyState icon={<Icon name="task" />} title="迁移需要 Workspace 管理员权限" description="请在设置中切换身份或选择有权限的工作区。" /></div>) : null}
+          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} updates={updates} session={session} onWorkspaceChange={setWorkspaceId} /> : null}
           {!implementedPages.includes(activePage) ? (
             <ComingSoon page={activePage} onNavigate={navigate} />
           ) : null}
         </main>
       </div>
-      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} onNavigate={(page) => { navigate(page); setCommandOpen(false); }} />
+      <CommandPalette globalAdmin={Boolean(session?.systemAdministrator)} workspaceAdmin={canManageWorkspace} open={commandOpen} onClose={() => setCommandOpen(false)} onNavigate={(page) => { navigate(page); setCommandOpen(false); }} />
     </div>
   );
 }
@@ -244,9 +270,9 @@ function serviceDisplayHost(baseUrl: string): string {
 }
 
 function Sidebar({ activePage, onNavigate, connected, system, workspaces, workspaceId, onWorkspaceChange,
-  activeRuns, serviceHost }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
+  activeRuns, serviceHost, globalAdmin, workspaceAdmin }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
     system?: SystemInfo; workspaces: Workspace[]; workspaceId: string; onWorkspaceChange: (id: string) => void;
-    activeRuns: number; serviceHost: string }) {
+    activeRuns: number; serviceHost: string; globalAdmin: boolean; workspaceAdmin: boolean }) {
   const standalone = system?.mode.toLowerCase() === "standalone";
   const selected = workspaces.find((workspace) => workspace.id === workspaceId);
   return (
@@ -257,10 +283,10 @@ function Sidebar({ activePage, onNavigate, connected, system, workspaces, worksp
         <span>WePush</span>
         <Badge tone="neutral">Next</Badge>
       </div>
-      <label className="workspace-switcher" title={standalone ? "Local workspace" : selected?.name ?? workspaceId}>
+      <label className="workspace-switcher" title={selected?.name ?? (standalone ? "Local workspace" : workspaceId)}>
         <span className="workspace-avatar">L</span>
-        <span><strong>{standalone ? "Local workspace" : selected?.name ?? workspaceId}</strong><small>{standalone ? "Standalone" : system ? "Self-hosted Server" : "等待 Service 连接"}</small></span>
-        {!standalone && workspaces.length > 0 ? <select aria-label="选择 Workspace" value={workspaceId}
+        <span><strong>{selected?.name ?? (standalone ? "Local workspace" : workspaceId)}</strong><small>{standalone ? "Standalone" : system ? "Self-hosted Server" : "等待 Service 连接"}</small></span>
+        {workspaces.length > 1 ? <select aria-label="选择 Workspace" value={workspaceId}
           onChange={(event) => onWorkspaceChange(event.target.value)}>{workspaces.map((workspace) =>
             <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select> : null}
       </label>
@@ -268,7 +294,7 @@ function Sidebar({ activePage, onNavigate, connected, system, workspaces, worksp
         {navigation.map((group) => (
           <section key={group.label}>
             <h2>{group.label}</h2>
-            {group.items.map((item) => (
+            {group.items.filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration")).map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -330,17 +356,18 @@ function Topbar({ title, connected, theme, onToggleTheme, onOpenCommand, canBack
   );
 }
 
-function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate: (page: PageId) => void }) {
+function CommandPalette({ open, onClose, onNavigate, globalAdmin, workspaceAdmin }: { open: boolean; onClose: () => void; onNavigate: (page: PageId) => void; globalAdmin: boolean; workspaceAdmin: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(0);
   const searchTerms: Record<PageId, string> = {
-    overview: "home dashboard 总览 首页", runs: "runs 执行 运行 结果 日志", providers: "provider 渠道 通道 插件",
+    overview: "home dashboard 总览 首页", wizard: "wizard push 向导 新建发送 推送", runs: "runs 执行 运行 结果 日志", providers: "provider 渠道 通道 插件",
     accounts: "account 账号 凭据", messages: "message 模板 消息", audiences: "audience 受众 收件人 CSV",
-    jobs: "job schedule 定时 任务 调度", agents: "agent 执行器", docs: "api 文档 接口", settings: "setting 设置 诊断 token AI MCP",
+    jobs: "job schedule 定时 任务 调度", agents: "agent 执行器", docs: "api 文档 接口", migration: "classic migrate 迁移 导入 旧版", settings: "setting 设置 诊断 token AI MCP",
   };
   const matches = navigation.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
+    .filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration"))
     .filter((item) => (item.label + " " + searchTerms[item.id]).toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -391,7 +418,7 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
     <div className="page page--overview">
       <section className="page-heading">
         <div><p className="eyebrow">{workspaceId}</p><h2>开始使用 WePush Next</h2><p>配置消息通道，创建发送任务，并在一个工作台中观察执行情况。</p></div>
-        <Button variant="primary" onClick={() => onNavigate("providers")}><span>＋</span> 配置 Provider</Button>
+        <Button variant="primary" onClick={() => onNavigate("wizard")}><span>＋</span> 新建推送</Button>
       </section>
 
       {error ? (
@@ -402,7 +429,7 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
         </div>
       ) : null}
 
-      {error ? <LocalServiceSetup onChanged={onRefresh} /> : null}
+      {error ? <><LocalServiceSetup onChanged={onRefresh} /><PortableLifecyclePanel onChanged={onRefresh} /></> : null}
       <section className="metric-grid" aria-label="系统概况">
         <MetricCard label="Service" value={loading ? "—" : system ? "运行中" : "离线"} detail={system ? `${system.mode} · ${system.version}` : "等待连接"} tone={system ? "success" : "neutral"} />
         <MetricCard label="Providers" value={loading ? "—" : String(providers.length)} detail={providers.length ? `${providers[0]?.displayName ?? ""} 已就绪` : "尚未发现 Provider"} />
@@ -419,7 +446,7 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
         </section>
 
         <section className="panel quick-start-panel">
-          <PanelHeader title="快速开始" description="完成第一条消息链路" />
+          <PanelHeader title="快速开始" description="也可通过高级模式逐项配置资源" action={<Button variant="ghost" onClick={() => onNavigate("wizard")}>打开向导</Button>} />
           <ol className="step-list">
             <Step number="01" title="配置发送账号" detail={providers.length ? `已发现 ${providers.length} 个渠道 · 配置所需账号` : "配置 API 端点和凭据"} onClick={() => onNavigate("providers")} />
             <Step number="02" title="创建消息模板" detail="定义内容与变量" onClick={() => onNavigate("messages")} />
@@ -433,13 +460,13 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
         <PanelHeader title="最近运行" description="任务执行历史与实时状态" action={<Button variant="ghost" onClick={() => onNavigate("runs")}>运行中心</Button>} />
         {overview?.recent.length ? <div className="resource-card-list">{overview.recent.map((run) => <article key={run.id}>
           <span className="resource-card-icon"><Icon name="pulse" /></span><div><strong>{run.jobName}</strong><small>{formatTime(run.createdAt)} · {run.counters.total} items</small><code>{shortId(run.id)}</code></div><Badge tone={runTone(run.state)}>{run.state}</Badge>
-        </article>)}</div> : <EmptyState icon={<Icon name="pulse" />} title="还没有运行记录" description="创建 Provider、消息与受众后，即可从任务页启动第一次 Dry Run。" action={<Button onClick={() => onNavigate("providers")}>从 Provider 开始</Button>} />}
+        </article>)}</div> : <EmptyState icon={<Icon name="pulse" />} title="还没有运行记录" description="使用新建推送向导完成第一次 Dry Run，也可分别配置资源。" action={<Button onClick={() => onNavigate("wizard")}>开始第一条推送</Button>} />}
       </section>
     </div>
   );
 }
 
-function ProvidersPage({ client, workspaceId, providers, loading }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[]; loading: boolean }) {
+function ProvidersPage({ client, workspaceId, providers, loading, canManageSecrets }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[]; loading: boolean; canManageSecrets: boolean }) {
   const [selectedId, setSelectedId] = useState<string>();
   const selected = providers.find((provider) => provider.providerId === selectedId) ?? providers[0];
   const [schema, setSchema] = useState<JsonSchema>();
@@ -475,7 +502,7 @@ function ProvidersPage({ client, workspaceId, providers, loading }: { client: We
   }, [client, selected]);
 
   async function saveAccount() {
-    if (!selected) return;
+    if (!selected || !schema || saving || !accountName.trim() || validateSchema(schema, formValue).length) return;
     setSaving(true);
     setSchemaError(undefined);
     try {
@@ -559,8 +586,9 @@ function ProvidersPage({ client, workspaceId, providers, loading }: { client: We
               {schemaError ? <div className="inline-error">{schemaError}</div> : null}
               {savedAccount ? <div className="inline-success">账号 {savedAccount.name} 已保存，可以继续创建消息和受众。</div> : null}
               {!schema && !schemaError ? <div className="loading-row"><Spinner />正在加载配置 Schema…</div> : null}
+              {canManageSecrets ? <SecretSetupPanel client={client} workspaceId={workspaceId} /> : <p className="api-description">密钥请由工作区管理员准备，再填写 SecretRef。</p>}
               {schema ? <SchemaForm schema={schema} value={formValue} onChange={setFormValue} /> : null}
-              <div className="form-actions"><Button disabled={!savedAccount} onClick={() => savedAccount && void client.testAccount(savedAccount.id, "PT10S", workspaceId).then((result) => window.alert(result.successful ? "连接成功" : result.diagnostic))}>测试已保存连接</Button><Button variant="primary" onClick={() => void saveAccount()} disabled={saving || !schema}>{saving ? "保存中…" : "保存账号"}</Button></div>
+              <div className="form-actions"><Button disabled={!savedAccount} onClick={() => savedAccount && void client.testAccount(savedAccount.id, "PT10S", workspaceId).then((result) => window.alert(result.successful ? "连接成功" : result.diagnostic))}>测试已保存连接</Button><Button variant="primary" onClick={() => void saveAccount()} disabled={saving || !schema || !accountName.trim() || validateSchema(schema, formValue).length > 0}>{saving ? "保存中…" : "保存账号"}</Button></div>
             </>
           ) : <EmptyState icon={<Icon name="plug" />} title="选择一个 Provider" description="发现 Provider 后即可查看并渲染其实时配置 Schema。" />}
         </section>
@@ -669,7 +697,9 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
   const [revisions, setRevisions] = useState<import("@wepush-next/api-client").MessageRevision[]>([]);
   const [diff, setDiff] = useState<string[]>();
   const [nextCursor, setNextCursor] = useState<string>();
-  const selected = providers.find((provider) => provider.providerId === providerId) ?? providers[0];
+  const selected = editing
+    ? providers.find((provider) => provider.providerId === editing.providerId && provider.implementationVersion === editing.providerVersion)
+    : providers.find((provider) => provider.providerId === providerId) ?? providers[0];
 
   const load = useCallback(async (append = false) => {
     try {
@@ -691,7 +721,9 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
       .then((document) => {
         const nextSchema = document as JsonSchema;
         setSchema(nextSchema);
-        setContent(defaultsForSchema(nextSchema));
+        if (!editing || editing.providerId !== selected.providerId || editing.providerVersion !== selected.implementationVersion) {
+          setContent(defaultsForSchema(nextSchema));
+        }
         setError(undefined);
       })
       .catch((nextError: unknown) => {
@@ -702,7 +734,7 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
   }, [client, selected]);
 
   async function createMessage() {
-    if (!selected) return;
+    if (!selected || !schema || saving || !name.trim() || validateSchema(schema, content).length) return;
     setSaving(true);
     setError(undefined);
     try {
@@ -710,7 +742,7 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
       else await client.createMessage({ name, providerId: selected.providerId,
         providerVersion: selected.implementationVersion, content }, workspaceId);
       await load();
-      setEditing(undefined);
+      setEditing(undefined); setContent(defaultsForSchema(schema));
       setName(`Message ${messages.length + 2}`);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "消息保存失败");
@@ -751,13 +783,14 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
         <section className="panel composer-panel">
           <PanelHeader title={editing ? `编辑 revision ${editing.revision}` : "新建消息"} description="保存内容变更会创建新的不可变 Revision" />
           <label className="simple-field"><span>名称</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="simple-field"><span>Provider</span><select value={selected?.providerId ?? ""} onChange={(event) => setProviderId(event.target.value)}>
+          <label className="simple-field"><span>Provider</span><select disabled={Boolean(editing)} value={selected?.providerId ?? ""} onChange={(event) => setProviderId(event.target.value)}>
             {providers.map((provider) => <option value={provider.providerId} key={provider.providerId}>{provider.displayName} · {provider.implementationVersion}</option>)}
           </select></label>
           {error ? <div className="inline-error">{error}</div> : null}
+          {editing && !selected ? <div className="inline-error">原 Provider 版本暂不可用；请安装相同版本，或取消编辑。</div> : null}
           {!schema && selected ? <div className="loading-row"><Spinner />正在读取 Message Schema…</div> : null}
           {schema ? <SchemaForm schema={schema} value={content} onChange={setContent} /> : null}
-          <div className="form-actions"><Button variant="primary" disabled={!schema || saving || !name.trim()} onClick={() => void createMessage()}>{saving ? "保存中…" : editing ? "保存新 Revision" : "保存消息"}</Button>{editing ? <Button onClick={() => setEditing(undefined)}>取消编辑</Button> : null}</div>
+          <div className="form-actions"><Button variant="primary" disabled={!selected || !schema || saving || !name.trim() || validateSchema(schema, content).length > 0} onClick={() => void createMessage()}>{saving ? "保存中…" : editing ? "保存新 Revision" : "保存消息"}</Button>{editing ? <Button onClick={() => { setEditing(undefined); setName(`Message ${messages.length + 1}`); setContent(schema ? defaultsForSchema(schema) : {}); }}>取消编辑</Button> : null}</div>
           {editing ? <div className="api-safety-note"><span>Δ</span><p><strong>修订历史</strong><br />{revisions.map((item) => `r${item.revision}`).join(" → ") || "加载中"}<br />最近 Diff: {diff?.join(", ") || "无顶层字段变化"}</p></div> : null}
         </section>
         <section className="panel resource-list-panel">
@@ -780,6 +813,7 @@ function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspac
   const [name, setName] = useState("Sample audience");
   const [file, setFile] = useState<File>();
   const [format, setFormat] = useState<"CSV" | "TXT">("CSV");
+  const [delimiter, setDelimiter] = useState<string>();
   const [headers, setHeaders] = useState<string[]>([]);
   const [itemIdColumn, setItemIdColumn] = useState("itemId");
   const [mapping, setMapping] = useState<Record<string, string>>({});
@@ -810,27 +844,29 @@ function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspac
     }
   }
 
-  async function chooseFile(nextFile?: File) {
-    setFile(nextFile); setPreview(undefined);
-    if (!nextFile) return;
-    const nextFormat = nextFile.name.toLowerCase().endsWith(".txt") ? "TXT" : "CSV";
-    setFormat(nextFormat);
-    const nextHeaders = nextFormat === "TXT" ? ["value"]
-      : (await nextFile.slice(0, 65_536).text()).split(/\r?\n/, 1)[0]!.split(",").map((item) => item.trim().replace(/^"|"$/g, ""));
-    setHeaders(nextHeaders);
-    const guessed = nextHeaders.find((item) => /^(item_?id|id|mobile|email|phone)$/i.test(item)) ?? nextHeaders[0] ?? "itemId";
-    setItemIdColumn(nextFormat === "TXT" ? "value" : guessed);
-    setMapping(Object.fromEntries(nextHeaders.filter((item) => item !== guessed)
-      .map((item) => [item, item])));
+  function chooseSource(source?: PreparedAudienceSource) {
+    setFile(source?.file); setPreview(undefined); setHeaders(source?.headers ?? []);
+    setFormat(source?.format ?? "CSV"); setDelimiter(source?.delimiter); setError(undefined);
+    if (!source) { setMapping({}); setItemIdColumn("itemId"); return; }
+    const guessed = source.format === "TXT" ? "value" : source.headers.find((item) => /^(item_?id|id|mobile|email|phone|手机号|邮箱|号码)$/i.test(item)) ?? source.headers[0] ?? "itemId";
+    setItemIdColumn(guessed);
+    setMapping(source.format === "TXT" ? { value: "recipient" } : Object.fromEntries(source.headers
+      .filter((item) => item !== guessed || !/^(item_?id|id)$/i.test(item)).map((item) => [item, item])));
   }
 
+  // The server's preview represents a specific file and mapping; changing inputs
+  // invalidates it before any snapshot can be committed.
+  useEffect(() => { setPreview(undefined); }, [name, file, format, delimiter, itemIdColumn, mapping, targetAudienceId]);
+
   async function uploadAudience() {
-    if (!file) return;
+    if (!file || saving || !name.trim()) return;
+    const fieldMapping = Object.fromEntries(Object.entries(mapping).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
+    if (new Set(Object.values(fieldMapping)).size !== Object.values(fieldMapping).length) { setError("映射目标字段不能重复。"); return; }
     setSaving(true);
     setError(undefined);
     try {
       setPreview(await client.uploadAudience(file, { name, audienceId: targetAudienceId || undefined,
-        format, itemIdColumn, fieldMapping: mapping }, workspaceId));
+        format, itemIdColumn, delimiter, fieldMapping }, workspaceId));
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "受众导入失败");
     } finally {
@@ -839,7 +875,7 @@ function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspac
   }
 
   async function commitImport() {
-    if (!preview) return; setSaving(true);
+    if (!preview || saving) return; setSaving(true);
     try { await client.commitAudienceImport(preview.id, workspaceId); setPreview(undefined); await load(); }
     catch (nextError) { setError(nextError instanceof Error ? nextError.message : "快照提交失败"); }
     finally { setSaving(false); }
@@ -854,17 +890,17 @@ function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspac
   return (
     <div className="page resource-page">
       <section className="page-heading page-heading--compact">
-        <div><p className="eyebrow">STREAMING SNAPSHOT INPUT</p><h2>受众</h2><p>CSV/TXT 由 Service 流式导入，预览、去重和错误处理后再生成不可变快照。</p></div>
-        <Badge tone="success">CSV · TXT</Badge>
+        <div><p className="eyebrow">STREAMING SNAPSHOT INPUT</p><h2>受众</h2><p>Excel、CSV、TXT 或粘贴名单，上传后由 Service 预览、去重和生成不可变快照。</p></div>
+        <Badge tone="success">Excel · CSV · TXT</Badge>
       </section>
       <div className="composer-layout">
         <section className="panel composer-panel">
           <PanelHeader title="导入受众" description="选择文件 → 字段映射 → 预览 → 提交快照" />
-          <label className="simple-field"><span>名称</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="simple-field"><span>更新已有受众（可选）</span><select value={targetAudienceId} onChange={(event) => setTargetAudienceId(event.target.value)}><option value="">创建新受众</option>{audiences.map((item) => <option key={item.id} value={item.id}>{item.name} · r{item.revision}</option>)}</select></label>
-          <label className="simple-field"><span>CSV / TXT 文件</span><input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(event) => void chooseFile(event.target.files?.[0])} /></label>
-          {headers.length ? <><label className="simple-field"><span>itemId 字段</span><select value={itemIdColumn} onChange={(event) => setItemIdColumn(event.target.value)}>{headers.map((header) => <option key={header}>{header}</option>)}</select></label>
-            <div className="field-mapping"><strong>字段映射</strong>{headers.filter((header) => header !== itemIdColumn).map((header) => <label className="simple-field" key={header}><span>{header} →</span><input value={mapping[header] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [header]: event.target.value }))} /></label>)}</div></> : null}
+          <label className="simple-field"><span>名称</span><input disabled={saving} value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label className="simple-field"><span>更新已有受众（可选）</span><select disabled={saving} value={targetAudienceId} onChange={(event) => setTargetAudienceId(event.target.value)}><option value="">创建新受众</option>{audiences.map((item) => <option key={item.id} value={item.id}>{item.name} · r{item.revision}</option>)}</select></label>
+          <AudienceImportSource onPrepared={chooseSource} disabled={saving} />
+          {headers.length ? <><label className="simple-field"><span>itemId 字段</span><select disabled={saving} value={itemIdColumn} onChange={(event) => setItemIdColumn(event.target.value)}>{headers.map((header) => <option key={header}>{header}</option>)}</select></label>
+            <div className="field-mapping"><strong>字段映射（可将 ID 同时映射为消息变量）</strong><small>配置至少一个映射时，空白列会被忽略；全部留空则使用 Service 默认映射。</small>{headers.map((header) => <label className="simple-field" key={header}><span>{header} →</span><input disabled={saving} value={mapping[header] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [header]: event.target.value }))} /></label>)}</div></> : null}
           {error ? <div className="inline-error">{error}</div> : null}
           <div className="form-actions"><Button variant="primary" disabled={saving || !name.trim() || !file} onClick={() => void uploadAudience()}>{saving ? "流式导入中…" : "上传并预览"}</Button></div>
           {preview ? <div className="import-preview"><div className="run-counter-grid"><div><span>总行数</span><strong>{preview.totalRows}</strong></div><div><span>接受</span><strong>{preview.acceptedRows}</strong></div><div><span>错误</span><strong>{preview.rejectedRows}</strong></div><div><span>重复</span><strong>{preview.duplicateRows}</strong></div></div>
@@ -873,7 +909,7 @@ function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspac
         </section>
         <section className="panel resource-list-panel">
           <div className="list-toolbar"><strong>受众快照</strong><Badge>{audiences.length}</Badge><Button variant="ghost" onClick={() => void load()}>刷新</Button></div>
-          {audiences.length === 0 ? <EmptyState icon={<Icon name="people" />} title="还没有受众" description="粘贴 JSON Recipient 列表即可形成第一份不可变快照。" /> : null}
+          {audiences.length === 0 ? <EmptyState icon={<Icon name="people" />} title="还没有受众" description="上传 Excel/CSV 或粘贴名单，核对预览后形成第一份不可变快照。" /> : null}
           <div className="resource-card-list">{audiences.map((audience) => <article key={audience.id}>
             <span className="resource-card-icon"><Icon name="people" /></span>
             <div><strong>{audience.name}</strong><small>{audience.recordCount} recipients · revision {audience.revision}</small><code>{shortId(audience.contentHash)}</code></div>
@@ -1546,11 +1582,9 @@ function LocalServiceSetup({ onChanged }: { onChanged: () => void }) {
   </section>;
 }
 
-function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { client: WePushClient; workspaceId: string; onServiceChanged: () => void; updates: ProductUpdates }) {
+function SettingsPage({ client, workspaceId, onServiceChanged, updates, session, onWorkspaceChange }: { client: WePushClient; workspaceId: string; onServiceChanged: () => void; updates: ProductUpdates; session?: AdminSession; onWorkspaceChange: (id: string) => void }) {
   const [token, setToken] = useState(() => { try { return sessionStorage.getItem("wepush.apiToken") ?? ""; } catch { return ""; } });
-  const [tokens, setTokens] = useState<ApiTokenSummary[]>([]);
   const [audits, setAudits] = useState<AuditEvent[]>([]);
-  const [issued, setIssued] = useState<string>();
   const [enrollment, setEnrollment] = useState<string>();
   const [error, setError] = useState<string>();
   const [auditSearch, setAuditSearch] = useState("");
@@ -1560,17 +1594,19 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
   const [policyBusy, setPolicyBusy] = useState(false);
   const [systemOperationBusy, setSystemOperationBusy] = useState(false);
   const desktop = window.wepushDesktop;
+  const canAdmin = Boolean(session && (session.systemAdministrator || session.workspaces.some((item) => item.id === workspaceId && item.role === "ADMIN")));
 
   const load = useCallback(async () => {
+    if (!canAdmin) { setAudits([]); setPolicy(undefined); setEnrollment(undefined); setError(undefined); return; }
     try {
-      const [nextTokens, nextAudits, nextPolicy] = await Promise.all([
-        client.apiTokens(workspaceId), client.auditEvents(50, workspaceId), client.workspacePolicy(workspaceId),
+      const [nextAudits, nextPolicy] = await Promise.all([
+        client.auditEvents(50, workspaceId), client.workspacePolicy(workspaceId),
       ]);
-      setTokens(nextTokens); setAudits(nextAudits); setPolicy(nextPolicy); setError(undefined);
+      setAudits(nextAudits); setPolicy(nextPolicy); setError(undefined);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "安全数据加载失败");
     }
-  }, [client, workspaceId]);
+  }, [client, workspaceId, canAdmin]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!desktop) return;
@@ -1589,7 +1625,8 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
     try {
       if (desktop) await desktop.token.save(token);
       else sessionStorage.setItem("wepush.apiToken", token);
-      await load();
+      onServiceChanged();
+      setError(undefined);
     } catch (nextError) { setError(nextError instanceof Error ? nextError.message : "Token 保存失败"); }
   }
 
@@ -1598,6 +1635,7 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
     try {
       if (desktop) await desktop.token.clear();
       else sessionStorage.removeItem("wepush.apiToken");
+      onServiceChanged();
     } catch (nextError) { setError(nextError instanceof Error ? nextError.message : "Token 清除失败"); }
   }
 
@@ -1608,13 +1646,6 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
       setAudits((current) => append ? [...current, ...page.items] : page.items);
       setAuditCursor(page.page.nextCursor);
     } catch (nextError) { setError(nextError instanceof Error ? nextError.message : "审计加载失败"); }
-  }
-
-  async function createToken() {
-    try {
-      const result = await client.createApiToken({ name: "Web UI operator", workspaceId, role: "OPERATOR", ttl: "P30D" });
-      setIssued(result.token); await load();
-    } catch (nextError) { setError(nextError instanceof Error ? nextError.message : "令牌签发失败"); }
   }
 
   async function createEnrollment() {
@@ -1655,15 +1686,14 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
     <div className="dashboard-grid">
       <section className="panel composer-panel compact-form"><PanelHeader title="当前 API Token" description={desktop ? "由操作系统原生安全存储加密保存" : "仅保存在当前浏览器标签页会话中，关闭后清除"} />
         <label className="simple-field"><span>Bearer Token</span><input type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder="wpu.… 或 bootstrap token" /></label>
-        <div className="form-actions"><Button variant="primary" onClick={() => void saveToken()}>保存并验证</Button><Button onClick={() => void clearToken()}>清除</Button><Button onClick={() => void createToken()}>签发 30 天 Operator</Button></div>
-        {issued ? <div className="one-time-secret"><strong>只显示一次</strong><code>{issued}</code></div> : null}
+        <div className="form-actions"><Button variant="primary" onClick={() => void saveToken()}>保存并验证</Button><Button onClick={() => void clearToken()}>清除</Button></div>
       </section>
-      <section className="panel composer-panel compact-form"><PanelHeader title="Agent Enrollment" description="一次性、短时有效，完成注册后自动失效" />
+      {canAdmin ? <section className="panel composer-panel compact-form"><PanelHeader title="Agent Enrollment" description="一次性、短时有效，完成注册后自动失效" />
         <Button variant="primary" onClick={() => void createEnrollment()}>生成 15 分钟注册令牌</Button>
         {enrollment ? <div className="one-time-secret"><strong>只显示一次</strong><code>{enrollment}</code></div> : null}
-      </section>
+      </section> : null}
     </div>
-    <section className="panel recent-panel workspace-policy-panel">
+    {canAdmin ? <section className="panel recent-panel workspace-policy-panel">
       <PanelHeader title="Workspace 资源治理" description="0 表示不限制；新 Run、Agent 注册与 Artifact 计划会在事务内强制执行。"
         action={policy ? <Badge tone="info">v{policy.version}</Badge> : undefined} />
       {policy ? <>
@@ -1682,7 +1712,7 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
         <p className="policy-usage" aria-live="polite">当前使用：{policy.usedAgents} Agents · {policy.activeRuns} Runs · 并发 {policy.usedConcurrency} · Artifact {formatBytes(policy.usedArtifactBytes)}</p>
         <div className="form-actions"><Button variant="primary" disabled={policyBusy} onClick={() => void savePolicy()}>{policyBusy ? "保存中…" : "保存资源策略"}</Button></div>
       </> : <div className="loading-row"><Spinner />加载 Workspace 策略…</div>}
-    </section>
+    </section> : null}
     <section className="panel recent-panel">
       <PanelHeader title="版本更新" description="仅检查 WePush Next 稳定版。自动检查需启用，不上传遥测。" />
       <ProductUpdatePanel updates={updates} />
@@ -1691,14 +1721,14 @@ function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { clie
       </div>
     </section>
     <LocalServiceSetup onChanged={() => { onServiceChanged(); void load(); }} />
-    <section className="panel recent-panel"><PanelHeader title="API Tokens" description="Token 明文不会再次返回" action={<Button variant="ghost" onClick={() => void load()}>刷新</Button>} />
-      <div className="resource-card-list">{tokens.map((item) => <article key={item.tokenId}><span className="resource-card-icon"><Icon name="key" /></span><div><strong>{item.name}</strong><small>{shortId(item.principalId)} · expires {new Date(item.expiresAt).toLocaleString()}</small><code>{shortId(item.tokenId)}</code></div><Badge tone={item.revokedAt ? "neutral" : "success"}>{item.revokedAt ? "REVOKED" : "ACTIVE"}</Badge></article>)}</div>
-    </section>
-    <section className="panel recent-panel"><PanelHeader title="Audit Events" description="游标分页的工作区访问和变更记录" />
+    <PortableLifecyclePanel onChanged={() => { onServiceChanged(); void load(); }} />
+    {canAdmin ? <section className="panel recent-panel"><SecretSetupPanel client={client} workspaceId={workspaceId} /></section> : null}
+    <AdminManagementPanel key={workspaceId} client={client} session={session} workspaceId={workspaceId} onWorkspaceChange={onWorkspaceChange} onChanged={onServiceChanged} />
+    {canAdmin ? <section className="panel recent-panel"><PanelHeader title="Audit Events" description="游标分页的工作区访问和变更记录" />
       <div className="list-toolbar"><input placeholder="Actor / action / resource" value={auditSearch} onChange={(event) => setAuditSearch(event.target.value)} /><select value={auditStatus} onChange={(event) => setAuditStatus(event.target.value)}><option value="">全部结果</option><option>SUCCESS</option><option>FAILURE</option><option>DENIED</option></select><Button variant="ghost" onClick={() => void loadAudits()}>筛选</Button></div>
       <div className="audit-list">{audits.map((item) => <article key={item.id}><Badge tone={item.result === "SUCCESS" ? "success" : item.result === "DENIED" ? "danger" : "neutral"}>{item.result}</Badge><div><strong>{item.action}</strong><small>{item.actorId} · {new Date(item.occurredAt).toLocaleString()}</small></div></article>)}</div>
       {auditCursor ? <div className="load-more-row"><Button variant="ghost" onClick={() => void loadAudits(true)}>加载更多审计</Button></div> : null}
-    </section>
+    </section> : null}
   </div>;
 }
 

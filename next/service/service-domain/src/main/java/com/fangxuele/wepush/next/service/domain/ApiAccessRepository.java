@@ -17,7 +17,7 @@ public interface ApiAccessRepository {
 
     void touchToken(String tokenId, Instant usedAt);
 
-    List<ApiToken> listTokens(String workspaceId);
+    List<TokenSummary> listTokens(String workspaceId);
 
     boolean revokeToken(String tokenId, String workspaceId, Instant revokedAt);
 
@@ -44,6 +44,9 @@ public interface ApiAccessRepository {
     record ApiToken(String id, String principalId, String name, String tokenHash,
                     Instant expiresAt, Instant revokedAt, Instant createdAt, Instant lastUsedAt) {
     }
+
+    record TokenSummary(String id, String principalId, String name, Role role,
+                        Instant expiresAt, Instant revokedAt, Instant createdAt, Instant lastUsedAt) { }
 
     record RoleBinding(String principalId, String workspaceId, Role role, Instant createdAt) {
     }

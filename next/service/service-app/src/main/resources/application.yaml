@@ -1,6 +1,11 @@
 spring:
   application:
     name: wepush-next-service
+  servlet:
+    multipart:
+      # Recipient imports are bounded; service operators can explicitly tune the limit.
+      max-file-size: ${WEPUSH_UPLOAD_MAX_FILE_SIZE:24MB}
+      max-request-size: ${WEPUSH_UPLOAD_MAX_REQUEST_SIZE:26MB}
   web:
     resources:
       static-locations: ${WEPUSH_WEB_ROOT:classpath:/static/}

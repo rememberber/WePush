@@ -2,9 +2,9 @@
 
 WePush Next 是由用户自行下载、安装、部署和运维的开源产品，不依赖官方公共 SaaS、账号注册、计费订阅或云 KMS/Secret Manager。数据、密钥和运行环境均由用户掌控；完整定位和后续计划见[《产品目标、边界与路线图》](product-scope-and-roadmap.md)。
 
-本文面向第一次下载和使用 WePush Next 的用户，适用于 `1.3.3` 稳定自部署版。
+本文面向第一次下载和使用 WePush Next 的用户，适用于 `1.4.0` 稳定自部署版。
 
-> `1.3.3` 提供明确的 1.x API、配置、数据库和 Agent 协议兼容承诺。Desktop 与发行包未使用商业代码签名；请只从项目 GitHub Release 下载，并在运行前校验 `SHA256SUMS`。详见[《兼容性策略》](compatibility-policy.md)和 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。
+> `1.4.0` 提供明确的 1.x API、配置、数据库和 Agent 协议兼容承诺。Desktop 与发行包未使用商业代码签名；请只从项目 GitHub Release 下载，并在运行前校验 `SHA256SUMS`。详见[《兼容性策略》](compatibility-policy.md)和 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。
 
 ## 1. 先选择需要的组件
 
@@ -16,34 +16,34 @@ WePush Next 由多个可以独立使用的组件组成：
 | WebUI | 浏览器中的可视化配置、运行中心、动态 API 文档 | 已包含在 Service 发行包中 |
 | Desktop UI | Electron 桌面管理界面，内置便携式 Service 和 Java Runtime，也可连接已安装的本机 Service | 个人电脑推荐 |
 | Agent | 从 Service 接收任务并在独立节点执行，适合远程或分布式部署 | 本地体验不需要 |
-| Remote Java SDK | 供其他 Java 应用通过 Service API 集成 WePush | 按需，`1.3.3` 附件已包含 |
-| Embedded Java SDK | 在 Java 应用进程内直接装配 Engine 和 Provider，不需要 Service | 按需，`1.3.3` 附件已包含 |
+| Remote Java SDK | 供其他 Java 应用通过 Service API 集成 WePush | 按需，`1.4.0` 附件已包含 |
+| Embedded Java SDK | 在 Java 应用进程内直接装配 Engine 和 Provider，不需要 Service | 按需，`1.4.0` 附件已包含 |
 | Core / Engine | Service 与 Agent 内部的执行引擎 | 不需要单独安装 |
 
 发行包的统一脚本负责安装 Standalone Service；Desktop UI 随包提供便携式 Service 与 Java Runtime（独立子进程），也可以管理已安装的系统 Service。
 
-Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟的桌面批量推送能力；Next 当前内置 HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云短信、微信公众号、小程序和企业微信应用消息。两者没有自动迁移或共享数据要求，可以并行安装和使用。
+Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟的桌面批量推送能力；Next 当前内置 HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云短信、微信公众号、小程序和企业微信应用消息。两者可以并行安装和使用，不自动共享数据；需要转移旧资源时使用 Classic 迁移助手，并先备份来源。
 
 ## 2. 下载与系统要求
 
 官方下载页：
 
-- [WePush Next `1.3.3` Stable](https://github.com/rememberber/WePush/releases/tag/next-v1.3.3)
+- [WePush Next `1.4.0` Stable](https://github.com/rememberber/WePush/releases/tag/next-v1.4.0)
 
 发行附件：
 
 | 文件 | 内容或平台 |
 | --- | --- |
-| `wepush-next-1.3.3-linux-<arch>.tar.gz` | Linux 完整包，内含 Java Runtime，推荐首次安装 |
-| `wepush-next-1.3.3-macos-<arch>.zip` | macOS 完整包，内含 Java Runtime，推荐首次安装 |
-| `wepush-next-1.3.3-windows-<arch>.zip` | Windows 完整包，内含 Java Runtime 和离线 WinSW |
-| `wepush-next-1.3.3.tar.gz` / `.zip` | 使用系统 Java 25+ 的精简便携包；内容不含 Java Runtime |
-| `wepush-next-desktop-1.3.3-<os>-<arch>.*` | 对应平台的 Desktop（内置便携式 Service 与 Java Runtime） |
-| `wepush-next-java-sdk-1.3.3.zip` | Remote Java SDK、Embedded Java SDK 及其 POM/JAR 依赖闭包 |
-| `wepush-provider-{cmpp,smgp,sgip,smpp}-1.3.3.zip` | 可选运营商短信 Agent 签名插件；各自附带 `.sha256` |
-| `wepush-provider-trusted-key-1.3.3.env` | 官方插件签名 Key ID/公钥的 Agent 环境配置；附带 `.sha256` 并列入统一 `SHA256SUMS` |
+| `wepush-next-1.4.0-linux-<arch>.tar.gz` | Linux 完整包，内含 Java Runtime，推荐首次安装 |
+| `wepush-next-1.4.0-macos-<arch>.zip` | macOS 完整包，内含 Java Runtime，推荐首次安装 |
+| `wepush-next-1.4.0-windows-<arch>.zip` | Windows 完整包，内含 Java Runtime 和离线 WinSW |
+| `wepush-next-1.4.0.tar.gz` / `.zip` | 使用系统 Java 25+ 的精简便携包；内容不含 Java Runtime |
+| `wepush-next-desktop-1.4.0-<os>-<arch>.*` | 对应平台的 Desktop（内置便携式 Service 与 Java Runtime） |
+| `wepush-next-java-sdk-1.4.0.zip` | Remote Java SDK、Embedded Java SDK 及其 POM/JAR 依赖闭包 |
+| `wepush-provider-{cmpp,smgp,sgip,smpp}-1.4.0.zip` | 可选运营商短信 Agent 签名插件；各自附带 `.sha256` |
+| `wepush-provider-trusted-key-1.4.0.env` | 官方插件签名 Key ID/公钥的 Agent 环境配置；附带 `.sha256` 并列入统一 `SHA256SUMS` |
 | `SHA256SUMS` | 全部附件的 SHA-256 |
-| `wepush-next-1.3.3-sbom.cdx.json` | CycloneDX SBOM |
+| `wepush-next-1.4.0-sbom.cdx.json` | CycloneDX SBOM |
 
 完整包运行 Service/Agent 不要求预装 Java。精简包、从源码构建和任一种 Java SDK 需要 Java 25 或更高版本：
 
@@ -60,22 +60,22 @@ java -version
 Linux：
 
 ```bash
-sha256sum wepush-next-1.3.3.tar.gz
-grep 'wepush-next-1.3.3.tar.gz$' SHA256SUMS
+sha256sum wepush-next-1.4.0.tar.gz
+grep 'wepush-next-1.4.0.tar.gz$' SHA256SUMS
 ```
 
 macOS：
 
 ```bash
-shasum -a 256 wepush-next-1.3.3.tar.gz
-grep 'wepush-next-1.3.3.tar.gz$' SHA256SUMS
+shasum -a 256 wepush-next-1.4.0.tar.gz
+grep 'wepush-next-1.4.0.tar.gz$' SHA256SUMS
 ```
 
 Windows PowerShell：
 
 ```powershell
-Get-FileHash .\wepush-next-1.3.3.zip -Algorithm SHA256
-Select-String -Path .\SHA256SUMS -Pattern 'wepush-next-1.3.3.zip$'
+Get-FileHash .\wepush-next-1.4.0.zip -Algorithm SHA256
+Select-String -Path .\SHA256SUMS -Pattern 'wepush-next-1.4.0.zip$'
 ```
 
 两个值必须完全一致。Desktop 包也使用相同方法校验。
@@ -89,24 +89,24 @@ Standalone 默认只监听 `127.0.0.1:18990`，使用 SQLite、本地 Artifact S
 ### Linux
 
 ```bash
-tar -xzf wepush-next-1.3.3-linux-x64.tar.gz
-cd wepush-next-1.3.3
+tar -xzf wepush-next-1.4.0-linux-x64.tar.gz
+cd wepush-next-1.4.0
 sudo ./install/install.sh
 ```
 
 ### macOS
 
 ```bash
-ditto -x -k wepush-next-1.3.3-macos-arm64.zip .
-cd wepush-next-1.3.3
+ditto -x -k wepush-next-1.4.0-macos-arm64.zip .
+cd wepush-next-1.4.0
 sudo ./install/install.sh
 ```
 
 ### Windows PowerShell
 
 ```powershell
-Expand-Archive .\wepush-next-1.3.3-windows-x64.zip .\wepush-next
-Set-Location .\wepush-next\wepush-next-1.3.3
+Expand-Archive .\wepush-next-1.4.0-windows-x64.zip .\wepush-next
+Set-Location .\wepush-next\wepush-next-1.4.0
 Set-ExecutionPolicy -Scope Process Bypass
 & .\install\install.ps1
 ```
@@ -130,9 +130,9 @@ curl --fail http://127.0.0.1:18990/api/v1/system/info
 
 个人电脑无需先安装系统 Service。下载、校验并解压对应平台的 Desktop 附件：
 
-- Linux：运行 `wepush-next-desktop-1.3.3-linux-x64/WePush Next/wepush-next`。
-- macOS：打开 `wepush-next-desktop-1.3.3-macos-arm64/WePush Next.app`。
-- Windows：运行 `wepush-next-desktop-1.3.3-windows-x64\WePush Next\WePush Next.exe`。
+- Linux：运行 `wepush-next-desktop-1.4.0-linux-x64/WePush Next/wepush-next`。
+- macOS：打开 `wepush-next-desktop-1.4.0-macos-arm64/WePush Next.app`。
+- Windows：运行 `wepush-next-desktop-1.4.0-windows-x64\WePush Next\WePush Next.exe`。
 
 打开 Desktop 后，在首页点击 **启动便携式后端**，等待 Service 已连接，再创建账号、消息和受众。便携后端只监听本机，数据保存在 Desktop 用户数据目录的 portable-service 子目录，退出 Desktop 会通过私有子进程控制通道优雅停止其管理的后端（不会停止外部 Service）；不需要管理员权限。Windows 手动选择后端的用户须使用 1.3.2 或更新的官方包，以支持安全关停。如果已安装系统 Service，Desktop 优先连接该服务。需要关掉 Desktop 后持续调度的用户，按上一节的系统服务安装流程操作。设置页也可读取日志和生成诊断。
 
@@ -142,19 +142,33 @@ Desktop 的 API Token 通过 Electron `safeStorage` 写入操作系统原生安�
 
 不想安装 Desktop 时，可以安装或手动启动独立 Service 并使用浏览器 WebUI；如连接同一 Service，两种 UI 共享数据。便携式 Desktop 和系统 Service 默认使用独立数据目录。
 
-### 4.1 `1.3.3` 设置与主题
+### 4.1 `1.4.0` 设置与主题
 
 - 顶部主题选择支持亮色、暗色和跟随系统；选择保存在本地浏览器偏好中，不会上传。
 - 系统管理员可在设置页为当前 Workspace 设置 Agent、活动 Run、总发送并发、Artifact 容量和默认保留期。降低上限不会自动删除资源；超过新上限时，新增操作会给出可诊断拒绝。
 - “生成诊断包”会由 Service 返回结构化脱敏 ZIP；仍应把它视为内部运维资料，不要公开上传。
-- Desktop 首次提供自动检查与后台下载设置：旧版用户先手动安装 1.3.3；可在首次提示或设置中启用每日检查，选择自动下载后会校验 SHA-256，安装须用户确认，先安全关停便携后端，保留旧程序备份并在启动失败时恢复。不发送遥测。
+- 从 1.3.3 开始 Desktop 提供自动检查与后台下载设置：更早版本用户先手动安装 1.3.3 或更新版本；可在首次提示或设置中启用每日检查，选择自动下载后会校验 SHA-256，安装须用户确认，先安全关停便携后端，保留旧程序备份并在启动失败时恢复。不发送遥测。
 - Web 也可显式启用每日 Service 版本检查，不会自动重启或修改远程 Service。独立服务器继续使用管理员升级脚本。
 - macOS Desktop 可拖动顶部标题、空白及侧栏品牌区；搜索、主题和导航按钮可正常点击。
 - Account 的认证熔断面板显示跨 Run 认证失败和冷却状态。先修正 Secret/凭据，再由管理员复位；网络失败、限流或 Recipient 错误不会计入认证熔断。
 - 运营商短信使用 Release 中独立的 CMPP/SMGP/SGIP/SMPP 签名插件。安装前校验 `SHA256SUMS` 并配置发行公钥；这些插件当前处理主动提交和长短信，不处理状态报告或上行短信。
 - **设置 → AI 助手接入** 可安装 Codex MCP 与 Skill，或下载 `wepush-ai.mjs`。正式发送仍需预览确认。说明见[《AI 助手接入指南》](ai-integration.md)。
 
+### 4.2 数据与身份管理
+
+- Desktop 设置中的便携后端管理提供打开数据目录、日志、登录启动偏好、离线备份/恢复、已有官方系统备份迁移及手动后端升级。执行恢复或迁移前应停止源和目标，保留完整备份，不会自动修改正在运行的系统 Service。
+- 在系统导航中选择 **Classic 迁移**，只选择已关闭 Classic 后复制的数据库。核对目标地址与工作区，先预览并保留原始备份；不支持或同名项明确跳过，导入账号须手动核对/启用，不触发发送。完整范围见[《Classic 迁移指南》](classic-migration.md)。
+- 设置中的 **Workspace 管理** 提供创建、切换与重命名，**API Tokens** 中选择角色和有效期、保存仅一次出现的明文，再按需撤销。系统管理员可创建工作区；有权限的工作区管理员可维护名称和令牌。撤销当前令牌后需要重新认证；详见[《Workspace 与 API Token 管理》](workspace-and-token-management.md)。
+
 ## 5. 完成第一次安全 Dry Run
+
+### 新建推送（推荐首次使用）
+
+从工作台点击 **新建推送**，按六步完成：选择支持 Dry Run 的渠道、配置或复用账号、编辑或复用消息、添加受众、运行模拟测试、核对正式发送确认。模拟测试不发送真实消息；全部模拟通过、资源未变更且确认有效才可勾选正式发送。实际连接测试是独立、可选操作；正式发送可能发生实际费用。支持直接粘贴最多 5,000 条受众，多列以 Tab 分隔；大文件在高级模式导入。已保存的资源在高级模式仍可编辑；退出向导不会删除它们。若提交中断，先到运行中心核对，不盲目重发。
+
+### 高级模式
+
+以下步骤保留原有独立资源管理入口，可按需单独配置与调度。
 
 下面的流程只验证 Account → Message → Audience → Job → Engine → Provider 全链路。HTTP Provider 的 Dry Run 不会向配置的远端地址发送 HTTP 请求。
 
@@ -167,6 +181,8 @@ Desktop 的 API Token 通过 Electron `safeStorage` 写入操作系统原生安�
 5. `connectTimeout` 保持 `PT5S`。
 6. `allowPrivateAddresses` 保持关闭，`auth` 保持 `NONE` 或不配置。
 7. 点击“保存账号”。
+
+需要渠道凭据时，管理员可展开 **密钥准备 / Secret**，先查询 namespace/name/version，再录入密钥并确认；仅显示配置状态，表单和消息不保存密钥明文。
 
 只有明确受信的内部 HTTP 服务才应启用 `allowPrivateAddresses`。默认关闭可避免任务访问本机、局域网和云元数据地址。
 
@@ -199,7 +215,7 @@ alice,13000000000,Alice
 bob,13100000000,Bob
 ```
 
-1. 填写受众名称并选择 CSV；TXT 也受支持，每个非空行作为一条 Recipient。
+1. 填写受众名称，选择 Excel `.xlsx`（选择工作表，公式须先转为值）、CSV、TSV、TXT，或粘贴名单/表格。支持 UTF-8、GB18030（含 GBK/GB2312）和 UTF-16；每份文件及转换输出不超过 24 MiB。Excel 上限 100,000 数据行、256 列和 500,000 单元格。TXT 每行同时是受众 ID 和可映射字段。号码或长 ID 在 Excel 内请预先设为文本以避免精度丢失。
 2. 选择 `itemId` 列，把 `mobile`、`name` 映射到同名 Recipient 字段。
 3. 点击“上传并预览”，核对总行数、接受数、错误数和重复数。
 4. 有错误时先下载错误行 CSV；重复 `itemId` 只保留首次出现的记录。
@@ -304,8 +320,8 @@ Agent 使用 Service 的 `19090` gRPC 控制流。跨主机部署必须使用 En
 ### Linux / systemd
 
 ```bash
-tar -xzf wepush-next-1.3.3-linux-x64.tar.gz
-sudo ./wepush-next-1.3.3/install/install.sh
+tar -xzf wepush-next-1.4.0-linux-x64.tar.gz
+sudo ./wepush-next-1.4.0/install/install.sh
 systemctl status wepush-next-service
 ```
 
@@ -314,8 +330,8 @@ systemctl status wepush-next-service
 从普通登录用户的终端使用 `sudo`，安装器会将该用户作为非 root 服务用户：
 
 ```bash
-ditto -x -k wepush-next-1.3.3-macos-arm64.zip .
-sudo ./wepush-next-1.3.3/install/install.sh
+ditto -x -k wepush-next-1.4.0-macos-arm64.zip .
+sudo ./wepush-next-1.4.0/install/install.sh
 launchctl print system/com.fangxuele.wepush-next.service
 ```
 
@@ -326,9 +342,9 @@ launchctl print system/com.fangxuele.wepush-next.service
 以管理员 PowerShell 执行：
 
 ```powershell
-Expand-Archive .\wepush-next-1.3.3-windows-x64.zip .\release
+Expand-Archive .\wepush-next-1.4.0-windows-x64.zip .\release
 Set-ExecutionPolicy -Scope Process Bypass
-& .\release\wepush-next-1.3.3\install\install.ps1
+& .\release\wepush-next-1.4.0\install\install.ps1
 Get-Service WePushNextService
 ```
 
@@ -385,7 +401,7 @@ Service 已开启安全模式。把 Bootstrap Token 或已签发 Token 填入 We
 - [详细设计](detailed-design.md)
 - [部署与运维](deployment-and-operations.md)
 - [实现状态](implementation-status.md)
-- [本版本 Release Notes](releases/1.3.3.md)
+- [本版本 Release Notes](releases/1.4.0.md)
 - [安全策略](../SECURITY.md)
 
 普通问题和功能建议可提交 GitHub Issue。安全漏洞不要公开披露，请按 `SECURITY.md` 中的方式私下报告。

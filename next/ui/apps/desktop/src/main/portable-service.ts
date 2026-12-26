@@ -1,10 +1,11 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
-import { access, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
+import { RotatingLog } from "./rotating-log.ts";
 
 export interface PortableStatus {
   available: boolean;
@@ -73,6 +74,7 @@ export class PortableService {
   readonly dataRoot: string;
   readonly logPath: string;
   private readonly selectionPath: string;
+  private readonly versionPath: string;
 
   private readonly userData: string;
   private readonly bundledRoot: string;
@@ -85,6 +87,7 @@ export class PortableService {
     this.dataRoot = join(userData, "portable-service");
     this.logPath = join(this.dataRoot, "service.log");
     this.selectionPath = join(userData, "portable-service-root.json");
+    this.versionPath = join(userData, "portable-service-version.json");
   }
 
   async selectRoot(root: string): Promise<Result> {
@@ -92,8 +95,10 @@ export class PortableService {
     const directory = resolve(root);
     const problem = await portableRootProblem(directory);
     if (problem) return portableResult(false, problem);
-    await mkdir(this.userData, { recursive: true, mode: 0o700 });
-    await writeFile(this.selectionPath, JSON.stringify({ root: directory }), { mode: 0o600 });
+    if (await exists(join(this.dataRoot, "wepush-next.db"))) {
+      return portableResult(false, "已有数据；请使用后端升级功能先备份并验证新版本。");
+    }
+    await this.setPreferredRoot(directory);
     this.lastError = "";
     return portableResult(true, "已选择后端发行包，可以启动便携式 Service。");
   }
@@ -103,12 +108,47 @@ export class PortableService {
   }
 
   async root(): Promise<string | undefined> {
-    if (await this.validRoot(this.bundledRoot)) return this.bundledRoot;
     try {
-      const saved = JSON.parse(await readFile(this.selectionPath, "utf8")) as { root?: string };
+      const saved = JSON.parse(await readFile(this.selectionPath, "utf8")) as { root?: string; preferred?: boolean };
+      // A manually upgraded DB must not silently fall back to an older bundled JAR.
+      if (saved.preferred) return saved.root && await this.validRoot(saved.root) ? saved.root : undefined;
+      if (await this.validRoot(this.bundledRoot)) return this.bundledRoot;
       if (saved.root && await this.validRoot(saved.root)) return saved.root;
-    } catch { /* Missing or moved release: ask the user to select it again. */ }
-    return undefined;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined;
+    }
+    return await this.validRoot(this.bundledRoot) ? this.bundledRoot : undefined;
+  }
+
+  async backendVersion(): Promise<string | undefined> {
+    try {
+      const value = JSON.parse(await readFile(this.versionPath, "utf8")) as { root?: string; version?: string };
+      return value.root === await this.root() && /^\d+\.\d+\.\d+$/.test(value.version ?? "") ? value.version : undefined;
+    } catch { return undefined; }
+  }
+
+  async preferredRoot(): Promise<string | undefined> {
+    try {
+      const saved = JSON.parse(await readFile(this.selectionPath, "utf8")) as { root?: string; preferred?: boolean };
+      return saved.preferred ? saved.root : undefined;
+    } catch { return undefined; }
+  }
+
+  async setPreferredRoot(root?: string): Promise<void> {
+    if (this.child || this.busy || this.stopping) throw new Error("请先停止便携式 Service");
+    if (!root) { await rm(this.selectionPath, { force: true }); return; }
+    const problem = await portableRootProblem(root);
+    if (problem) throw new Error(problem);
+    await mkdir(this.userData, { recursive: true, mode: 0o700 });
+    const pending = this.selectionPath + ".new";
+    await writeFile(pending, JSON.stringify({ root, preferred: true }), { mode: 0o600 });
+    await rename(pending, this.selectionPath);
+    this.lastError = "";
+  }
+
+  idle(): boolean { return !this.child && !this.busy && !this.stopping && !this.quitting; }
+  async ports() {
+    return Promise.all([18990, 19090].map(async (port) => ({ port, occupied: await portOccupied(port), owned: Boolean(this.child) })));
   }
 
   async status(): Promise<PortableStatus> {
@@ -136,10 +176,17 @@ export class PortableService {
       if (!major || Number(major) < 25) return portableResult(false, "需要 Java 25 或更新版本，推荐选择包含 runtime 的官方发行包。");
       if (this.quitting) return portableResult(false, "Desktop 正在退出。");
       await mkdir(this.dataRoot, { recursive: true, mode: 0o700 });
-      const log = await open(this.logPath, "a", 0o600);
-      try {
-        const child = spawn(java, ["--enable-native-access=ALL-UNNAMED", "-jar", join(root, "lib", "wepush-next-service.jar")],
-          { cwd: this.dataRoot, env, stdio: [controlStdin ? "pipe" : "ignore", log.fd, log.fd], windowsHide: true });
+      const log = new RotatingLog(this.logPath, undefined, undefined,
+        (error) => { this.lastError = "Service 日志写入失败：" + error.message; });
+      await log.initialize();
+      {
+        let child: ChildProcess;
+        try {
+          child = spawn(java, ["--enable-native-access=ALL-UNNAMED", "-jar", join(root, "lib", "wepush-next-service.jar")],
+            { cwd: this.dataRoot, env, stdio: [controlStdin ? "pipe" : "ignore", "pipe", "pipe"], windowsHide: true });
+        } catch (error) { log.end(); throw error; }
+        child.stdout?.pipe(log, { end: false });
+        child.stderr?.pipe(log, { end: false });
         this.child = child;
         this.controlStdin = controlStdin;
         // A child may exit just before a stop command writes to the pipe.
@@ -148,16 +195,20 @@ export class PortableService {
           if (this.child === child && this.stopping && process.platform !== "win32") child.kill("SIGTERM");
         });
         this.lastError = "";
-        child.once("error", (error) => { this.lastError = error.message; if (this.child === child) this.child = undefined; });
-        child.once("exit", (code, signal) => {
-          if (this.child === child) { this.child = undefined; this.lastError = "Service 已退出（" + (code ?? signal) + "）。请查看最近日志。"; }
+        child.once("error", (error) => { this.lastError = error.message; });
+        child.once("close", (code, signal) => {
+          log.end(() => {
+            if (this.child === child) { this.child = undefined; this.lastError = "Service 已退出（" + (code ?? signal) + "）。请查看最近日志。"; }
+          });
         });
         for (let i = 0; i < 100; i++) {
           if (this.child !== child || this.quitting) break;
           try {
             const response = await fetch("http://127.0.0.1:18990/api/v1/system/info", { signal: AbortSignal.timeout(500) });
-            const info = response.ok ? await response.json() as { product?: string; mode?: string } : {};
+            const info = response.ok ? await response.json() as { product?: string; mode?: string; version?: string } : {};
             if (info.product === "WePush Next" && info.mode?.toLowerCase() === "standalone" && this.child === child) {
+              if (info.version && /^\d+\.\d+\.\d+$/.test(info.version))
+                await writeFile(this.versionPath, JSON.stringify({ root, version: info.version }), { mode: 0o600 }).catch(() => undefined);
               return portableResult(true, "便携式 Service 已就绪，无需管理员权限。");
             }
           } catch { /* Java is still starting. */ }
@@ -169,7 +220,7 @@ export class PortableService {
           if (!stopResult.ok) return portableResult(false, error + " " + stopResult.message);
         }
         return portableResult(false, error);
-      } finally { await log.close(); }
+      }
     } catch (error) {
       return portableResult(false, "便携式启动失败：" + (error instanceof Error ? error.message : String(error)));
     } finally { this.busy = false; }

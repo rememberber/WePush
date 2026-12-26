@@ -43,7 +43,7 @@ public final class JdbcWorkspaceRepository implements WorkspaceRepository {
                 WHERE id = ? AND version = ?
                 """, workspace.name(), workspace.status().name(), workspace.id().value(), expectedVersion);
         if (changed != 1) {
-            throw new IllegalStateException("workspace was concurrently modified: " + workspace.id());
+            throw new java.util.ConcurrentModificationException("workspace was concurrently modified: " + workspace.id());
         }
     }
 }

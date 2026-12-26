@@ -1,10 +1,11 @@
 // Exercises the packaged Electron app, its real IPC bridge, and its bundled local backend.
 import { _electron, expect as baseExpect } from "@playwright/test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createConnection } from "node:net";
+import { checkNativePushWizard } from "./wizard-native-check.mjs";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -40,6 +41,7 @@ const nav = (name) => page.getByRole("navigation", { name: "主导航" })
   .getByRole("button", { name: name === "运行中心" ? /^运行中心(?: \d+)?$/ : name, exact: true });
 const status = () => page.evaluate(() => window.wepushDesktop.service.status());
 
+let expectedBackendRoot;
 async function launchDesktop() {
   assert.ok(await portsFree(), "Refusing to restart with occupied backend ports");
   desktop = await _electron.launch({
@@ -60,7 +62,7 @@ async function launchDesktop() {
   const initial = await status();
   assert.ok(!initial.installed, "Refusing to test when a system Service is installed");
   assert.ok(initial.portable?.available && !initial.portable?.owned, "Bundled Service should be available but not running at launch");
-  assert.equal(await realpath(initial.portable.root), await realpath(join(actual.resources, "backend")),
+  assert.equal(await realpath(initial.portable.root), await realpath(expectedBackendRoot ?? join(actual.resources, "backend")),
     "Refusing to test an external backend rather than the packaged backend");
   await expect(page.getByText("Service 未连接", { exact: true })).toBeVisible({ timeout: 30_000 });
   if (process.platform === "darwin") {
@@ -173,7 +175,7 @@ try {
   await expect(base).toBeVisible({ timeout: 10_000 });
   await page.getByLabel("账号名称").fill("Portable QA HTTP");
   await base.fill("https://example.invalid");
-  await page.locator("#schema-field-auth").fill('{"type":"NONE"}');
+  await page.locator("#schema-field-auth").selectOption("0");
   // A background poll must not discard unsaved form data.
   await new Promise((done) => setTimeout(done, 6_000));
   await expect(base).toHaveValue("https://example.invalid");
@@ -239,18 +241,87 @@ try {
     "Explicit child stop must close the Spring context gracefully");
   console.log("Disconnected indicator refreshed, graceful stop and both backend ports released");
 
+  // Use the real lifecycle panel and its actual IPC/filesystem implementation.
+  // Only the OS-confirm and directory-picker responses are replaced inside the
+  // disposable Electron process; no UI hook exposes a path to the renderer.
+  await nav("设置").click();
+  const lifecycle = page.getByRole("region", { name: "便携式后端与数据维护" });
+  await expect(lifecycle).toBeVisible();
+  const backupDest = join(profile, "qa-backups");
+  await mkdir(backupDest);
+  await desktop.evaluate(({ dialog }, path) => {
+    globalThis.__wepushQaDialog = { confirm: dialog.showMessageBox, open: dialog.showOpenDialog };
+    dialog.showMessageBox = async () => ({ response: 1 });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, backupDest);
+  try {
+    await lifecycle.getByRole("button", { name: "一键备份" }).click();
+    await expect(lifecycle.getByText(/备份已验证并保存/)).toBeVisible({ timeout: 60_000 });
+    const [backup] = (await readdir(backupDest)).filter((name) => name.startsWith("wepush-next-portable-"));
+    assert.ok(backup);
+    const manifest = JSON.parse(await readFile(join(backupDest, backup, "manifest.json"), "utf8"));
+    assert.ok(manifest.files.some((file) => file.path === "wepush-next.db"));
+    assert.ok(manifest.files.some((file) => file.path === "secrets/master-key.json"));
+    await writeFile(join(profile, "portable-service", "qa-post-backup-marker"), "keep only in pre-restore data");
+    await desktop.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, join(backupDest, backup));
+    await lifecycle.getByRole("button", { name: "恢复便携备份" }).click();
+    await expect(lifecycle.getByText(/恢复完成，旧数据保留/)).toBeVisible({ timeout: 60_000 });
+    await assert.rejects(access(join(profile, "portable-service", "qa-post-backup-marker")));
+    const recovery = (await readdir(profile)).find((name) => name.startsWith("portable-service.pre-restore-"));
+    assert.ok(recovery);
+    assert.equal(await readFile(join(profile, recovery, "qa-post-backup-marker"), "utf8"), "keep only in pre-restore data");
+    console.log("Lifecycle UI backup and restore verified, original data retained");
+
+    // A deliberately incomplete candidate in the isolated profile exercises the
+    // rollback transaction without introducing any externally downloaded code.
+    const candidate = join(profile, "wepush-next-99.99.99");
+    await mkdir(join(candidate, "runtime", "bin"), { recursive: true });
+    await mkdir(join(candidate, "lib"), { recursive: true });
+    await writeFile(join(candidate, "lib", "wepush-next-service.jar"), "invalid test archive");
+    await writeFile(join(candidate, "portable-control-stdin.version"), "1\n");
+    const javaName = process.platform === "win32" ? "java.exe" : "java";
+    const currentRoot = (await status()).portable.root;
+    await cp(join(currentRoot, "runtime", "bin", javaName), join(candidate, "runtime", "bin", javaName), { dereference: true });
+    await desktop.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, candidate);
+    await lifecycle.getByRole("button", { name: "选择新版后端并升级" }).click();
+    await expect(lifecycle.getByText(/升级失败，已恢复原后端与升级前数据/)).toBeVisible({ timeout: 90_000 });
+    const restoredState = await page.evaluate(() => window.wepushDesktop.lifecycle.state());
+    assert.equal(restoredState.recoveryPending, false);
+    assert.ok(await portsFree());
+    const restoredRoot = (await status()).portable.root;
+    assert.ok(restoredRoot.startsWith(join(profile, "portable-lifecycle", "backends")) ||
+      (await realpath(restoredRoot)).startsWith(join(await realpath(profile), "portable-lifecycle", "backends")));
+    assert.deepEqual(await readFile(join(restoredRoot, "lib", "wepush-next-service.jar")),
+      await readFile(join(currentRoot, "lib", "wepush-next-service.jar")));
+    expectedBackendRoot = restoredRoot;
+    console.log("Invalid backend candidate fails safely and restores matching original backend/data");
+  } finally {
+    await desktop.evaluate(({ dialog }) => {
+      dialog.showMessageBox = globalThis.__wepushQaDialog.confirm;
+      dialog.showOpenDialog = globalThis.__wepushQaDialog.open;
+      delete globalThis.__wepushQaDialog;
+    });
+  }
+
   // Close and relaunch the actual app with the same isolated profile, then start
   // the portable backend again and verify the complete workflow persisted.
   await closeDesktop();
   await launchDesktop();
   await startPortable();
   await assertPersisted();
+  await checkNativePushWizard(page);
 
   // Unlike the first explicit stop, this closes the app while its Service is
   // running, exercising the actual before-quit lifecycle and child cleanup.
+  const priorStops = (await readFile(join(profile, "portable-service", "service.log"), "utf8"))
+    .split("Portable stdin control: graceful shutdown complete").length - 1;
   await closeDesktop();
   log = await readFile(join(profile, "portable-service", "service.log"), "utf8");
-  assert.equal(log.split("Portable stdin control: graceful shutdown complete").length - 1, 2,
+  assert.equal(log.split("Portable stdin control: graceful shutdown complete").length - 1, priorStops + 1,
     "App exit must gracefully close its owned child before completion");
   success = true;
   console.log("Native Electron, IPC and portable Service smoke passed; no real delivery");

@@ -2,12 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, sessio
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { installAiIntegration } from "./ai-integration.js";
-import { PortableService } from "./portable-service.js";
+import { PortableService, portableResult } from "./portable-service.js";
+import { PortableLifecycle, setLinuxAutostart } from "./portable-lifecycle.js";
 import { UpdateManager, startInstaller, type InstallPlan } from "./update-manager.js";
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,8 @@ const executeFile = promisify(execFile);
 const serviceName = "WePushNextService";
 const serviceLabel = "com.fangxuele.wepush-next.service";
 let portable: PortableService;
+let lifecycle: PortableLifecycle;
+let lifecycleConfirming = false;
 let updater: UpdateManager;
 let pendingInstall: InstallPlan | undefined;
 let updateConfirming = false;
@@ -151,6 +154,7 @@ function registerIpcHandlers(): void {
     if (path) shell.showItemInFolder(path);
   }));
   ipcMain.handle("wepush:update:install", trusted(async () => {
+    if (lifecycle?.busy || lifecycle?.recoveryPending || lifecycleConfirming) return updater.getState();
     if (pendingInstall || updateConfirming || updater.getState().status !== "ready") return updater.getState();
     updateConfirming = true;
     try {
@@ -175,26 +179,131 @@ function registerIpcHandlers(): void {
   ipcMain.handle("wepush:token:save", trusted(async (token: string) => saveToken(token)));
   ipcMain.handle("wepush:token:clear", trusted(async () => clearToken()));
   ipcMain.handle("wepush:service:status", trusted(async () => serviceStatus()));
+  const maintenanceBlocked = () => lifecycle.busy || lifecycle.recoveryPending || lifecycleConfirming;
   ipcMain.handle("wepush:service:start", trusted(async () => {
+    if (maintenanceBlocked()) return portableResult(false, "便携式维护尚未完成；请先结束维护或回滚");
     const status = await localServiceStatus();
     if (!status.installed) return portable.start();
     if ((await portable.status()).owned) return { ok: false, message: "请先停止便携式 Service。", output: "" };
     return controlService("start");
   }));
-  ipcMain.handle("wepush:service:stop", trusted(async () => (await portable.status()).owned ? portable.stop() : controlService("stop")));
+  ipcMain.handle("wepush:service:stop", trusted(async () => {
+    if (lifecycle.busy || lifecycleConfirming) return portableResult(false, "便携式维护进行中");
+    if ((await portable.status()).owned) return portable.stop();
+    if (lifecycle.recoveryPending) return portableResult(false, "待回滚；没有正在运行的便携式后端");
+    return controlService("stop");
+  }));
   ipcMain.handle("wepush:service:portable-start", trusted(async () => {
+    if (maintenanceBlocked()) return portableResult(false, "便携式维护尚未完成；请先结束维护或回滚");
     if ((await localServiceStatus()).installed) return { ok: false, message: "已安装系统 Service；请使用系统服务，避免两套数据及端口冲突。", output: "" };
     return portable.start();
   }));
   ipcMain.handle("wepush:service:select-portable", trusted(async () => {
+    if (maintenanceBlocked()) return portableResult(false, "便携式维护尚未完成；请先结束维护或回滚");
     const selection = await dialog.showOpenDialog({ title: "选择已解压的官方 WePush Next 后端发行包", properties: ["openDirectory"] });
     return selection.canceled || !selection.filePaths[0] ? { ok: false, message: "已取消选择", output: "" } : portable.selectRoot(selection.filePaths[0]);
   }));
+  // Renderer cannot provide arbitrary file paths; all sources/destinations come from
+  // OS-owned directory dialogs, confirmations and the fixed Desktop profile.
+  ipcMain.handle("wepush:lifecycle:state", trusted(() => lifecycle.state()));
+  ipcMain.handle("wepush:lifecycle:preferences", trusted(async (preferences: unknown) => {
+    if (maintenanceBlocked()) return portableResult(false, "便携式维护尚未完成");
+    if (typeof preferences !== "object" || !preferences) return portableResult(false, "无效设置");
+    const patch = preferences as { firstRunComplete?: unknown; launchAtLogin?: unknown; autoStartPortable?: unknown };
+    if (Object.values(patch).some((value) => typeof value !== "boolean") ||
+        Object.keys(patch).some((key) => !["firstRunComplete", "launchAtLogin", "autoStartPortable"].includes(key))) {
+      return portableResult(false, "无效设置");
+    }
+    lifecycleConfirming = true;
+    try {
+      if (patch.launchAtLogin !== undefined) {
+        if (!app.isPackaged) return portableResult(false, "开发模式不写入系统登录启动项");
+        const enabled = patch.launchAtLogin === true;
+        if (process.platform === "linux") {
+          const xdg = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+          await setLinuxAutostart(join(xdg, "autostart", "wepush-next-desktop.desktop"), app.getPath("exe"), enabled);
+        } else {
+          app.setLoginItemSettings({ openAtLogin: enabled, path: app.getPath("exe") });
+          if (app.getLoginItemSettings({ path: app.getPath("exe") }).openAtLogin !== enabled)
+            return portableResult(false, "系统未接受登录启动设置");
+        }
+      }
+      await lifecycle.setPreferences(patch as { firstRunComplete?: boolean; launchAtLogin?: boolean; autoStartPortable?: boolean });
+      return portableResult(true, "启动设置已保存");
+    } catch (error) { return portableResult(false, error instanceof Error ? error.message : String(error)); }
+    finally { lifecycleConfirming = false; }
+  }));
+  ipcMain.handle("wepush:lifecycle:open-data", trusted(async () => {
+    if (lifecycle.busy) return portableResult(false, "正在维护便携式数据");
+    await mkdir(portable.dataRoot, { recursive: true, mode: 0o700 });
+    const error = await shell.openPath(portable.dataRoot);
+    return portableResult(!error, error || "已打开专属便携数据目录");
+  }));
+  ipcMain.handle("wepush:lifecycle:open-backups", trusted(async () => {
+    if (lifecycle.busy) return portableResult(false, "正在维护便携式数据");
+    const path = (await lifecycle.state()).backupsRoot;
+    await mkdir(path, { recursive: true, mode: 0o700 });
+    const error = await shell.openPath(path);
+    return portableResult(!error, error || "已打开升级前备份目录");
+  }));
+  ipcMain.handle("wepush:lifecycle:backup", trusted(() => lifecycleDialog("backup")));
+  ipcMain.handle("wepush:lifecycle:restore", trusted(() => lifecycleDialog("restore")));
+  ipcMain.handle("wepush:lifecycle:import-system", trusted(() => lifecycleDialog("import")));
+  ipcMain.handle("wepush:lifecycle:export-system", trusted(() => lifecycleDialog("export")));
+  ipcMain.handle("wepush:lifecycle:upgrade", trusted(() => lifecycleDialog("upgrade")));
+  ipcMain.handle("wepush:lifecycle:rollback", trusted(() => lifecycleDialog("rollback")));
   ipcMain.handle("wepush:service:logs", trusted(async () => serviceLogs()));
   ipcMain.handle("wepush:service:diagnose", trusted(async () => diagnoseInstallation()));
   ipcMain.handle("wepush:plugin:select-stage", trusted(async () => selectAndStagePlugin()));
   ipcMain.handle("wepush:plugin:activate", trusted(async (name: string) => pluginAction("activate", name)));
   ipcMain.handle("wepush:plugin:rollback", trusted(async (name: string) => pluginAction("rollback", name)));
+}
+
+async function lifecycleDialog(action: "backup" | "restore" | "import" | "export" | "upgrade" | "rollback"): Promise<CommandResult> {
+  if (lifecycleConfirming || lifecycle.busy || updateConfirming || pendingInstall)
+    return portableResult(false, "另一项维护正在进行");
+  const current = await portable.status();
+  if (!portable.idle() && !(action === "backup" && current.owned && current.running))
+    return portableResult(false, "请先停止 Desktop 自己启动的便携式 Service");
+  if (lifecycle.recoveryPending && action !== "rollback") return portableResult(false, "上次升级仍待回滚");
+  if (action === "upgrade" && (await localServiceStatus()).installed)
+    return portableResult(false, "已安装系统 Service；请使用官方系统升级流程，不会同时启动便携后端");
+  lifecycleConfirming = true;
+  const choose = async (title: string) => {
+    const result = await dialog.showOpenDialog({ title, properties: ["openDirectory"] });
+    return result.canceled ? undefined : result.filePaths[0];
+  };
+  const labels = {
+    backup: ["创建便携数据备份", "若便携后端在运行，将安全停止后备份并保持停止。备份保留 SQLite、主密钥和 Artifact 等数据，不含 Desktop Token 与日志。备份含敏感数据，请保存在私人可信目录。"],
+    restore: ["恢复便携数据", "恢复会替换便携数据，保留原目录，不会自动启动。应核对调度和版本，避免重复发送。"],
+    import: ["从离线系统备份迁移", "请选择官方 backup 脚本生成、已解压并包含 BACKUP-MANIFEST/SHA256SUMS/payload 的默认 Standalone SQLite 备份。会替换便携数据，保留原目录，不修改任何系统 Service。勿同时运行两份任务调度。"],
+    export: ["生成系统 Service 迁移恢复包", "请选择目标平台官方 backup 脚本生成的已解压 Standalone 系统备份作为配置模板。生成新恢复包，原备份与系统服务不变。管理员应先备份目标，再使用对应官方 restore 脚本，属于替换数据而非合并。"],
+    upgrade: ["手动升级便携后端", "请先核对官方下载 SHA256SUMS，再选择更新的已解压完整发行包（保留 wepush-next-x.y.z 名称）。将备份当前数据、启动候选后端验证就绪；启动期间既有调度可能运行，请先确认。失败则安全关停并恢复原数据及后端。"],
+    rollback: ["回滚便携后端", "回滚会恢复升级前的后端与数据快照（升级后产生的新数据另存），不会自动启动。"],
+  } as const;
+  try {
+    const [title, detail] = labels[action];
+    const consent = await dialog.showMessageBox({ type: "warning", title, message: title + "？", detail,
+      buttons: ["取消", "继续"], defaultId: 0, cancelId: 0 });
+    if (consent.response !== 1) return portableResult(false, "已取消操作");
+    if (action === "rollback") return await lifecycle.rollbackUpgrade();
+    const path = await choose(action === "backup" ? "选择私人备份目标目录" : action === "upgrade" ? "选择官方已解压完整发行包" :
+      action === "restore" ? "选择便携备份目录（含 manifest.json）" : "选择已解压官方系统 Service 备份目录");
+    if (!path) return portableResult(false, "已取消选择");
+    if (action === "backup") {
+      if (current.owned && current.running) {
+        const stopped = await portable.stop();
+        if (!stopped.ok) return stopped;
+      }
+      return await lifecycle.backup(path);
+    }
+    if (action === "restore") return await lifecycle.restore(path);
+    if (action === "import") return await lifecycle.migrationImport(path);
+    if (action === "upgrade") return await lifecycle.upgrade(path);
+    const destination = await choose("选择系统迁移恢复包输出目录");
+    return destination ? await lifecycle.migrationExport(path, destination) : portableResult(false, "已取消选择");
+  } catch (error) { return portableResult(false, error instanceof Error ? error.message : String(error)); }
+  finally { lifecycleConfirming = false; }
 }
 
 function tokenPath(): string {
@@ -285,7 +394,8 @@ async function controlService(action: "start" | "stop"): Promise<CommandResult> 
 }
 
 async function serviceLogs(): Promise<CommandResult> {
-  if ((await portable.status()).owned || !(await localServiceStatus()).installed) return tailFiles([portable.logPath]);
+  if ((await portable.status()).owned || !(await localServiceStatus()).installed)
+    return tailFiles([portable.logPath + ".2", portable.logPath + ".1", portable.logPath]);
   if (process.platform === "win32") {
     const root = join(process.env.ProgramData ?? "C:\\ProgramData", "WePush Next", "logs");
     return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
@@ -409,6 +519,8 @@ app.whenReady().then(async () => {
     userData: app.getPath("userData"), platform: process.platform, arch: process.arch });
   await updater.initialize();
   portable = new PortableService(app.getPath("userData"), join(process.resourcesPath, "backend"), rendererRoot);
+  lifecycle = new PortableLifecycle(portable, app.getPath("userData"), app.getVersion());
+  await lifecycle.initialize();
   registerIpcHandlers();
   if (app.isPackaged) {
     protocol.handle("wepush", (request) => {
@@ -427,6 +539,10 @@ app.whenReady().then(async () => {
   }
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   await createWindow();
+  if (process.env.WEPUSH_DESKTOP_SMOKE_TEST !== "true" && !lifecycle.recoveryPending &&
+      (await lifecycle.state()).preferences.autoStartPortable && !(await localServiceStatus()).installed) {
+    void portable.start();
+  }
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
@@ -438,6 +554,10 @@ app.whenReady().then(async () => {
 app.on("before-quit", (event) => {
   if (!portable || shutdownComplete) return;
   event.preventDefault();
+  if (lifecycle?.busy || lifecycleConfirming) {
+    dialog.showErrorBox("WePush Next 便携式维护", "维护正在进行，请等待完成。");
+    return;
+  }
   if (updateConfirming && !pendingInstall) return;
   if (shutdownStarted) return;
   shutdownStarted = true;

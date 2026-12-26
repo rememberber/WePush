@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WePush Next Service API
-  version: 1.3.3
+  version: 1.4.0
   description: Self-hosted control plane API shared by Web UI, Desktop UI and remote SDKs. It does not expose SaaS registration, billing, subscription or public-cloud platform services.
 servers:
   - url: /
@@ -76,6 +76,17 @@ paths:
         '201':
           description: Token issued; the clear token is returned exactly once
           content: {application/json: {schema: {$ref: '#/components/schemas/IssuedApiToken'}}}
+  /api/v1/workspaces/{workspaceId}/api-tokens/detailed:
+    get:
+      operationId: listDetailedApiTokens
+      tags: [Security]
+      security: [{bearerAuth: []}]
+      description: Workspace ADMIN token metadata, including role. Separate endpoint preserves the original list response shape for older strict deserializers.
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      responses:
+        '200':
+          description: Detailed API Token metadata; clear token values are never returned
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/DetailedApiTokenSummary'}}}}
   /api/v1/workspaces/{workspaceId}/api-tokens/{tokenId}:
     delete:
       operationId: revokeApiToken
@@ -100,6 +111,15 @@ paths:
         '201':
           description: One-time Agent enrollment token
           content: {application/json: {schema: {$ref: '#/components/schemas/EnrollmentToken'}}}
+  /api/v1/session:
+    get:
+      operationId: getSession
+      tags: [Security]
+      security: [{bearerAuth: []}, {}]
+      description: Returns the current identity and only Workspaces it can access; never returns a clear token. Local unauthenticated standalone sessions have local administrative access.
+      responses:
+        '200': {description: Current session and scoped Workspace roles, content: {application/json: {schema: {$ref: '#/components/schemas/AdminSession'}}}}
+        '401': {description: Missing or invalid Token when API security is enabled}
   /api/v1/workspaces:
     get:
       operationId: listWorkspaces
@@ -121,6 +141,17 @@ paths:
       parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
       responses:
         '200': {description: Workspace, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+    patch:
+      operationId: renameWorkspace
+      tags: [Security]
+      description: Requires Workspace ADMIN or System Administrator; preserves ID, status and resources. The caller supplies the last observed version.
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RenameWorkspace'}}}}
+      responses:
+        '200': {description: Renamed Workspace, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Workspace was changed concurrently}
   /api/v1/workspaces/{workspaceId}/policy:
     get:
       operationId: getWorkspacePolicy
@@ -433,6 +464,32 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateAudience'}}}}
       responses:
         '200': {description: Audience updated, content: {application/json: {schema: {$ref: '#/components/schemas/Audience'}}}}
+  /api/v1/workspaces/{workspaceId}/classic-migration/preview:
+    post:
+      operationId: previewClassicMigration
+      tags: [Workspaces]
+      description: Admin-only. Upload a closed and backed-up Classic WePush 5 SQLite file (maximum 32 MiB). No destination writes; credentials and recipient values are omitted from the response.
+      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '200': {description: Read-only migration preview, content: {application/json: {schema: {$ref: '#/components/schemas/ClassicMigrationPreview'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {description: Administrator permission required}
+  /api/v1/workspaces/{workspaceId}/classic-migration/commit:
+    post:
+      operationId: commitClassicMigration
+      tags: [Workspaces]
+      description: Admin-only. Re-upload the exact previewed file after saving a backup. A changed preview returns conflict. Compatible resources and encrypted credentials are committed atomically; existing resources are not overwritten. No tasks or sends are created.
+      parameters:
+        - {$ref: '#/components/parameters/WorkspaceId'}
+        - {name: fingerprint, in: query, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {name: backupConfirmed, in: query, required: true, schema: {type: boolean, const: true}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        '200': {description: Migration committed, content: {application/json: {schema: {$ref: '#/components/schemas/ClassicMigrationResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {description: Administrator permission required}
+        '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/workspaces/{workspaceId}/audience-imports:
     post:
       operationId: uploadAudienceImport
@@ -1075,6 +1132,36 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/RunCommand'}
   schemas:
+    ClassicMigrationEntry:
+      type: object
+      required: [kind, classicId, name, providerId, providerVersion, status, reason, recipientCount]
+      properties:
+        kind: {type: string, enum: [ACCOUNT, MESSAGE, AUDIENCE]}
+        classicId: {type: integer, format: int64}
+        name: {type: string}
+        providerId: {type: string}
+        providerVersion: {type: string}
+        status: {type: string, enum: [READY, SKIP, DUPLICATE]}
+        reason: {type: string}
+        recipientCount: {type: integer, minimum: 0}
+    ClassicMigrationPreview:
+      type: object
+      required: [sha256, fingerprint, entries, readyCount, skippedCount, duplicateCount]
+      properties:
+        sha256: {type: string}
+        fingerprint: {type: string}
+        entries: {type: array, items: {$ref: '#/components/schemas/ClassicMigrationEntry'}}
+        readyCount: {type: integer, minimum: 0}
+        skippedCount: {type: integer, minimum: 0}
+        duplicateCount: {type: integer, minimum: 0}
+    ClassicMigrationResult:
+      type: object
+      required: [imported, accounts, messages, audiences]
+      properties:
+        imported: {type: integer, minimum: 0}
+        accounts: {type: integer, minimum: 0}
+        messages: {type: integer, minimum: 0}
+        audiences: {type: integer, minimum: 0}
     JsonObject: {type: object, additionalProperties: true}
     ResourceMetadata:
       type: object
@@ -1660,6 +1747,13 @@ components:
         revokedAt: {type: [string, 'null'], format: date-time}
         createdAt: {type: string, format: date-time}
         lastUsedAt: {type: [string, 'null'], format: date-time}
+    DetailedApiTokenSummary:
+      allOf:
+        - {$ref: '#/components/schemas/ApiTokenSummary'}
+        - type: object
+          required: [role]
+          properties:
+            role: {type: string, enum: [VIEWER, OPERATOR, ADMIN]}
     AuditEvent:
       type: object
       required: [id, actorType, actorId, action, resourceType, resourceId, result, detailsJson, occurredAt]
@@ -1687,6 +1781,29 @@ components:
         id: {type: string}
         token: {type: string, writeOnly: true}
         expiresAt: {type: string, format: date-time}
+    AdminSession:
+      type: object
+      required: [securityEnabled, systemAdministrator, principalId, tokenId, workspaces]
+      properties:
+        securityEnabled: {type: boolean}
+        systemAdministrator: {type: boolean}
+        principalId: {type: string}
+        tokenId: {type: [string, 'null']}
+        workspaces:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/Workspace'}
+              - type: object
+                required: [role]
+                properties:
+                  role: {type: string, enum: [VIEWER, OPERATOR, ADMIN]}
+    RenameWorkspace:
+      type: object
+      required: [name, version]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        version: {type: integer, format: int64, minimum: 0}
     CreateWorkspace:
       type: object
       required: [name]

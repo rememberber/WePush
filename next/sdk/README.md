@@ -9,7 +9,7 @@ WePush Next 提供两种边界不同、彼此独立的 Java SDK：
 
 两者不是上下级关系，也不会合并成一个 Artifact。Remote SDK 保持稳定的网络契约边界；Embedded SDK 提供进程内执行能力。
 
-> `1.3.3` 发行包和独立 Java SDK 附件同时提供 Remote Java SDK 与 Embedded Java SDK。
+> `1.4.0` 发行包和独立 Java SDK 附件同时提供 Remote Java SDK 与 Embedded Java SDK。
 
 ## 从源码安装
 
@@ -25,7 +25,7 @@ cd next
 进入包含 POM/JAR 的 `sdk/` 目录（独立 Java SDK 压缩包则进入其根目录），先安装 Parent，再按需要安装 Remote 或 Embedded 依赖闭包：
 
 ```bash
-VERSION=1.3.3
+VERSION=1.4.0
 
 mvn install:install-file \
   -Dfile="wepush-next-parent-$VERSION.pom" \
@@ -59,7 +59,7 @@ Windows PowerShell 可以对相同文件逐条执行 `mvn install:install-file`�
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>sdk-java</artifactId>
-    <version>1.3.3</version>
+    <version>1.4.0</version>
 </dependency>
 ```
 
@@ -98,17 +98,17 @@ var run = workspace.createRun("job-id", UUID.randomUUID().toString(),
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>embedded-java</artifactId>
-    <version>1.3.3</version>
+    <version>1.4.0</version>
 </dependency>
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>provider-http</artifactId>
-    <version>1.3.3</version>
+    <version>1.4.0</version>
 </dependency>
 <dependency>
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>provider-standard</artifactId>
-    <version>1.3.3</version>
+    <version>1.4.0</version>
 </dependency>
 ```
 
@@ -117,3 +117,15 @@ var run = workspace.createRun("job-id", UUID.randomUUID().toString(),
 完整示例、资源所有权和生产接入说明见 [Embedded Java SDK README](embedded-java/README.md)。
 
 公开 API 遵循 1.x 兼容承诺；新增能力优先通过新方法、Builder 或新类型提供，详见[《兼容性策略》](../docs/compatibility-policy.md)。
+
+
+## Workspace 管理与 API Token（Next 1.4+）
+
+```java
+var session = client.security().session(); // 只返回当前身份及有权访问的 Workspace
+var workspace = client.workspaces().get(workspaceId);
+var renamed = client.workspaces().rename(workspaceId, "项目 B", workspace.version());
+var detailed = client.security().tokensDetailed(workspaceId); // 角色和元数据，不返回凭据明文
+```
+
+重命名和令牌管理需要目标 Workspace 的 ADMIN 或系统管理员权限；使用最后读取的 Workspace 版本避免覆盖其他编辑者的更改。原有 `tokens(...)` 和七字段 `TokenSummary` 类型保持兼容。更多权限说明见 [Workspace 与 API Token 管理](../docs/workspace-and-token-management.md)。

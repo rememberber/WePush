@@ -154,6 +154,41 @@ final class HttpTransport implements AutoCloseable {
         }
     }
 
+    /** Sensitive binary upload, intentionally not retried after an uncertain outcome. */
+    <T> T postClassicDatabase(String path, Path file, Class<T> responseType) {
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) && !("http".equalsIgnoreCase(endpoint.getScheme())
+                && endpoint.getHost() != null
+                && java.util.Set.of("localhost", "127.0.0.1", "[::1]", "::1").contains(endpoint.getHost().toLowerCase(Locale.ROOT)))) {
+            throw new IllegalArgumentException("Classic database upload requires HTTPS or loopback HTTP");
+        }
+        if (file == null || !Files.isRegularFile(file)) throw new IllegalArgumentException("select a Classic database backup file");
+        HttpRequest request;
+        try {
+            long size = Files.size(file);
+            if (size < 16 || size > 32L * 1024 * 1024) throw new IllegalArgumentException("Classic database must be between 16 bytes and 32 MiB");
+            try (InputStream input = Files.newInputStream(file)) {
+                if (!java.util.Arrays.equals(input.readNBytes(16), "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII))) {
+                    throw new IllegalArgumentException("Classic database is not SQLite");
+                }
+            }
+            request = requestBuilder(path).header("Accept", "application/json")
+                    .header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofFile(file)).build();
+        } catch (IOException exception) {
+            throw new WePushException("Unable to read Classic database backup", exception);
+        }
+        try {
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) return decode(response.body(), responseType);
+            throw new WePushException("WePush Service returned HTTP " + response.statusCode(), response.statusCode(), response.body());
+        } catch (IOException exception) {
+            throw new WePushException("Classic migration outcome may be uncertain; preview again before retrying", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new WePushException("Classic migration interrupted; preview again before retrying", exception);
+        }
+    }
+
     void delete(String path) {
         HttpRequest request = requestBuilder(path).DELETE().build();
         try {

@@ -211,6 +211,69 @@ class WePushClientTest {
     }
 
     @Test
+    void discoversScopedSessionRenamesWorkspaceAndReadsTypedTokenRoles() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        AtomicReference<String> auth = new AtomicReference<>();
+        String token = """
+                {"tokenId":"token_1","principalId":"p_1","name":"Test","expiresAt":"2026-12-31T00:00:00Z",
+                 "revokedAt":null,"createdAt":"2026-12-26T00:00:00Z","lastUsedAt":null}""";
+        server.createContext("/api/v1/session", exchange -> {
+            auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            respondJson(exchange, 200, """
+                    {"securityEnabled":true,"systemAdministrator":false,"principalId":"p_1","tokenId":"token_1",
+                     "workspaces":[{"id":"ws_1","name":"Original","status":"ACTIVE",
+                      "createdAt":"2026-12-26T00:00:00Z","version":4,"role":"ADMIN"}]}
+                    """);
+        });
+        server.createContext("/api/v1/workspaces/ws_1/api-tokens/detailed", exchange ->
+                respondJson(exchange, 200, "[" + token.substring(0, token.length() - 1) + ",\"role\":\"VIEWER\"}]"));
+        server.createContext("/api/v1/workspaces/ws_1/api-tokens", exchange -> respondJson(exchange, 200, "[" + token + "]"));
+        server.createContext("/api/v1/workspaces/ws_1", exchange -> {
+            method.set(exchange.getRequestMethod());
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respondJson(exchange, 200, """
+                    {"id":"ws_1","name":"Renamed","status":"ACTIVE","createdAt":"2026-12-26T00:00:00Z","version":5}
+                    """);
+        });
+        server.start();
+
+        try (WePushClient client = WePushClient.builder()
+                .endpoint(URI.create("http://127.0.0.1:" + server.getAddress().getPort()))
+                .token(() -> "test-scoped-token").build()) {
+            var session = client.security().session();
+            assertTrue(session.securityEnabled());
+            assertTrue(!session.systemAdministrator());
+            assertEquals("token_1", session.tokenId());
+            assertEquals("ws_1", session.workspaces().getFirst().id());
+            assertEquals(SecurityClient.Role.ADMIN, session.workspaces().getFirst().role());
+            assertEquals("Bearer test-scoped-token", auth.get());
+
+            var renamed = client.workspaces().rename("ws_1", "Renamed", 4);
+            assertEquals("Renamed", renamed.name());
+            assertEquals(5L, renamed.version());
+            assertEquals("PATCH", method.get());
+            var request = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body.get());
+            assertEquals("Renamed", request.get("name").asText());
+            assertEquals(4L, request.get("version").asLong());
+
+            // Existing strict legacy deserializer and constructor remain unchanged.
+            assertEquals("token_1", client.security().tokens("ws_1").getFirst().tokenId());
+            assertEquals(SecurityClient.Role.VIEWER, client.security().tokensDetailed("ws_1").getFirst().role());
+            assertThrows(IllegalArgumentException.class, () -> client.workspaces().rename("../other", "Denied", 0));
+        }
+    }
+
+    private static void respondJson(com.sun.net.httpserver.HttpExchange exchange, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+
+    @Test
     void createsApiTokensThroughTheWorkspaceScopedSecurityEndpoint() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicReference<String> requestBody = new AtomicReference<>();

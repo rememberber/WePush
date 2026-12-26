@@ -86,7 +86,7 @@ public final class ApiAccessService {
         });
     }
 
-    public List<ApiAccessRepository.ApiToken> list(String workspaceId) {
+    public List<ApiAccessRepository.TokenSummary> list(String workspaceId) {
         String target = workspace(workspaceId);
         requireWorkspace(target);
         return access.listTokens(target);
