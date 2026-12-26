@@ -73,6 +73,111 @@ test("desktop one-click entry passes the selected connection and reports install
   await expect(page.getByRole("status")).toContainText("已存在自定义 Skill；不会覆盖");
 });
 
+test("Desktop shows separate system and portable controls, with explicit targets and transition states", async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { wepushDesktop: unknown; serviceCalls: string[] };
+    state.serviceCalls = [];
+    let running = false;
+    const operate = async (action: string, next: boolean) => {
+      state.serviceCalls.push(action);
+      await new Promise((done) => setTimeout(done, 900));
+      running = next;
+      return { ok: true, message: "操作完成", output: "" };
+    };
+    state.wepushDesktop = {
+      platform: "darwin", versions: { chrome: "test", electron: "test" },
+      token: { load: async () => "", save: async () => {}, clear: async () => {} },
+      service: {
+        status: async () => ({ installed: true, running, systemRunning: running, platform: "darwin", detail: "test",
+          portable: { available: true, owned: false, running: false, phase: "stopped", detail: "" } }),
+        startSystem: () => operate("startSystem", true), stopSystem: () => operate("stopSystem", false),
+        startPortable: () => operate("startPortable", true), stopPortable: () => operate("stopPortable", false),
+      },
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const portable = page.getByRole("group", { name: "便携式后端", exact: true });
+  const system = page.getByRole("group", { name: "系统服务", exact: true });
+  const start = system.getByRole("button", { name: "启动系统服务", exact: true });
+  const stop = system.getByRole("button", { name: "停止系统服务", exact: true });
+  await expect(start).toBeEnabled();
+  await expect(portable.getByRole("button", { name: "启动便携式后端", exact: true })).toBeDisabled();
+  await start.click();
+  await expect(system.getByText("启动中", { exact: true })).toBeVisible();
+  await expect(system.getByRole("button", { name: "正在启动系统服务…" })).toBeDisabled();
+  await expect(stop).toBeEnabled();
+  await expect(system.getByText("运行中", { exact: true })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await stop.click();
+  await expect(stop).toBeEnabled();
+  page.once("dialog", (dialog) => dialog.accept());
+  await stop.click();
+  await expect(system.getByText("停止中", { exact: true })).toBeVisible();
+  await expect(system.getByRole("button", { name: "正在停止系统服务…" })).toBeDisabled();
+  await expect(start).toBeEnabled();
+  await expect(system.getByText("已停止", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { serviceCalls: string[] }).serviceCalls)).toEqual(["startSystem", "stopSystem"]);
+  await expect(page.getByRole("button", { name: "停止 Service", exact: true })).toHaveCount(0);
+});
+
+test("Desktop portable control toggles in place, confirms shutdown and retains running state on failure", async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { wepushDesktop: unknown; portableCalls: string[]; failStop: boolean };
+    state.portableCalls = [];
+    state.failStop = true;
+    let running = false;
+    const operate = async (action: string, next: boolean) => {
+      state.portableCalls.push(action);
+      await new Promise((done) => setTimeout(done, 900));
+      if (action === "stopPortable" && state.failStop) return { ok: false, message: "测试：停止失败", output: "" };
+      running = next;
+      return { ok: true, message: "操作完成", output: "" };
+    };
+    state.wepushDesktop = {
+      platform: "darwin", versions: { chrome: "test", electron: "test" },
+      token: { load: async () => "", save: async () => {}, clear: async () => {} },
+      service: {
+        status: async () => ({ installed: false, running, systemRunning: false, platform: "darwin", detail: "test",
+          portable: { available: true, owned: running, running, phase: running ? "running" : "stopped", detail: "" } }),
+        startPortable: () => operate("startPortable", true), stopPortable: () => operate("stopPortable", false),
+        startSystem: () => operate("startSystem", true), stopSystem: () => operate("stopSystem", false),
+      },
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const portable = page.getByRole("group", { name: "便携式后端", exact: true });
+  const system = page.getByRole("group", { name: "系统服务", exact: true });
+  const start = portable.getByRole("button", { name: "启动便携式后端", exact: true });
+  const stop = portable.getByRole("button", { name: "停止便携式后端", exact: true });
+  await expect(start).toBeEnabled();
+  await expect(portable.getByText("已停止", { exact: true })).toBeVisible();
+  await expect(system.getByText("未安装", { exact: true })).toBeVisible();
+  await start.click();
+  await expect(portable.getByText("启动中", { exact: true })).toBeVisible();
+  await expect(portable.getByRole("button", { name: "正在启动便携式后端…" })).toBeDisabled();
+  await expect(stop).toBeEnabled();
+  await expect(portable.getByText("运行中", { exact: true })).toBeVisible();
+  page.once("dialog", dialog => dialog.dismiss());
+  await stop.click();
+  await expect(stop).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await stop.click();
+  await expect(portable.getByText("停止中", { exact: true })).toBeVisible();
+  await expect(portable.getByRole("button", { name: "正在停止便携式后端…" })).toBeDisabled();
+  await expect(page.getByText("测试：停止失败", { exact: true })).toBeVisible();
+  await expect(stop).toBeEnabled();
+  await expect(portable.getByText("运行中", { exact: true })).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { failStop: boolean }).failStop = false; });
+  page.once("dialog", dialog => dialog.accept());
+  await stop.click();
+  await expect(start).toBeEnabled();
+  await expect(portable.getByText("已停止", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { portableCalls: unknown[] }).portableCalls)).toEqual(["startPortable", "stopPortable", "stopPortable"]);
+  await expect(system.getByRole("button", { name: /启动系统服务|停止系统服务/ })).toHaveCount(0);
+});
+
 async function respond(route: Route): Promise<void> {
   const url = new URL(route.request().url());
   const path = url.pathname;

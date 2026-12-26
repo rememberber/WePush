@@ -41,7 +41,7 @@ try {
       platform: "darwin", versions: { chrome: "test", electron: "test" },
       token: { load: async () => "", save: async () => {}, clear: async () => {} },
       service: { status: () => window.qaStatus(), start: () => window.qaStart(),
-        startPortable: () => window.qaStart(), stop: () => window.qaStop() },
+        startPortable: () => window.qaStart(), stop: () => window.qaStop(), stopPortable: () => window.qaStop() },
     };
   });
   const port = server.httpServer.address().port;

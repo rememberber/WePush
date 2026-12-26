@@ -672,6 +672,8 @@
 .service-setup { margin-bottom: 16px; }
 .service-setup-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 12px 0; }
 .service-setup-options > div { border: 1px solid var(--wp-border); padding: 14px; border-radius: var(--wp-radius-md); }
+.service-option-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.service-option-heading > span { flex-shrink: 0; }
 .service-setup-options h3 { margin: 0 0 8px; font-size: 14px; }
 .service-setup-options p { margin: 8px 0; line-height: 1.6; color: var(--wp-text-secondary); }
 .service-setup-options a { color: var(--wp-text); text-decoration: underline; }

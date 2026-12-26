@@ -43,6 +43,7 @@ interface ServiceStatus {
   running: boolean;
   platform: NodeJS.Platform;
   detail: string;
+  systemRunning?: boolean;
   portable?: Awaited<ReturnType<PortableService["status"]>>;
 }
 
@@ -191,6 +192,21 @@ function registerIpcHandlers(): void {
     if (lifecycle.busy || lifecycleConfirming) return portableResult(false, "便携式维护进行中");
     if ((await portable.status()).owned) return portable.stop();
     if (lifecycle.recoveryPending) return portableResult(false, "待回滚；没有正在运行的便携式后端");
+    return controlService("stop");
+  }));
+  // Explicit targets prevent a status change between rendering and clicking
+  // from accidentally starting/stopping the other Service mode.
+  ipcMain.handle("wepush:service:portable-stop", trusted(async () => {
+    if (lifecycle.busy || lifecycleConfirming) return portableResult(false, "便携式维护进行中");
+    if ((await portable.status()).phase === "starting") return portableResult(false, "便携式后端正在启动，请等待就绪后停止");
+    return portable.stop();
+  }));
+  ipcMain.handle("wepush:service:system-start", trusted(async () => {
+    if (maintenanceBlocked() || !portable.idle()) return portableResult(false, "请先结束便携式后端运行或维护");
+    return controlService("start");
+  }));
+  ipcMain.handle("wepush:service:system-stop", trusted(async () => {
+    if (lifecycle.busy || lifecycleConfirming) return portableResult(false, "便携式维护进行中");
     return controlService("stop");
   }));
   ipcMain.handle("wepush:service:portable-start", trusted(async () => {
@@ -357,7 +373,7 @@ async function run(command: string, args: string[], timeout = 30_000): Promise<C
 async function serviceStatus(): Promise<ServiceStatus> {
   const status = await localServiceStatus();
   const local = await portable.status();
-  return { ...status, running: status.running || local.running, portable: local,
+  return { ...status, running: status.running || local.running, systemRunning: status.running, portable: local,
     detail: local.owned || !status.installed ? local.detail : status.detail };
 }
 

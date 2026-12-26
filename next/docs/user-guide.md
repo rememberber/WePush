@@ -134,7 +134,7 @@ curl --fail http://127.0.0.1:18990/api/v1/system/info
 - macOS：打开 `wepush-next-desktop-1.4.0-macos-arm64/WePush Next.app`。
 - Windows：运行 `wepush-next-desktop-1.4.0-windows-x64\WePush Next\WePush Next.exe`。
 
-打开 Desktop 后，在首页点击 **启动便携式后端**，等待 Service 已连接，再创建账号、消息和受众。便携后端只监听本机，数据保存在 Desktop 用户数据目录的 portable-service 子目录，退出 Desktop 会通过私有子进程控制通道优雅停止其管理的后端（不会停止外部 Service）；不需要管理员权限。Windows 手动选择后端的用户须使用 1.3.2 或更新的官方包，以支持安全关停。如果已安装系统 Service，Desktop 优先连接该服务。需要关掉 Desktop 后持续调度的用户，按上一节的系统服务安装流程操作。设置页也可读取日志和生成诊断。
+打开 Desktop 后，在首页点击 **启动便携式后端**，等待 Service 已连接，再创建账号、消息和受众。便携后端只监听本机，数据保存在 Desktop 用户数据目录的 portable-service 子目录，退出 Desktop 会通过私有子进程控制通道优雅停止其管理的后端（不会停止外部 Service）；不需要管理员权限。Windows 手动选择后端的用户须使用 1.3.2 或更新的官方包，以支持安全关停。如果已安装系统 Service，Desktop 优先连接该服务。需要关掉 Desktop 后持续调度的用户，按上一节的系统服务安装流程操作。设置 → 本机 WePush Next Service 中，便携式与系统服务各有独立的启停按钮和状态（启动中、运行中、停止中、已停止；系统服务未安装时提供安装指引）。便携后端启动后，同一按钮切换为 **停止便携式后端**；停止前需确认，安全关停后数据保留。macOS 关闭窗口不等于退出应用，可使用 Command-Q 退出。设置页也可读取日志和生成诊断。
 
 Desktop 的 API Token 通过 Electron `safeStorage` 写入操作系统原生安全存储；如果 Linux 桌面没有可用 Keyring，Desktop 会拒绝以弱后端持久化。浏览器 WebUI 默认只写 `sessionStorage`，关闭标签页后即清除，不再使用长期 `localStorage`。
 

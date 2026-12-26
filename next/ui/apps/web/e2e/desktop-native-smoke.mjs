@@ -245,6 +245,31 @@ try {
   // Only the OS-confirm and directory-picker responses are replaced inside the
   // disposable Electron process; no UI hook exposes a path to the renderer.
   await nav("设置").click();
+  const controls = page.getByRole("group", { name: "便携式后端", exact: true });
+  const systemControls = page.getByRole("group", { name: "系统服务", exact: true });
+  const startHere = controls.getByRole("button", { name: "启动便携式后端", exact: true });
+  await expect(controls.getByText("已停止", { exact: true })).toBeVisible();
+  await expect(systemControls.getByText("未安装", { exact: true })).toBeVisible();
+  await expect(startHere).toBeEnabled();
+  await startHere.click();
+  const stopHere = controls.getByRole("button", { name: "停止便携式后端", exact: true });
+  await expect(stopHere).toBeEnabled({ timeout: 60_000 });
+  await expect(controls.getByText("运行中", { exact: true })).toBeVisible();
+  await expect(systemControls.getByRole("button", { name: "停止系统服务", exact: true })).toHaveCount(0);
+  // Substitute only the user's confirm/dismiss response in this disposable UI,
+  // not the Desktop bridge or backend. Cancellation must leave the child alive.
+  await page.evaluate(() => { window.__qaOriginalConfirm = window.confirm; window.confirm = () => false; });
+  await stopHere.click();
+  assert.ok((await status()).portable?.owned);
+  await page.evaluate(() => { window.confirm = () => true; });
+  await stopHere.click();
+  await expect(startHere).toBeEnabled({ timeout: 45_000 });
+  await expect(controls.getByText("已停止", { exact: true })).toBeVisible();
+  await assertStopped();
+  await page.evaluate(() => { window.confirm = window.__qaOriginalConfirm; delete window.__qaOriginalConfirm; });
+  const uiStopLog = await readFile(join(profile, "portable-service", "service.log"), "utf8");
+  assert.equal(uiStopLog.split("Portable stdin control: graceful shutdown complete").length - 1, 2);
+  console.log("Settings: same-card start/stop, cancellation, state and graceful port release passed");
   const lifecycle = page.getByRole("region", { name: "便携式后端与数据维护" });
   await expect(lifecycle).toBeVisible();
   const backupDest = join(profile, "qa-backups");

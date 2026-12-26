@@ -12,6 +12,7 @@ export interface PortableStatus {
   owned: boolean;
   root?: string;
   running: boolean;
+  phase: "starting" | "running" | "stopping" | "stopped";
   detail: string;
 }
 
@@ -154,6 +155,7 @@ export class PortableService {
   async status(): Promise<PortableStatus> {
     const root = await this.root();
     return { available: Boolean(root), owned: Boolean(this.child), root, running: Boolean(this.child && !this.busy),
+      phase: this.stopping ? "stopping" : this.busy ? "starting" : this.child ? "running" : "stopped",
       detail: this.lastError || (root ? "便携式后端已准备好。数据目录：" + this.dataRoot : "请选择新版官方完整后端包，或安装包含后端的 Desktop 发行版。") };
   }
 
