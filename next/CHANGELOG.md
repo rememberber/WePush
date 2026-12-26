@@ -4,6 +4,25 @@
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-26
+
+### Added
+
+- Desktop 发行包内置独立便携式 Service 与 Java Runtime，一键启动且无需管理员权限；保留系统服务方式、独立数据目录、日志、诊断与明确安装引导。
+- 新增金山云短信内置 Provider（wepush.sms.ksyun）。
+- Mac 原生端到端回归加入 Release 工作流。
+
+### Fixed
+
+- Provider Schema 使用 application/schema+json，修复账号和消息创建时的 HTTP 406。
+- 定时检测 Service 连通性，修复断线后 Connected 状态滞后；后台刷新不清空正在编辑的表单。
+- Service 关闭时主动结束 SSE 长连接，避免等待默认 30 秒；首次启动无 Token 文件时不访问系统钥匙串。
+
+### Compatibility
+
+- 不新增 Flyway 迁移，保持 V17；REST/SSE、Provider SPI、Agent 协议和 Java 25 基线保持兼容。
+- 系统 Service 数据与 Desktop 便携数据默认独立；升级前备份，回滚目标为 1.2.0。
+
 ## 1.2.0 — 2026-09-26
 
 ### Added
