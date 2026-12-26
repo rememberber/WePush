@@ -94,29 +94,32 @@ async function protectWindowsPath(path: string, directory: boolean): Promise<voi
     "$ErrorActionPreference = 'Stop'",
     "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User",
     "$path = $env:WEPUSH_PRIVATE_COPY_PATH",
-    "if ($env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1') {",
-    "  $acl = New-Object System.Security.AccessControl.DirectorySecurity",
-    "  $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'",
-    "} else {",
-    "  $acl = New-Object System.Security.AccessControl.FileSecurity",
-    "  $inherit = [System.Security.AccessControl.InheritanceFlags]::None",
-    "}",
+    "$acl = Get-Acl -LiteralPath $path",
+    // Retain the existing descriptor's group and other metadata. Replace just
+    // the DACL with a protected owner-only ACE and set the account as owner.
+    "$flags = if ($env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1') { 'OICI' } else { '' }",
+    "$sddl = 'D:P(A;' + $flags + ';FA;;;' + $sid.Value + ')'",
+    "$acl.SetSecurityDescriptorSddlForm($sddl, [System.Security.AccessControl.AccessControlSections]::Access)",
     "$acl.SetOwner($sid)",
-    "$acl.SetAccessRuleProtection($true, $false)",
-    "$rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow)",
-    "$acl.AddAccessRule($rule)",
     "Set-Acl -LiteralPath $path -AclObject $acl",
     "$actual = Get-Acl -LiteralPath $path",
-    "if ($actual.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $actual.AreAccessRulesProtected) { throw 'Private ACL verification failed' }",
+    "if ($actual.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $actual.AreAccessRulesProtected) { throw 'Private ACL owner/protection verification failed' }",
     "$rules = $actual.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
-    "if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or $rules[0].AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { throw 'Private ACL verification failed' }"
+    "if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or $rules[0].AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or ($rules[0].FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl) -ne [System.Security.AccessControl.FileSystemRights]::FullControl) { throw 'Private ACL rule verification failed' }",
+    "if ($env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1' -and $rules[0].InheritanceFlags -ne [System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit') { throw 'Private ACL inheritance verification failed' }"
   ].join("\n");
   try {
-    await promisify(execFile)(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+    await promisify(execFile)(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
       env: { ...process.env, WEPUSH_PRIVATE_COPY_PATH: path, WEPUSH_PRIVATE_COPY_DIRECTORY: directory ? "1" : "0" },
       windowsHide: true, timeout: 30_000,
     });
-  } catch { throw new Error("无法限制备份或恢复数据的 Windows 访问权限，操作已停止"); }
+  } catch (error) {
+    // Preserve PowerShell's diagnostic for unsupported filesystems or ACL
+    // failures, without embedding the command or any secret file contents.
+    const failure = error as { stderr?: string; code?: string | number };
+    const diagnostic = typeof failure.stderr === "string" ? failure.stderr.trim().slice(0, 1200) : String(failure.code ?? "unknown");
+    throw new Error("无法限制备份或恢复数据的 Windows 访问权限，操作已停止: " + diagnostic);
+  }
 }
 
 async function copyInventory(source: string, destination: string, files: FileDigest[]) {
@@ -311,7 +314,8 @@ export async function exportSystemMigration(dataRoot: string, targetBackup: stri
       ? ["-a", "-c", "-f", pendingArchive, "-C", stage, "BACKUP-MANIFEST", "SHA256SUMS", "payload"]
       : ["-czf", pendingArchive, "-C", stage, "BACKUP-MANIFEST", "SHA256SUMS", "payload"];
     await promisify(execFile)(platform === "windows" ? "tar.exe" : "tar", args, { timeout: 300_000, windowsHide: true });
-    if (process.platform !== "win32") await chmod(pendingArchive, 0o600);
+    if (process.platform === "win32") await protectWindowsPath(pendingArchive, false);
+    else await chmod(pendingArchive, 0o600);
     await rename(pendingArchive, final);
     return final;
   } finally { await rm(stage, { recursive: true, force: true }); }

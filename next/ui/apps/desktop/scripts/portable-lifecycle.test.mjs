@@ -35,7 +35,7 @@ async function verifyPrivateKey(path) {
     "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
     "if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or -not $acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid) { throw 'Restored key ACL is not owner-only' }",
   ].join("\n");
-  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
     { env: { ...process.env, WEPUSH_TEST_KEY_PATH: path }, windowsHide: true, timeout: 30_000 });
 }
 
@@ -105,6 +105,7 @@ test("offline system backup import/export preserves source, validates format and
   assert.equal(await readFile(join(recovery, "wepush-next.db"), "utf8"), "prior portable");
   await file(data, "wepush-next.db", "portable database after migration");
   const archive = await exportSystemMigration(data, source, destination, "1.4.0");
+  await verifyPrivateKey(archive);
   const unpacked = join(root, "unpacked");
   await mkdir(unpacked);
   await promisify(execFile)(platform === "windows" ? "tar.exe" : "tar", ["-xf", archive, "-C", unpacked]);
