@@ -1,0 +1,35 @@
+name: Extract WePush Next portable backend
+description: Extract and validate the platform runtime artifact for Desktop packaging
+runs:
+  using: composite
+  steps:
+    - name: Extract portable backend (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir portable-staging
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          archive=$(find portable-backend -name '*.zip' -print -quit)
+          test -n "$archive"
+          ditto -x -k "$archive" portable-staging
+        else
+          archive=$(find portable-backend -name '*.tar.gz' -print -quit)
+          test -n "$archive"
+          tar -xzf "$archive" -C portable-staging
+        fi
+        root=$(find "$PWD/portable-staging" -mindepth 1 -maxdepth 1 -type d -name 'wepush-next-*' -print -quit)
+        test -f "$root/lib/wepush-next-service.jar"
+        test -x "$root/runtime/bin/java"
+        echo "WEPUSH_DESKTOP_BACKEND_ROOT=$root" >> "$GITHUB_ENV"
+    - name: Extract portable backend (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $archive = Get-ChildItem portable-backend -Filter *.zip | Select-Object -First 1
+        if (-not $archive) { throw 'Portable backend archive missing' }
+        Expand-Archive $archive.FullName portable-staging
+        $root = Get-ChildItem portable-staging -Directory | Where-Object { $_.Name -like 'wepush-next-*' } | Select-Object -First 1
+        if (-not $root -or -not (Test-Path "$($root.FullName)/lib/wepush-next-service.jar") -or -not (Test-Path "$($root.FullName)/runtime/bin/java.exe")) { throw 'Portable backend incomplete' }
+        "WEPUSH_DESKTOP_BACKEND_ROOT=$($root.FullName)" >> $env:GITHUB_ENV

@@ -1,0 +1,28 @@
+name: Build WePush Next bundled Java runtime
+description: Create the platform-native runtime distribution identically in CI and Release
+inputs:
+  source-directory:
+    description: Directory containing the verified slim distribution archive
+    default: slim
+  output-directory:
+    description: Directory for the single platform runtime archive
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build Unix bundled-runtime archive
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+      run: |
+        "${GITHUB_ACTION_PATH}/build-unix.sh"
+    - name: Build Windows bundled-runtime archive
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+      run: |
+        & "$env:GITHUB_ACTION_PATH/build-windows.ps1"

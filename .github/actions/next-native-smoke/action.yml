@@ -1,0 +1,22 @@
+name: WePush Next real Desktop business regression
+description: Exercise the packaged native application with a disposable profile and bundled backend; Dry Run only
+runs:
+  using: composite
+  steps:
+    - name: Native business regression (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      working-directory: next/ui/apps/web
+      run: xvfb-run -a node e2e/desktop-native-smoke.mjs '../desktop/release/linux-unpacked/wepush-next'
+    - name: Native business regression (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      working-directory: next/ui/apps/web
+      run: node e2e/desktop-native-smoke.mjs '../desktop/release/WePush Next.app/Contents/MacOS/WePush Next'
+    - name: Native business regression (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      working-directory: next/ui/apps/web
+      run: |
+        node e2e/desktop-native-smoke.mjs '../desktop/release/win-unpacked/WePush Next.exe'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

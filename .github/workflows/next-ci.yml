@@ -7,12 +7,22 @@ on:
       - '.github/workflows/next-ci.yml'
       - '.github/workflows/next-release.yml'
       - '.github/workflows/next-soak.yml'
+      - '.github/actions/next-*/**'
+      - 'assets/mac/WePush.icns'
+      - 'assets/windows/WePush.ico'
+      - 'icons/web/**'
+      - 'src/main/resources/icon/logo-*.png'
   pull_request:
     paths:
       - 'next/**'
       - '.github/workflows/next-ci.yml'
       - '.github/workflows/next-release.yml'
       - '.github/workflows/next-soak.yml'
+      - '.github/actions/next-*/**'
+      - 'assets/mac/WePush.icns'
+      - 'assets/windows/WePush.ico'
+      - 'icons/web/**'
+      - 'src/main/resources/icon/logo-*.png'
   workflow_dispatch:
 
 permissions:
@@ -122,6 +132,9 @@ jobs:
       - name: Install UI dependencies
         working-directory: next/ui
         run: pnpm install --frozen-lockfile
+      - name: Audit UI dependency security (high and critical)
+        working-directory: next/ui
+        run: pnpm audit --audit-level high
       - name: Typecheck, test and build UI
         working-directory: next/ui
         run: pnpm check
@@ -294,44 +307,51 @@ jobs:
         with:
           name: wepush-next-distribution
           path: slim
-      - name: Build and verify Unix bundled-runtime archive
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive=$(find slim -maxdepth 1 -name '*.tar.gz' -print -quit)
-          mkdir staging output
-          tar -xzf "$archive" -C staging
-          root=$(find staging -mindepth 1 -maxdepth 1 -type d -print -quit)
-          "$JAVA_HOME/bin/jlink" --add-modules ALL-MODULE-PATH --strip-debug --no-header-files --no-man-pages --compress=2 --output "$root/runtime"
-          "$root/runtime/bin/java" -version
-          machine=$(uname -m)
-          case "$machine" in x86_64) arch=x64;; arm64|aarch64) arch=arm64;; *) arch=$machine;; esac
-          version=$(basename "$root" | sed 's/^wepush-next-//')
-          if [ "${{ matrix.platform }}" = macos ]; then
-            ditto -c -k --sequesterRsrc --keepParent "$root" "output/wepush-next-$version-macos-$arch.zip"
-          else
-            tar -C staging -czf "output/wepush-next-$version-linux-$arch.tar.gz" "$(basename "$root")"
-          fi
-      - name: Build and verify Windows bundled-runtime archive
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $archive = Get-ChildItem slim -Filter *.zip |
-            Where-Object { $_.Name -notlike '*java-sdk*' } |
-            Select-Object -First 1
-          if (-not $archive) { throw 'Slim Windows distribution archive not found' }
-          New-Item -ItemType Directory -Force -Path staging,output | Out-Null
-          Expand-Archive $archive.FullName staging
-          $root = Get-ChildItem staging -Directory | Select-Object -First 1
-          & "$env:JAVA_HOME\bin\jlink.exe" --add-modules ALL-MODULE-PATH --strip-debug --no-header-files --no-man-pages --compress=2 --output "$($root.FullName)\runtime"
-          & "$($root.FullName)\runtime\bin\java.exe" -version
-          $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-          $version = $root.Name -replace '^wepush-next-', ''
-          Compress-Archive $root.FullName "output\wepush-next-$version-windows-$arch.zip"
+      - uses: ./.github/actions/next-bundled-runtime
+        with:
+          source-directory: slim
+          output-directory: output
       - uses: actions/upload-artifact@v4
         with:
           name: wepush-next-runtime-${{ matrix.platform }}
           path: output/*
           if-no-files-found: error
           retention-days: 14
+
+  native-desktop-regression:
+    name: Native Desktop business regression (${{ matrix.platform }})
+    needs: bundled-runtime-packages
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: macos-latest
+            platform: macos
+          - os: windows-latest
+            platform: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@11.22.0
+      - name: Install UI dependencies
+        working-directory: next/ui
+        run: pnpm install --frozen-lockfile
+      - name: Install pinned Electron runtime
+        working-directory: next/ui
+        run: node apps/desktop/node_modules/electron/install.js
+      - uses: actions/download-artifact@v4
+        with:
+          name: wepush-next-runtime-${{ matrix.platform }}
+          path: portable-backend
+      - uses: ./.github/actions/next-desktop-backend
+      - name: Package native Desktop with bundled backend
+        working-directory: next/ui
+        run: pnpm --filter @wepush-next/desktop package
+      - uses: ./.github/actions/next-native-smoke
