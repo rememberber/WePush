@@ -55,13 +55,14 @@ final class ControlPlaneController {
     private final RunCommandApplicationService commands;
     private final ControlPlaneQueryService queries;
     private final JsonCodec json;
+    private final DeliveryReceiptController receipts;
 
     ControlPlaneController(AccountApplicationService accounts, AccountAuthCircuitService authenticationCircuits,
                            MessageApplicationService messages,
                            AudienceApplicationService audiences, JobApplicationService jobs,
                            RunApplicationService runs, RunResultApplicationService results,
                            RunCommandApplicationService commands, ControlPlaneQueryService queries,
-                           JsonCodec json) {
+                           JsonCodec json, DeliveryReceiptController receipts) {
         this.accounts = accounts;
         this.authenticationCircuits = authenticationCircuits;
         this.messages = messages;
@@ -72,6 +73,7 @@ final class ControlPlaneController {
         this.commands = commands;
         this.queries = queries;
         this.json = json;
+        this.receipts = receipts;
     }
 
     @PostMapping("/accounts")
@@ -344,7 +346,8 @@ final class ControlPlaneController {
             @RequestParam(defaultValue = "100") int limit) {
         RunResultApplicationService.Page page = results.page(
                 new WorkspaceId(workspaceId), runId, cursor, limit);
-        return new ControlPlaneApi.RunItemResultPage(page.items().stream().map(item -> result(item, page.dryRun())).toList(),
+        var observations = page.dryRun() ? Map.<String, DeliveryReceiptController.StoredReceipt>of() : receipts.lookupPage(workspaceId,runId,page.items());
+        return new ControlPlaneApi.RunItemResultPage(page.items().stream().map(item -> result(item, page.dryRun(), observations.get(item.itemId()))).toList(),
                 new ControlPlaneApi.CursorPage(page.nextCursor(), page.hasMore()));
     }
 
@@ -425,12 +428,14 @@ final class ControlPlaneController {
                 value.updatedAt(), value.version());
     }
 
-    private ControlPlaneApi.RunItemResultResponse result(RunItemResultRecord value, boolean dryRun) {
+    private ControlPlaneApi.RunItemResultResponse result(RunItemResultRecord value, boolean dryRun, DeliveryReceiptController.StoredReceipt stored) {
         Object metadata = json.read(value.metadata(), Object.class);
         var evidence = com.fangxuele.wepush.next.service.application.RunDeliveryEvidence.from(value, dryRun, metadata);
+        var receipt = !dryRun && stored != null && "ALIYUN_OK".equals(value.providerCode()) && !evidence.receiptReference().isBlank()
+                ? stored.match(value.attempts(), evidence.receiptReference()) : null;
         return new ControlPlaneApi.RunItemResultResponse(value.runId(), value.itemId(), value.attempts(),
                 value.state().name(), value.providerCode(), value.diagnostic(), value.externalRequestId(),
-                value.completedAt(), metadata, evidence.submissionStatus(), evidence.deliveryStatus(), evidence.receiptReference());
+                value.completedAt(), metadata, evidence.submissionStatus(), receipt == null ? evidence.deliveryStatus() : receipt.deliveryStatus(), evidence.receiptReference(), receipt == null ? null : receipt.checkedAt());
     }
 
     private ControlPlaneApi.RunResponse run(RunDefinition value) {

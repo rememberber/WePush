@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
+import { RELEASE_METADATA_FILE, RELEASE_SIGNATURE_FILE, RELEASE_SIGNATURE_REQUIRED_FROM, verifyReleaseMetadata } from "./release-trust.ts";
+
 const repository = "rememberber/WePush";
 const origin = "https://github.com/" + repository;
 const releaseApi = "https://api.github.com/repos/" + repository + "/releases?per_page=100";
@@ -22,7 +24,7 @@ export interface UpdateState {
   preferences: UpdatePreferences; percent?: number; checkedAt?: string; message?: string;
   supported: boolean; fileName?: string; installResult?: string; preferencesConfigured: boolean;
 }
-interface Candidate { version: string; tag: string; notes: string; fileName?: string; size?: number; digest?: string }
+interface Candidate { version: string; tag: string; notes: string; fileName?: string; size?: number; digest?: string; signedMetadata?: boolean; signatureUnavailable?: boolean }
 interface ReleaseAsset { name?: unknown; size?: unknown; digest?: unknown }
 
 export function compareVersions(left: string, right: string): number {
@@ -59,12 +61,17 @@ export function selectRelease(value: unknown, platform: string, arch: string): C
     const assets: ReleaseAsset[] = Array.isArray(release.assets) ? release.assets : [];
     const matching = assets.filter((asset) => asset && asset.name === name);
     const checksum = assets.filter((asset) => asset && asset.name === "SHA256SUMS");
+    const metadataCount = assets.filter((asset) => asset?.name === RELEASE_METADATA_FILE).length;
+    const signatureCount = assets.filter((asset) => asset?.name === RELEASE_SIGNATURE_FILE).length;
+    const mustSign = compareVersions(version, RELEASE_SIGNATURE_REQUIRED_FROM) >= 0;
+    const hasSignedMetadata = metadataCount === 1 && signatureCount === 1;
+    const signatureEligible = hasSignedMetadata || (!mustSign && metadataCount === 0 && signatureCount === 0);
     const size = matching[0]?.size;
     const digest = matching[0]?.digest;
-    const eligible = !!name && matching.length === 1 && checksum.length === 1 &&
+    const eligible = !!name && matching.length === 1 && checksum.length === 1 && signatureEligible &&
       typeof size === "number" && Number.isSafeInteger(size) && size > 0 && size <= maxArchiveBytes;
-    best = { version, tag, notes: typeof release.body === "string" ? release.body.slice(0, 16000) : "",
-      ...(eligible ? { fileName: name, size, digest: typeof digest === "string" ? digest : undefined } : {}) };
+    best = { version, tag, signatureUnavailable: !signatureEligible, notes: typeof release.body === "string" ? release.body.slice(0, 16000) : "",
+      ...(eligible ? { fileName: name, size, signedMetadata: hasSignedMetadata, digest: typeof digest === "string" ? digest : undefined } : {}) };
   }
   return best;
 }
@@ -97,6 +104,23 @@ async function get(url: string, signal: AbortSignal, fetcher: typeof fetch = fet
     return response;
   }
   throw new Error("发行下载重定向次数过多");
+}
+
+async function boundedBytes(response: Response, maximum: number): Promise<Buffer> {
+  if (!response.body) throw new Error("发行响应没有内容");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > maximum) throw new Error("发行元数据超出大小限制");
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks);
+  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
 async function hashFile(path: string): Promise<string> {
@@ -223,7 +247,11 @@ export class UpdateManager {
       this.state.percent = undefined;
       this.state.status = compareVersions(candidate.version, this.config.version) > 0 ? "available" : "current";
       if (this.state.status === "available" && (!candidate.fileName || !this.state.supported))
-        this.state.message = "当前平台或开发环境不支持自动安装，请查看发行页。";
+        this.state.message = candidate.signatureUnavailable
+          ? "发行签名缺失或不完整，已禁止自动下载和安装。请联系维护者核验发行。"
+          : "当前平台或开发环境不支持自动安装，请查看发行页。";
+      else if (this.state.status === "available" && !candidate.signedMetadata)
+        this.state.message = "旧版发行仅有 SHA-256 校验，尚无独立发行签名；建议升级到已签名的版本。";
       if (this.state.status === "available" && this.state.supported && candidate.fileName && this.state.preferences.autoDownload)
         queueMicrotask(() => void this.download());
     } catch (error) { this.state.status = wasReady ? "ready" : "error"; this.state.message = problem(error); }
@@ -245,7 +273,13 @@ export class UpdateManager {
     try {
       const base = origin + "/releases/download/" + candidate.tag + "/";
       const manifest = await get(base + "SHA256SUMS", AbortSignal.timeout(15_000));
-      const digest = checksumFromManifest(await manifest.text(), candidate.fileName);
+      const checksums = await boundedBytes(manifest, 256 * 1024);
+      if (candidate.signedMetadata || compareVersions(candidate.version, RELEASE_SIGNATURE_REQUIRED_FROM) >= 0) {
+        const metadata = await boundedBytes(await get(base + RELEASE_METADATA_FILE, AbortSignal.timeout(15_000)), 8192);
+        const signature = await boundedBytes(await get(base + RELEASE_SIGNATURE_FILE, AbortSignal.timeout(15_000)), 64);
+        verifyReleaseMetadata(metadata, signature, checksums, candidate.tag);
+      }
+      const digest = checksumFromManifest(checksums.toString("utf8"), candidate.fileName);
       if (candidate.digest && candidate.digest !== "sha256:" + digest) throw new Error("GitHub 文件摘要与发行校验清单不一致");
       await mkdir(this.root, { recursive: true, mode: 0o700 });
       directory = join(this.root, "pending-" + candidate.version);

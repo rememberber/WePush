@@ -1,11 +1,14 @@
-import { type Agent, type ProviderSummary, type SystemInfo, type RunOverview } from "@wepush-next/api-client";
+import { type Agent, type ProviderSummary, type SystemInfo, type RunOverview, type WePushClient } from "@wepush-next/api-client";
 import { Badge, Button, EmptyState } from "@wepush-next/ui";
 import { PortableLifecyclePanel } from "./portable-lifecycle";
 import { type PageId } from "./navigation";
 import { LocalServiceSetup } from "./local-service-setup";
+import { PracticePanel } from "./practice-panel";
 import { PanelHeader, shortId, formatTime, runTone, Icon } from "./feature-shared";
 
 export interface OverviewProps {
+  client: WePushClient;
+  canWrite: boolean;
   system?: SystemInfo;
   providers: ProviderSummary[];
   agents: Agent[];
@@ -17,7 +20,7 @@ export interface OverviewProps {
   onNavigate: (page: PageId) => void;
 }
 
-export function Overview({ system, providers, agents, overview, workspaceId, loading, error, onRefresh, onNavigate }: OverviewProps) {
+export function Overview({ client, canWrite, system, providers, agents, overview, workspaceId, loading, error, onRefresh, onNavigate }: OverviewProps) {
   return (
     <div className="page page--overview">
       <section className="page-heading">
@@ -28,11 +31,12 @@ export function Overview({ system, providers, agents, overview, workspaceId, loa
       {error ? (
         <div className="connection-banner" role="alert">
           <div className="banner-icon">!</div>
-          <div><strong>无法连接或访问 Service</strong><p>{error}。若 Service 已启动，请检查地址、网络或 API Token。</p></div>
+          <div><strong>无法连接或访问 Service</strong><p>{error}。若 Service 已启动，请检查地址、网络或 API Token。遇到 401 请检查 Token；403 请核对 Workspace 角色；连接超时请确认后端运行与地址。</p></div>
           <Button onClick={onRefresh}>重新连接</Button>
         </div>
       ) : null}
 
+      <PracticePanel key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} canWrite={canWrite} connected={Boolean(system) && !error} onOpenRuns={() => onNavigate("runs")} />
       {error ? <><LocalServiceSetup onChanged={onRefresh} /><PortableLifecyclePanel onChanged={onRefresh} /></> : null}
       <section className="metric-grid" aria-label="系统概况">
         <MetricCard label="Service" value={loading ? "—" : system ? "运行中" : "离线"} detail={system ? `${system.mode} · ${system.version}` : "等待连接"} tone={system ? "success" : "neutral"} />

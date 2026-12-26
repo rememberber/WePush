@@ -34,6 +34,10 @@ final class ClassicMigrationMapper {
             case 14 -> "wepush.bot.dingtalk";
             case 25 -> "wepush.bot.feishu";
             case 27 -> "wepush.sms.ksyun";
+            case 20 -> "wepush.sms.tencent";
+            case 10 -> "wepush.sms.huawei";
+            case 23 -> "wepush.sms.jiguang";
+            case 24 -> "wepush.push.jiguang";
             default -> "";
         };
     }
@@ -78,6 +82,21 @@ final class ClassicMigrationMapper {
                 value.put("accessKeyId",require(c,"accessKeyId")); secret(value,secrets,"accessKeySecret",require(c,"accessKeySecret"));
                 if(row.type()==27 && !text(c,"region").isBlank()) value.put("region",text(c,"region"));
                 reason += "；短信签名随对应消息模板迁移";
+            }
+            case 20 -> {
+                String endpoint=require(c,"endPoint");
+                if(!endpoint.equals("sms.tencentcloudapi.com")) throw skip("腾讯云非标准官方端点需手动核对");
+                value.put("secretId",require(c,"secretId")); secret(value,secrets,"secretKey",require(c,"secretKey"));
+                value.put("sdkAppId",require(c,"sdkAppId")); value.put("region",require(c,"region"));
+            }
+            case 10 -> {
+                var match=Pattern.compile("https://smsapi\\.(cn-north-4|ap-southeast-1)\\.myhuaweicloud\\.com/sms/batchSendSms/v1").matcher(require(c,"accessUrl"));
+                if(!match.matches()) throw skip("华为云非支持地域/端点，需手动核对");
+                value.put("region",match.group(1)); value.put("appKey",require(c,"appKey"));
+                secret(value,secrets,"appSecret",require(c,"appSecret"));
+            }
+            case 23,24 -> {
+                value.put("appKey",require(c,"appKey"));secret(value,secrets,"masterSecret",require(c,"masterSecret"));
             }
             case 11 -> {
                 value.put("host",require(c,"mailHost"));
@@ -132,6 +151,31 @@ final class ClassicMigrationMapper {
                 value.put("signName",require(object(account.json()),"sign"));
                 value.put(row.type()==5?"templateCode":"templateId",require(c,"templateId"));
                 value.put("templateParamJsonTemplate",toJson(parameters(c,false,false)));
+            }
+            case 20,10,23 -> {
+                if(account==null || account.type()!=row.type()) throw skip("短信模板未找到匹配账号");
+                JsonNode a=object(account.json());
+                value.put("templateId",require(c,"templateId"));
+                if(row.type()==23) value.put("templateParamJsonTemplate",toJson(parameters(c,false,false)));
+                else {
+                    JsonNode list=c.path("templateDataList");
+                    if(!list.isArray()) throw skip("短信模板参数必须为有序数组");
+                    List<String> ordered=new ArrayList<>();
+                    for(JsonNode item:list) ordered.add(convert(text(item,"value")));
+                    value.put("templateParamJsonTemplate",toJson(ordered));
+                    if(row.type()==20) optional(value,"signName",text(a,"sign"));
+                    else {
+                        value.put("sender",require(a,"senderCode"));
+                        optional(value,"signName",text(a,"signature"));
+                    }
+                }
+            }
+            case 24 -> {
+                if(!"registration_id".equals(text(c,"audienceType")) || !text(c,"title").isBlank()
+                        || c.path("extrasList").size()>0)
+                    throw skip("极光推送仅定向 registration_id、无标题及扩展字段的通知可转换");
+                value.put("alert",convert(require(c,"content")));
+                value.put("platform","all"); value.put("apnsProduction",flag(c,"apnsProduction"));
             }
             case 11 -> {
                 if(!text(c,"files").isBlank()) throw skip("邮件附件为本地文件路径，不能自动迁移；请手动重建模板");
@@ -241,6 +285,18 @@ final class ClassicMigrationMapper {
                 case 5,27 -> {
                     if(!primary.matches("\\+?[0-9 -]{6,24}")) throw skip("受众含无效手机号，请修复 Classic 名单");
                     fields.put("phoneNumber",primary);
+                }
+                case 20,10 -> {
+                    if(!primary.matches("\\+[1-9][0-9]{5,14}")) throw skip("新渠道受众需要显式 E.164 手机号，不自动补国家码");
+                    fields.put("phoneNumber",primary);
+                }
+                case 23 -> {
+                    if(!primary.matches("1[0-9]{10}")) throw skip("极光短信要求国内 11 位手机号");
+                    fields.put("phoneNumber",primary);
+                }
+                case 24 -> {
+                    if(!primary.matches("[A-Za-z0-9_-]{1,128}")) throw skip("极光 registration_id 格式无效");
+                    fields.put("registrationId",primary);
                 }
                 case 11 -> {
                     if(!primary.matches("[^\\s,;<>@]+@[^\\s,;<>@]+\\.[^\\s,;<>@]+")) throw skip("受众含无效邮件地址，请修复 Classic 名单");

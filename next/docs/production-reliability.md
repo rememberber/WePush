@@ -2,7 +2,7 @@
 
 ## 受理不等于送达
 
-Run 及 Item 的原有 `state`、计数和 CSV 列保持兼容。执行成功仅说明试运行验证通过或渠道接受提交，不保证进入收件箱、设备展示、短信到达或用户已读。1.5 起 Run Items API 增加可选的 `submissionStatus`（VALIDATED / ACCEPTED / FAILED / UNKNOWN / UNSENT / SKIPPED）、`deliveryStatus`（NOT_APPLICABLE / NOT_VERIFIED / UNKNOWN）及 `receiptReference`（有渠道标识时）。旧服务不返回新增字段；CSV 仍保留历史结构，应依据所属 Run 的 dryRun 解释 SUCCEEDED。只有真实渠道提供可靠的送达事件后才能声称送达，当前不会这样标记。
+Run 及 Item 的原有 `state`、计数和 CSV 列保持兼容。执行成功仅说明试运行验证通过或渠道接受提交，不保证进入收件箱、设备展示、短信到达或用户已读。1.5 起 Run Items API 增加可选的 `submissionStatus`（VALIDATED / ACCEPTED / FAILED / UNKNOWN / UNSENT / SKIPPED）、`deliveryStatus`（NOT_APPLICABLE / NOT_VERIFIED / UNKNOWN）及 `receiptReference`（有渠道标识时）。旧服务不返回新增字段；CSV 仍保留历史结构，应依据所属 Run 的 dryRun 解释 SUCCEEDED。只有真实渠道提供可靠的送达事件后才能声称送达，P3 仅对经过认证且严格关联的阿里云国内短信回执这样标记。
 
 渠道回执查询/对账参考：
 
@@ -14,7 +14,7 @@ Run 及 Item 的原有 `state`、计数和 CSV 列保持兼容。执行成功仅
 | Tencent SMS、Huawei SMS、JPush/JSMS | 渠道返回的 receiptReference（存在时） | 各自官方控制台或授权查询/回执；仅有标识不会自动转为已送达 |
 | HTTP、SMTP、企业机器人等 | 请求关联 ID（若提供） | 依赖目标系统/邮箱服务器/渠道记录；HTTP 2xx 或 SMTP 受理不是送达 |
 
-回执标识仅作为人工对账入口，没有公网匿名回执 API，也没有未经授权的后台轮询。应保护账号凭证、收件人和消息内容，不将原始渠道响应当作回执。对于旧记录依据已持久化的 BizId、Sid 或网关 ID 提供关联标识。对账前不得以 UNKNOWN 自动重发。
+回执标识可用于人工对账和下述显式查询，没有公网匿名回执 API，也没有未经授权的后台轮询。应保护账号凭证、收件人和消息内容，不将原始渠道响应当作回执。对于旧记录依据已持久化的 BizId、Sid 或网关 ID 提供关联标识。对账前不得以 UNKNOWN 自动重发。
 
 ## 超时、限流和恢复
 
@@ -26,3 +26,17 @@ Run 及 Item 的原有 `state`、计数和 CSV 列保持兼容。执行成功仅
 ## 可重复回归
 
 CI 默认执行 Core Engine 100,000 条生成式受众的有界分批回归、暂停/恢复和取消、失败分类与计数守恒；增加模拟断网异常、可重试 UNKNOWN 防重、限流截止和 Retry-After 超期计数，真实回环 HTTP 收包后断连与确定性时钟跳跃（模拟休眠唤醒期间截止时间经过），以及 Service 10,002 行合成 CSV 跨批去重和幂等提交、Dry Run 与 provider 受理 API 的区别。所有用例均使用合成数据；真实 HTTP 仅在 loopback 测试服务器，禁止访问实际渠道。Service 已有 RemoteRunGrpcIntegrationTest 验证断连 Agent 租约过期、恢复后由替换 Agent 接管且旧租约被拒绝。发布 CI 还使用独立数据目录执行三平台真实桌面业务回归。物理设备睡眠/唤醒及真实运营商送达时延仍需要有授权的实机/账号验证，不能由 mock 替代。
+
+## P3：主动查证阿里云国内短信回执
+
+在终态 Live Run 的 Item Results 中，有阿里云 `ALIYUN_OK` 及有效 BizId 的条目、Workspace OPERATOR/ADMIN 可以选择「查询短信回执」。Service 使用冻结的账号 SecretRef、接收号码、模板号、BizId 和完成时间（中国时区）发起官方只读 [QuerySendDetails](https://help.aliyun.com/document_detail/102352.html)；不触发 SendSms、不跟随重定向、不接收任意 URL 或对外匿名回执。仅当返回恰好一条、号码（限国内手机号）、模板、时间范围符合且供应商明确返回 SendStatus 3 或 2 才记录渠道回执已送达或送达失败；其余（含未返回、超时、跨午夜查询日期不匹配、超过 29 天、权限缺失）均 UNKNOWN。最终回执不被模糊结果覆盖，不改变运行状态/既有重发候选/CSV；核验结果保存于新增 Flyway V18 表。重复未知查询有 30 秒冷却（单进程同一时间仅一次查询）。没有 BizId 的 UNKNOWN 无法安全自动对账；请手工核对供应商控制台，不盲目重发。暂不支持其他供应商主动查询。
+
+### 真实账号验收（由用户自行授权执行）
+
+1. 使用仅限测试的渠道账号/密钥及本人掌控的测试手机号；确保阿里云 RAM 权限含 QuerySendDetails，确认已审核模板及可能产生的发送费用。
+2. 配置隔离 Workspace、单条名单、模板，先 Dry Run 验证；只有明确授权才另行正式发送，检查渠道受理/BizId。
+3. 在运营商控制台与终端核对，再在该 Run 明细手动查询回执；核对送达、失败、等待和 UNKNOWN 情形。检查重复查询不改变已确认结果，非对应模板/号码/账号没有误认。
+4. 使用 VIEWER 或另一 Workspace 身份确认无法发起该查询；测试断网/超时后保持未知，不自动重发。截图与日志必须脱敏。
+5. 只报告渠道返回的送达证据，不等同用户阅读。真实账户/终端验收未经授权尚未执行，自动化仅使用本机模拟运输及临时数据。
+
+运行中心默认「重发失败或未发送项」不包含 UNKNOWN。需要重发未知项时，必须单独点击「核对后重发未知项」、确认已完成渠道对账，再核对重发预览；提交失败时复用同一确认所绑定的请求编号，避免在不确定响应下用新键重复发送。

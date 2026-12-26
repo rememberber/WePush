@@ -1,6 +1,6 @@
 {
   "name": "@wepush-next/web",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
     "@wepush-next/ai-integration": "workspace:*",
     "@wepush-next/design-tokens": "workspace:*",
     "@wepush-next/features": "workspace:*",

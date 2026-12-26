@@ -77,7 +77,7 @@ final class AliyunSmsProviderSession implements ProviderSession {
 
             TreeMap<String, String> parameters = parameters(request, phone, templateParams);
             String accessKeySecret = AbstractBotProviderFactory.resolve(secrets, account.accessKeySecret());
-            URI uri = signedUri(parameters, accessKeySecret);
+            URI uri = signedUri(endpoint, parameters, accessKeySecret);
             Duration timeout = Duration.between(clock.now(), request.deadline());
             HttpResponse<InputStream> response = client.send(HttpRequest.newBuilder(uri).timeout(timeout).GET().build(),
                     HttpResponse.BodyHandlers.ofInputStream());
@@ -132,7 +132,7 @@ final class AliyunSmsProviderSession implements ProviderSession {
         return values;
     }
 
-    private URI signedUri(TreeMap<String, String> parameters, String secret)
+    static URI signedUri(URI endpoint, TreeMap<String, String> parameters, String secret)
             throws GeneralSecurityException {
         StringBuilder canonical = new StringBuilder();
         parameters.forEach((key, value) -> canonical.append('&').append(percentEncode(key))

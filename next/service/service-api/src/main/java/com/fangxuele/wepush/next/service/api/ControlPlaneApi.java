@@ -120,7 +120,10 @@ public final class ControlPlaneApi {
     public record RunItemResultResponse(String runId, String itemId, int attempts, String state,
                                         String providerCode, String diagnostic, String externalRequestId,
                                         Instant completedAt, Object metadata, String submissionStatus,
-                                        String deliveryStatus, String receiptReference) {
+                                        String deliveryStatus, String receiptReference, String deliveryCheckedAt) {
+        public RunItemResultResponse(String runId, String itemId, int attempts, String state, String providerCode, String diagnostic, String externalRequestId, Instant completedAt, Object metadata, String submissionStatus, String deliveryStatus, String receiptReference) {
+            this(runId,itemId,attempts,state,providerCode,diagnostic,externalRequestId,completedAt,metadata,submissionStatus,deliveryStatus,receiptReference,null);
+        }
         // Preserve the original public Java SDK constructor for existing clients.
         public RunItemResultResponse(String runId, String itemId, int attempts, String state,
                                      String providerCode, String diagnostic, String externalRequestId,

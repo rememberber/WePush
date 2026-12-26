@@ -19,6 +19,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.ZoneId;
+import com.fangxuele.wepush.next.service.domain.JobDefinition;
+import com.fangxuele.wepush.next.service.domain.ScheduleDefinition;
+import com.fangxuele.wepush.next.service.domain.JobRepository;
+import com.fangxuele.wepush.next.service.domain.ScheduleRepository;
+import com.fangxuele.wepush.next.service.application.ResourceIdGenerator;
+import org.springframework.scheduling.support.CronExpression;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -40,21 +48,25 @@ final class ClassicMigrationService {
     private final JsonCodec json;
     private final TransactionRunner transactions;
     private final JdbcTemplate jdbc;
+    private final JobRepository jobs;
+    private final ScheduleRepository schedules;
+    private final ResourceIdGenerator ids;
+    private final Clock clock;
 
     ClassicMigrationService(ObjectMapper objectMapper, AccountApplicationService accounts,
                             MessageApplicationService messages, AudienceApplicationService audiences,
                             SecretApplicationService secrets, ProviderRegistry providers, JsonCodec json,
-                            TransactionRunner transactions, JdbcTemplate jdbc) {
+                            TransactionRunner transactions, JdbcTemplate jdbc, JobRepository jobs, ScheduleRepository schedules, ResourceIdGenerator ids, Clock clock) {
         this.mapper=new ClassicMigrationMapper(objectMapper);this.accounts=accounts;this.messages=messages;
         this.audiences=audiences;this.secrets=secrets;this.providers=providers;this.json=json;
-        this.transactions=transactions;this.jdbc=jdbc;
+        this.transactions=transactions;this.jdbc=jdbc;this.jobs=jobs;this.schedules=schedules;this.ids=ids;this.clock=clock;
     }
 
-    Preview preview(WorkspaceId workspace, ClassicMigrationReader.Source source) {
-        return plan(workspace,source).preview();
+    Preview preview(WorkspaceId workspace, ClassicMigrationReader.Source source,String scheduleTimezone) {
+        return plan(workspace,source,zone(scheduleTimezone)).preview();
     }
 
-    Result commit(WorkspaceId workspace, ClassicMigrationReader.Source source, String fingerprint, boolean backupConfirmed) {
+    Result commit(WorkspaceId workspace, ClassicMigrationReader.Source source, String fingerprint, boolean backupConfirmed,String scheduleTimezone) {
         if(!backupConfirmed || fingerprint==null || !fingerprint.matches("[0-9a-f]{64}"))
             throw new ApplicationProblem(ApplicationProblem.Kind.BAD_REQUEST,"CLASSIC_CONFIRMATION_REQUIRED","Confirm a saved backup and a current preview first");
         // The no-op workspace update obtains a database write lock before rechecking duplicates.
@@ -62,10 +74,14 @@ final class ClassicMigrationService {
         return transactions.required(() -> {
             int locked=jdbc.update("UPDATE workspace SET version = version WHERE id = ?",workspace.value());
             if(locked!=1) throw new ApplicationProblem(ApplicationProblem.Kind.NOT_FOUND,"WORKSPACE_NOT_FOUND","Workspace was not found");
-            Plan current=plan(workspace,source);
+            ZoneId timezone=zone(scheduleTimezone);
+            Plan current=plan(workspace,source,timezone);
             if(!MessageDigest.isEqual(fingerprint.getBytes(StandardCharsets.US_ASCII),current.preview().fingerprint().getBytes(StandardCharsets.US_ASCII)))
                 throw new ApplicationProblem(ApplicationProblem.Kind.CONFLICT,"CLASSIC_PREVIEW_CHANGED","The source file or destination conflicts changed. Preview again before importing");
-            int accountCount=0,messageCount=0,audienceCount=0;
+            int accountCount=0,messageCount=0,audienceCount=0,jobCount=0,scheduleCount=0;
+            Map<String,String> importedIds=new HashMap<>();
+            Map<Long,ClassicMigrationReader.Task> taskRows=new HashMap<>();
+            source.tasks().forEach(t->taskRows.put(t.row().id(),t));
             for(Candidate candidate:current.candidates()) {
                 Entry entry=candidate.entry();
                 if(!"READY".equals(entry.status())) continue;
@@ -77,13 +93,27 @@ final class ClassicMigrationService {
                                 secrets.replace(workspace,item.getKey(),item.getValue().toCharArray());
                             var account=accounts.create(workspace,new AccountApplicationService.CreateAccount(entry.name(),entry.providerId(),entry.providerVersion(),candidate.mapped().value()));
                             accounts.update(workspace,account.id(),new AccountApplicationService.UpdateAccount(null,null,"DISABLED"));
-                            accountCount++;
+                            importedIds.put("ACCOUNT:"+entry.classicId(),account.id());accountCount++;
                         }
                         case "MESSAGE" -> {
-                            messages.create(workspace,new MessageApplicationService.CreateMessage(entry.name(),entry.providerId(),entry.providerVersion(),candidate.mapped().value()));messageCount++;
+                            var created=messages.create(workspace,new MessageApplicationService.CreateMessage(entry.name(),entry.providerId(),entry.providerVersion(),candidate.mapped().value()));importedIds.put("MESSAGE:"+entry.classicId(),created.id());messageCount++;
                         }
                         case "AUDIENCE" -> {
-                            audiences.create(workspace,new AudienceApplicationService.CreateAudience(entry.name(),candidate.recipients()));audienceCount++;
+                            var created=audiences.create(workspace,new AudienceApplicationService.CreateAudience(entry.name(),candidate.recipients()));importedIds.put("AUDIENCE:"+entry.classicId(),created.id());audienceCount++;
+                        }
+                        case "JOB" -> {
+                            var task=taskRows.get(entry.classicId());
+                            var now=clock.instant();
+                            // Repository insertion is deliberately limited to disabled jobs whose exact imported dependencies were validated in the plan.
+                            var job=new JobDefinition(ids.next("job"),workspace,entry.name(),importedIds.get("ACCOUNT:"+task.row().accountId()),importedIds.get("MESSAGE:"+task.messageId()),importedIds.get("AUDIENCE:"+task.audienceId()),json.canonicalize(Map.of()),false,false,now,now,0);
+                            jobs.create(job);importedIds.put("JOB:"+entry.classicId(),job.id());jobCount++;
+                        }
+                        case "SCHEDULE" -> {
+                            var task=taskRows.get(entry.classicId());var now=clock.instant();
+                            var next=CronExpression.parse(task.cron()).next(now.atZone(timezone));
+                            if(next==null) throw new IllegalArgumentException("invalid schedule");
+                            schedules.create(new ScheduleDefinition(ids.next("schedule"),workspace,importedIds.get("JOB:"+entry.classicId()),entry.name(),task.cron(),timezone.getId(),ScheduleDefinition.MisfirePolicy.SKIP,false,next.toInstant(),null,now,now,0));
+                            scheduleCount++;
                         }
                         default -> throw new IllegalStateException("unknown migration resource");
                     }
@@ -92,11 +122,11 @@ final class ClassicMigrationService {
                     throw new ApplicationProblem(ApplicationProblem.Kind.CONFLICT,"CLASSIC_IMPORT_ROLLED_BACK", "Could not import " + entry.kind() + " #"+entry.classicId()+"; all imported data has been rolled back. Preview again.");
                 }
             }
-            return new Result(accountCount+messageCount+audienceCount,accountCount,messageCount,audienceCount);
+            return new Result(accountCount+messageCount+audienceCount+jobCount+scheduleCount,accountCount,messageCount,audienceCount,jobCount,scheduleCount);
         });
     }
 
-    private Plan plan(WorkspaceId workspace, ClassicMigrationReader.Source source) {
+    private Plan plan(WorkspaceId workspace, ClassicMigrationReader.Source source,ZoneId timezone) {
         Set<String> accountNames=new HashSet<>(), messageNames=new HashSet<>(), audienceNames=new HashSet<>();
         accounts.list(workspace).forEach(account -> accountNames.add(account.name()));
         messages.list(workspace).forEach(message -> messageNames.add(message.name()));
@@ -107,12 +137,57 @@ final class ClassicMigrationService {
         for(var row:source.accounts()) candidates.add(candidate("ACCOUNT",row,source,sourceAccounts,accountNames));
         for(var row:source.messages()) candidates.add(candidate("MESSAGE",row,source,sourceAccounts,messageNames));
         for(var row:source.audiences()) candidates.add(candidate("AUDIENCE",row,source,sourceAccounts,audienceNames));
+        Map<String,Candidate> byId=new HashMap<>();
+        candidates.forEach(c->byId.put(c.entry().kind()+":"+c.entry().classicId(),c));
+        Set<String> jobNames=new HashSet<>(),scheduleNames=new HashSet<>();
+        jobs.list(workspace).forEach(j->jobNames.add(j.name())); schedules.list(workspace).forEach(j->scheduleNames.add(j.name()));
+        Map<Long,ClassicMigrationReader.Row> messageRows=new HashMap<>(), audienceRows=new HashMap<>();
+        source.messages().forEach(r->messageRows.put(r.id(),r));source.audiences().forEach(r->audienceRows.put(r.id(),r));
+        for(var task:source.tasks()) {
+            var row=task.row();String name=importName(row),provider=ClassicMigrationMapper.provider(row.type());
+            String reason=null;
+            var message=messageRows.get(task.messageId());var audience=audienceRows.get(task.audienceId());
+            if(task.mode()!=1 || task.period()<1 || task.period()>2 || task.reimport() || task.alert() || task.interval())
+                reason="变速/触发/重新导入/邮件告警/间隔推送任务需手动重建";
+            else if(message==null||audience==null||message.type()!=row.type()||audience.type()!=row.type()||message.accountId()!=row.accountId()||audience.accountId()!=row.accountId()
+                    || !ready(byId,"ACCOUNT:"+row.accountId())||!ready(byId,"MESSAGE:"+task.messageId())||!ready(byId,"AUDIENCE:"+task.audienceId()))
+                reason="依赖不是本次明确可导入的同账号同渠道资源，不自动绑定既有同名资源";
+            Candidate job=jobNames.contains(name)||jobNames.contains(row.name())?new Candidate(new Entry("JOB",row.id(),name,provider,ClassicMigrationMapper.VERSION,"DUPLICATE","已有同名任务，不覆盖",0),null,List.of()):
+                reason!=null?skipped("JOB",row,name,provider,ClassicMigrationMapper.VERSION,reason):
+                new Candidate(new Entry("JOB",row.id(),name,provider,ClassicMigrationMapper.VERSION,"READY","任务默认停用，使用 Next 保守默认执行策略；不迁移线程、历史或推送",0),null,List.of());
+            candidates.add(job);
+            if(task.period()==2) {
+                String sn=name+" · 调度";
+                boolean valid=false;
+                try {
+                    // Classic local timezone is not stored; require explicit source-zone selection.
+                    valid=timezone!=null && (task.periodType()==2 && task.cron()!=null && task.cron().matches("[0-9]{1,2} [0-9]{1,2} [0-9]{1,2} \\* \\* \\?") ||
+                           task.periodType()==3 && task.cron()!=null && task.cron().matches("[0-9]{1,2} [0-9]{1,2} [0-9]{1,2} \\? \\* (MON|TUE|WED|THU|FRI|SAT|SUN)"))
+                          && CronExpression.parse(task.cron()).next(clock.instant().atZone(timezone))!=null;
+                }catch(RuntimeException ignored){}
+                candidates.add(scheduleNames.contains(sn)?new Candidate(new Entry("SCHEDULE",row.id(),sn,provider,ClassicMigrationMapper.VERSION,"DUPLICATE","已有调度，不覆盖",0),null,List.of()):
+                    job.entry().status().equals("READY")&&valid?new Candidate(new Entry("SCHEDULE",row.id(),sn,provider,ClassicMigrationMapper.VERSION,"READY","日/周 Cron 保留，默认停用；已选择原时区 "+timezone.getId()+"，启用前请确认",0),null,List.of()):
+                    skipped("SCHEDULE",row,sn,provider,ClassicMigrationMapper.VERSION,"仅本次新任务的明确日/周 Cron 且已选择原时区支持迁移；单次、任意 Cron 与重复依赖需手动处理"));
+            }
+        }
         List<Entry> entries=candidates.stream().map(Candidate::entry).toList();
         int ready=(int)entries.stream().filter(entry->entry.status().equals("READY")).count();
         int duplicates=(int)entries.stream().filter(entry->entry.status().equals("DUPLICATE")).count();
         // File hash plus the exact workspace, ruleset version, and visible plan; never include plaintext configurations.
-        String fingerprint=sha256(json.canonicalize(List.of("classic-migration-v1",workspace.value(),source.sha256(),entries)).value());
+        String fingerprint=sha256(json.canonicalize(List.of("classic-migration-v2",workspace.value(),source.sha256(),timezone==null?"":timezone.getId(),entries)).value());
         return new Plan(new Preview(source.sha256(),fingerprint,entries,ready,entries.size()-ready-duplicates,duplicates),candidates);
+    }
+
+    private static ZoneId zone(String value) {
+        if(value==null||value.isBlank())return null;
+        try {
+            if(!ZoneId.getAvailableZoneIds().contains(value))throw new IllegalArgumentException();
+            return ZoneId.of(value);
+        }catch(RuntimeException e){throw new ApplicationProblem(ApplicationProblem.Kind.BAD_REQUEST,"CLASSIC_TIMEZONE_INVALID","Select a valid source IANA timezone");}
+    }
+
+    private static boolean ready(Map<String,Candidate> byId,String id) {
+        Candidate c=byId.get(id);return c!=null && c.entry().status().equals("READY");
     }
 
     private Candidate candidate(String kind,ClassicMigrationReader.Row row,ClassicMigrationReader.Source source,
@@ -136,7 +211,16 @@ final class ClassicMigrationService {
             if("MESSAGE".equals(kind)) {
                 var mapped=mapper.message(row,account);
                 requireValid(factory,mapped.value(),false);
-                return new Candidate(new Entry(kind,row.id(),name,provider,version,"READY",mapped.reason(),0),mapped,List.of());
+                var vars=new java.util.TreeSet<String>();
+                var match=java.util.regex.Pattern.compile("\\{\\{(var[0-9]+)}}").matcher(json.canonicalize(mapped.value()).value());
+                while(match.find()) vars.add(match.group(1));
+                String preview=mapped.reason()+"；静态转换预览："+(vars.isEmpty()?"无位置变量":String.join(", ",vars.stream().limit(32).map(v->"$"+v+"→{{"+v+"}}").toList())+(vars.size()>32?"…":""));
+                return new Candidate(new Entry(kind,row.id(),name,provider,version,"READY",preview,0),mapped,List.of());
+            }
+            if(row.type()==24) {
+                var linked=source.messages().stream().filter(m->m.type()==24&&m.accountId()==row.accountId()).toList();
+                if(linked.isEmpty()||linked.stream().anyMatch(m->{try{mapper.message(m,account);return false;}catch(RuntimeException e){return true;}}))
+                    throw ClassicMigrationMapper.skip("极光名单不能确定仅用于 registration_id，需手动核对");
             }
             var recipients=mapper.audience(row,source.recipients().getOrDefault(row.id(),List.of()));
             long distinct=recipients.stream().map(recipient -> ((Map<?,?>)recipient.fields()).get("var0")).distinct().count();

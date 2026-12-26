@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Artifact, type Run, type RunItemResult, WePushClient } from "@wepush-next/api-client";
 import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
 import { type PageId } from "./navigation";
@@ -11,7 +11,7 @@ export interface VisibleRunEvent {
   data: string;
 }
 
-export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushClient; workspaceId: string; onNavigate: (page: PageId) => void }) {
+export function RunsPage({ client, workspaceId, onNavigate, canCheckReceipt }: { canCheckReceipt?: boolean; client: WePushClient; workspaceId: string; onNavigate: (page: PageId) => void }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [events, setEvents] = useState<VisibleRunEvent[]>([]);
@@ -26,12 +26,21 @@ export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushCl
   const [exportBusy, setExportBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState<string>();
   const [commandBusy, setCommandBusy] = useState<string>();
+  const [receiptBusy, setReceiptBusy] = useState<string>();
   const [commandError, setCommandError] = useState<string>();
   const [concurrency, setConcurrency] = useState(8);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [retryConfirmation, setRetryConfirmation] = useState<import("@wepush-next/api-client").RetryConfirmation>();
+  const retryKey = useRef<string | undefined>(undefined);
+  const retryLock = useRef(false);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  const currentSelection = useRef({ id: selected?.id, workspaceId });
+  currentSelection.current = { id: selected?.id, workspaceId };
+  useEffect(() => {
+    setRetryConfirmation(undefined);
+    retryKey.current = undefined;
+  }, [selected?.id, workspaceId]);
 
   const refreshRuns = useCallback(async (append = false) => {
     try {
@@ -167,21 +176,47 @@ export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushCl
     }
   }
 
-  async function prepareRetry() {
-    if (!selected) return;
-    try { setRetryConfirmation(await client.confirmRetry(selected.id,
-      ["FAILED", "UNKNOWN", "UNSENT"], workspaceId)); }
-    catch (nextError) { setCommandError(nextError instanceof Error ? nextError.message : "重发预览失败"); }
+  async function checkReceipt(result: RunItemResult) {
+    if (!canCheckReceipt || receiptBusy || !selected || result.runId !== selected.id) return;
+    setReceiptBusy(result.itemId); setCommandError(undefined);
+    try {
+      const receipt = await client.checkDeliveryReceipt(result.runId, result.itemId, workspaceId);
+      setResults(current => current.map(item => item.runId === result.runId && item.itemId === result.itemId
+        ? { ...item, deliveryStatus: receipt.deliveryStatus, deliveryCheckedAt: receipt.checkedAt } : item));
+    } catch (error) { setCommandError(error instanceof Error ? error.message : "回执查询失败"); }
+    finally { setReceiptBusy(undefined); }
+  }
+
+  async function prepareRetry(unknownOnly = false) {
+    if (!canCheckReceipt || !selected || retryLock.current || retryConfirmation) return;
+    // UNKNOWN may already have been submitted. Never silently include it
+    // when the user requests known failed/unsent items.
+    const states: Array<"FAILED" | "UNKNOWN" | "UNSENT"> = unknownOnly ? ["UNKNOWN"] : ["FAILED", "UNSENT"];
+    if (unknownOnly && !window.confirm("结果未知的条目可能已被渠道受理。仅在已对账确认需要重发时继续，确定已核对？")) return;
+    retryLock.current = true; setCommandBusy("retry-preview"); setCommandError(undefined);
+    try {
+      const preview = await client.confirmRetry(selected.id, states, workspaceId);
+      if (preview.sourceRunId !== selected.id || preview.states.some(state => !states.includes(state))) throw new Error("重发预览范围与选择不一致，请重新核对。");
+      if (currentSelection.current.id !== selected.id || currentSelection.current.workspaceId !== workspaceId) return;
+      retryKey.current = typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+      setRetryConfirmation(preview);
+    } catch (nextError) { setCommandError(nextError instanceof Error ? nextError.message : "重发预览失败"); }
+    finally { retryLock.current = false; setCommandBusy(undefined); }
   }
 
   async function retryFailedItems() {
-    if (!retryConfirmation) return; setCommandBusy("retry");
+    if (!canCheckReceipt || !retryConfirmation || retryConfirmation.sourceRunId !== selected?.id || !retryKey.current || retryLock.current) return;
+    retryLock.current = true; setCommandBusy("retry"); setCommandError(undefined);
     try {
       const created = await client.retryRun(retryConfirmation.sourceRunId, retryConfirmation.states,
-        retryConfirmation.confirmationToken, crypto.randomUUID(), workspaceId);
-      setRetryConfirmation(undefined); await refreshRuns(); setSelectedId(created.id);
-    } catch (nextError) { setCommandError(nextError instanceof Error ? nextError.message : "重发创建失败"); }
-    finally { setCommandBusy(undefined); }
+        retryConfirmation.confirmationToken, retryKey.current, workspaceId);
+      setRetryConfirmation(undefined); retryKey.current = undefined;
+      await refreshRuns(); setSelectedId(created.id);
+    } catch (nextError) {
+      setCommandError((nextError instanceof Error ? nextError.message : "重发创建失败") +
+        "。操作结果可能未知，请先在运行中心核对；再次确认将复用本次请求编号，不要重新创建预览盲目重发。");
+    } finally { retryLock.current = false; setCommandBusy(undefined); }
   }
 
   return (
@@ -196,7 +231,7 @@ export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushCl
           <div className="list-toolbar"><strong>最近运行</strong><Badge>{runs.length}</Badge><input placeholder="任务名" value={runSearch} onChange={(event) => setRunSearch(event.target.value)} /><select value={runStatus} onChange={(event) => setRunStatus(event.target.value)}><option value="">全部状态</option>{["PENDING", "RUNNING", "PAUSED", "SUCCEEDED", "PARTIAL", "FAILED", "CANCELLED"].map((state) => <option key={state}>{state}</option>)}</select><Button variant="ghost" onClick={() => void refreshRuns()}>筛选</Button></div>
           {loading ? <div className="loading-row"><Spinner />正在加载运行…</div> : null}
           {!loading && runs.length === 0 ? <EmptyState icon={<Icon name="pulse" />} title="还没有运行" description="创建 Job 后先发起一次 Dry Run 验证完整链路。" action={<Button onClick={() => onNavigate("jobs")}>创建任务</Button>} /> : null}
-          {runs.map((run) => <button type="button" key={run.id} className={selected?.id === run.id ? "run-list-item run-list-item--active" : "run-list-item"} onClick={() => setSelectedId(run.id)}>
+          {runs.map((run) => <button type="button" key={run.id} className={selected?.id === run.id ? "run-list-item run-list-item--active" : "run-list-item"} disabled={commandBusy === "retry" || commandBusy === "retry-preview"} onClick={() => setSelectedId(run.id)}>
             <span className={`run-state-dot run-state-dot--${run.state.toLowerCase()}`} />
             <span><strong>{run.dryRun ? "Dry Run" : "Run"} · {shortId(run.id)}</strong><small>{formatTime(run.createdAt)} · {run.counters.total} items</small></span>
             <Badge tone={runTone(run.state)}>{run.state}</Badge>
@@ -211,11 +246,12 @@ export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushCl
               {selected.state === "PAUSED" ? <Button disabled={Boolean(commandBusy)} onClick={() => void issueCommand("resume")}>恢复</Button> : null}
               {["RUNNING", "PAUSED"].includes(selected.state) ? <><label><span>并发</span><input type="number" min={1} max={256} value={concurrency} onChange={(event) => setConcurrency(Number(event.target.value))} /></label><Button disabled={Boolean(commandBusy)} onClick={() => void issueCommand("concurrency")}>应用</Button></> : null}
               {["PENDING", "RUNNING", "PAUSED", "RECOVERING"].includes(selected.state) ? <Button variant="ghost" disabled={Boolean(commandBusy)} onClick={() => void issueCommand("cancel")}>取消运行</Button> : null}
-              {["CANCELLED", "SUCCEEDED", "PARTIAL", "FAILED"].includes(selected.state) && (selected.counters.failed + selected.counters.unknown + selected.counters.unsent > 0) ? <Button variant="primary" disabled={Boolean(commandBusy)} onClick={() => void prepareRetry()}>重发失败项</Button> : null}
+              {canCheckReceipt && ["CANCELLED", "SUCCEEDED", "PARTIAL", "FAILED"].includes(selected.state) && (selected.counters.failed + selected.counters.unsent > 0) ? <Button variant="primary" disabled={Boolean(commandBusy || retryConfirmation)} onClick={() => void prepareRetry()}>重发失败或未发送项</Button> : null}
+              {canCheckReceipt && ["CANCELLED", "SUCCEEDED", "PARTIAL", "FAILED"].includes(selected.state) && selected.counters.unknown > 0 ? <Button variant="ghost" disabled={Boolean(commandBusy || retryConfirmation)} onClick={() => void prepareRetry(true)}>核对后重发未知项</Button> : null}
               {commandBusy ? <span><Spinner />正在提交 {commandBusy}…</span> : null}
             </div>
             {commandError ? <div className="inline-error">{commandError}</div> : null}
-            {retryConfirmation ? <div className="live-confirmation"><h3>重发确认</h3><p>来源 Run: {retryConfirmation.sourceRunId}</p><p>状态: {retryConfirmation.states.join(", ")}</p><p>将创建关联的新 Run，共 {retryConfirmation.itemCount} 个 Item。</p><div className="form-actions"><Button variant="primary" onClick={() => void retryFailedItems()}>确认重发</Button><Button onClick={() => setRetryConfirmation(undefined)}>取消</Button></div></div> : null}
+            {retryConfirmation && retryConfirmation.sourceRunId === selected.id ? <div className="live-confirmation"><h3>重发确认</h3><p>来源 Run: {retryConfirmation.sourceRunId}</p><p>状态: {retryConfirmation.states.join(", ")}</p><p>将创建关联的新 Run，共 {retryConfirmation.itemCount} 个 Item。</p>{retryConfirmation.states.includes("UNKNOWN") ? <p className="inline-error">未知项可能已送达；仅在渠道对账后确认重发。此操作可能重复投递。</p> : null}<div className="form-actions"><Button variant="primary" disabled={Boolean(commandBusy)} onClick={() => void retryFailedItems()}>确认重发</Button><Button disabled={Boolean(commandBusy)} onClick={() => {setRetryConfirmation(undefined); retryKey.current = undefined;}}>取消</Button></div></div> : null}
             <div className="run-counter-grid">
               {Object.entries(selected.counters).map(([name, value]) => <div key={name}><span>{name}</span><strong>{value}</strong></div>)}
             </div>
@@ -224,7 +260,10 @@ export function RunsPage({ client, workspaceId, onNavigate }: { client: WePushCl
               <div className="result-row result-row--run result-row--header"><span>Item</span><span>执行及送达状态</span><span>Attempts</span><span>Provider</span><span>Completed</span></div>
               {results.map((result) => <div className="result-row result-row--run" key={result.itemId}>
                 <span><strong>{result.itemId}</strong><small>{result.externalRequestId || "no external id"}</small></span>
-                <RunItemDelivery result={result} dryRun={selected.dryRun} />
+                <span><RunItemDelivery result={result} dryRun={selected.dryRun} />
+                  {canCheckReceipt && !selected.dryRun && ["CANCELLED","SUCCEEDED","PARTIAL","FAILED"].includes(selected.state)
+                    && result.providerCode === "ALIYUN_OK" && result.receiptReference && !["DELIVERED","DELIVERY_FAILED"].includes(result.deliveryStatus ?? "")
+                    ? <Button variant="ghost" disabled={Boolean(receiptBusy)} onClick={() => void checkReceipt(result)}>查询短信回执</Button> : null}</span>
                 <span>{result.attempts}</span><span>{result.providerCode || "—"}</span><span>{formatTime(result.completedAt)}</span>
               </div>)}
               {!resultsLoading && results.length === 0 ? <div className="result-empty">运行产生结果后会在这里逐项显示。</div> : null}

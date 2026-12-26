@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: WePush Next Service API
-  version: 1.5.0
+  version: 1.7.0
   description: Self-hosted control plane API shared by Web UI, Desktop UI and remote SDKs. It does not expose SaaS registration, billing, subscription or public-cloud platform services.
 servers:
   - url: /
@@ -468,8 +468,10 @@ paths:
     post:
       operationId: previewClassicMigration
       tags: [Workspaces]
-      description: Admin-only. Upload a closed and backed-up Classic WePush 5 SQLite file (maximum 32 MiB). No destination writes; credentials and recipient values are omitted from the response.
-      parameters: [{$ref: '#/components/parameters/WorkspaceId'}]
+      description: Admin-only. Upload a closed and backed-up Classic WePush 5 SQLite file (maximum 32 MiB). No destination writes; credentials and recipient values are omitted from the response. Omit scheduleTimezone to skip schedules.
+      parameters:
+        - {$ref: '#/components/parameters/WorkspaceId'}
+        - {name: scheduleTimezone, in: query, required: false, schema: {type: string}}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '200': {description: Read-only migration preview, content: {application/json: {schema: {$ref: '#/components/schemas/ClassicMigrationPreview'}}}}
@@ -479,11 +481,12 @@ paths:
     post:
       operationId: commitClassicMigration
       tags: [Workspaces]
-      description: Admin-only. Re-upload the exact previewed file after saving a backup. A changed preview returns conflict. Compatible resources and encrypted credentials are committed atomically; existing resources are not overwritten. No tasks or sends are created.
+      description: Admin-only. Re-upload the exact previewed file after saving a backup. A changed preview returns conflict. Compatible resources and encrypted credentials are committed atomically; existing resources are not overwritten. New jobs and schedules are disabled; no runs or sends are created.
       parameters:
         - {$ref: '#/components/parameters/WorkspaceId'}
         - {name: fingerprint, in: query, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
         - {name: backupConfirmed, in: query, required: true, schema: {type: boolean, const: true}}
+        - {name: scheduleTimezone, in: query, required: false, schema: {type: string}}
       requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
       responses:
         '200': {description: Migration committed, content: {application/json: {schema: {$ref: '#/components/schemas/ClassicMigrationResult'}}}}
@@ -791,6 +794,36 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/RunItemResultPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/workspaces/{workspaceId}/runs/{runId}/receipt-check:
+    post:
+      operationId: checkDeliveryReceipt
+      tags: [Runs]
+      description: Operator-only explicit authenticated Aliyun mainland SMS read-only receipt lookup; no message sent. Requires terminal live run and exact frozen item reference.
+      parameters:
+        - {$ref: '#/components/parameters/WorkspaceId'}
+        - {$ref: '#/components/parameters/RunId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId]
+              properties:
+                itemId: {type: string, maxLength: 1024}
+      responses:
+        '200':
+          description: Last persisted channel receipt observation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveryStatus, checkedAt]
+                properties:
+                  deliveryStatus: {type: string, enum: [UNKNOWN, DELIVERED, DELIVERY_FAILED]}
+                  checkedAt: {type: string, format: date-time}
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/workspaces/{workspaceId}/runs/{runId}/artifacts:
@@ -1136,7 +1169,7 @@ components:
       type: object
       required: [kind, classicId, name, providerId, providerVersion, status, reason, recipientCount]
       properties:
-        kind: {type: string, enum: [ACCOUNT, MESSAGE, AUDIENCE]}
+        kind: {type: string, enum: [ACCOUNT, MESSAGE, AUDIENCE, JOB, SCHEDULE]}
         classicId: {type: integer, format: int64}
         name: {type: string}
         providerId: {type: string}
@@ -1162,6 +1195,8 @@ components:
         accounts: {type: integer, minimum: 0}
         messages: {type: integer, minimum: 0}
         audiences: {type: integer, minimum: 0}
+        jobs: {type: integer, minimum: 0}
+        schedules: {type: integer, minimum: 0}
     JsonObject: {type: object, additionalProperties: true}
     ResourceMetadata:
       type: object
@@ -1564,11 +1599,12 @@ components:
           description: Successful live submission is provider acceptance; successful Dry Run is validation only.
         deliveryStatus:
           type: string
-          enum: [NOT_APPLICABLE, NOT_VERIFIED, UNKNOWN]
+          enum: [NOT_APPLICABLE, NOT_VERIFIED, UNKNOWN, DELIVERED, DELIVERY_FAILED]
           description: Recipient delivery is not verified by submission success. UNKNOWN denotes an ambiguous submission.
         receiptReference:
           type: string
           description: Provider-specific reconciliation identifier, if available; not evidence of delivery.
+        deliveryCheckedAt: {type: [string, 'null'], format: date-time}
     CursorPage:
       type: object
       required: [hasMore]

@@ -9,5 +9,7 @@ public final class ClassicMigrationApi {
                         String status, String reason, int recipientCount) { }
     public record Preview(String sha256, String fingerprint, List<Entry> entries, int readyCount,
                           int skippedCount, int duplicateCount) { }
-    public record Result(int imported, int accounts, int messages, int audiences) { }
+    public record Result(int imported, int accounts, int messages, int audiences, int jobs, int schedules) {
+        public Result(int imported,int accounts,int messages,int audiences){this(imported,accounts,messages,audiences,0,0);}
+    }
 }

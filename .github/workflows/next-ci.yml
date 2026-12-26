@@ -331,10 +331,10 @@ jobs:
           retention-days: 14
 
   native-desktop-regression:
-    name: Native Desktop business regression (${{ matrix.platform }})
+    name: Native Electron and Tauri regression (${{ matrix.platform }})
     needs: bundled-runtime-packages
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -371,6 +371,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: next/ui/apps/web
         run: node e2e/desktop-update-macos-smoke.mjs
+      - uses: ./.github/actions/next-tauri-native
 
 
   container-deployment:

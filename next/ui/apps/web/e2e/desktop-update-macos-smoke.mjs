@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { _electron as electron } from "@playwright/test";
 import { createReadStream } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
+import { RELEASE_SIGNING_PUBLIC_KEY, releaseMetadata, metadataSignatureInput } from "../../desktop/src/main/release-trust.ts";
 
 assert.equal(process.platform, "darwin");
 const exec = promisify(execFile);
@@ -35,6 +36,13 @@ try {
   await mkdir(profile);
   await writeFile(join(profile, "sentinel.txt"), "local-data-preserved");
   await exec("/usr/bin/ditto", [packaged, target]);
+  // Replace the public key only in the disposable test copy; no production bypass.
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const trustFile = join(target, "Contents/Resources/app/dist/main/release-trust.js");
+  const trustSource = await readFile(trustFile, "utf8");
+  assert.ok(trustSource.includes(RELEASE_SIGNING_PUBLIC_KEY));
+  await writeFile(trustFile, trustSource.replace(RELEASE_SIGNING_PUBLIC_KEY, publicKey.export({ format: "der", type: "spki" }).toString("base64")));
+  await exec("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", target], { timeout: 120_000 });
   const appMetadata = join(target, "Contents/Resources/app/package.json");
   const old = JSON.parse(await readFile(appMetadata, "utf8")).version;
   const [major, minor, patch] = old.split("-")[0].split(".").map(Number);
@@ -56,6 +64,9 @@ try {
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
   const checksum = hash.digest("hex");
   const size = (await stat(archive)).size;
+  const checksumBytes = Buffer.from(checksum + "  " + archiveName + ".zip\n");
+  const signedMetadata = releaseMetadata("next-v" + next, "a".repeat(40), checksumBytes);
+  const signature = sign(null, metadataSignatureInput(signedMetadata), privateKey);
   console.log("Native test fixture", old, "→", next, size, checksum.slice(0, 12));
 
   desktop = await electron.launch({ executablePath: executable, args: ["--user-data-dir=" + profile], timeout: 30_000 });
@@ -74,16 +85,20 @@ try {
       if (url.hostname === "api.github.com") return Response.json([
         { tag_name: "v999.0.0", draft: false, prerelease: false, assets: [] },
         { tag_name: tag, draft: false, prerelease: false, body: "Synthetic native smoke test",
-          assets: [{ name: fixture.fileName, size: fixture.size, digest: "sha256:" + fixture.checksum }, { name: "SHA256SUMS" }] },
+          assets: [{ name: fixture.fileName, size: fixture.size, digest: "sha256:" + fixture.checksum }, { name: "SHA256SUMS" }, { name: "release-metadata.json" }, { name: "release-metadata.json.sig" }] },
       ]);
       if (url.hostname === "github.com" && url.pathname.endsWith("/SHA256SUMS"))
         return new Response(fixture.checksum + "  " + fixture.fileName + "\n");
+      if (url.hostname === "github.com" && url.pathname.endsWith("/release-metadata.json"))
+        return new Response(Buffer.from(fixture.metadata, "base64"));
+      if (url.hostname === "github.com" && url.pathname.endsWith("/release-metadata.json.sig"))
+        return new Response(Buffer.from(fixture.signature, "base64"));
       if (url.hostname === "github.com" && url.pathname.endsWith("/" + fixture.fileName))
         return new Response(stream.Readable.toWeb(fs.createReadStream(fixture.archive)));
       throw new Error("Unexpected fixture update URL: " + url.href);
     };
     dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
-  }, { next, archive, fileName: archiveName + ".zip", size, checksum });
+  }, { next, archive, fileName: archiveName + ".zip", size, checksum, metadata: signedMetadata.toString("base64"), signature: signature.toString("base64") });
   const page = await desktop.firstWindow();
   await page.getByRole("button", { name: "暂不启用" }).click();
   await page.getByRole("button", { name: "设置", exact: true }).click();

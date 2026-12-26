@@ -17,7 +17,7 @@ interface LifecycleState {
   initialized: boolean;
   ports: { port: number; occupied: boolean; owned: boolean }[];
 }
-interface LifecycleBridge {
+export interface LifecycleBridge {
   state(): Promise<LifecycleState>;
   preferences(value: Partial<Preferences>): Promise<Result>;
   openData(): Promise<Result>;
@@ -30,7 +30,7 @@ interface LifecycleBridge {
   rollback(): Promise<Result>;
 }
 function getLifecycleBridge() {
-  return (window as unknown as { wepushDesktop?: { lifecycle?: LifecycleBridge } }).wepushDesktop?.lifecycle;
+  return window.wepushDesktop?.lifecycle;
 }
 
 export function PortableLifecyclePanel({ onChanged }: { onChanged: () => void }) {

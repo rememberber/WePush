@@ -22,15 +22,15 @@ final class ClassicMigrationController {
     ClassicMigrationController(ClassicMigrationService migration) { this.migration=migration; }
 
     @PostMapping(value="/preview",consumes=MediaType.APPLICATION_OCTET_STREAM_VALUE)
-    ClassicMigrationApi.Preview preview(@PathVariable String workspaceId,HttpServletRequest request,HttpServletResponse response) {
+    ClassicMigrationApi.Preview preview(@PathVariable String workspaceId,@RequestParam(required=false) String scheduleTimezone,HttpServletRequest request,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");
-        return migration.preview(new WorkspaceId(workspaceId),read(request));
+        return migration.preview(new WorkspaceId(workspaceId),read(request),scheduleTimezone);
     }
     @PostMapping(value="/commit",consumes=MediaType.APPLICATION_OCTET_STREAM_VALUE)
     ClassicMigrationApi.Result commit(@PathVariable String workspaceId,@RequestParam String fingerprint,
-                                          @RequestParam(defaultValue="false") boolean backupConfirmed,HttpServletRequest request,HttpServletResponse response) {
+                                          @RequestParam(defaultValue="false") boolean backupConfirmed,@RequestParam(required=false) String scheduleTimezone,HttpServletRequest request,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");
-        return migration.commit(new WorkspaceId(workspaceId),read(request),fingerprint,backupConfirmed);
+        return migration.commit(new WorkspaceId(workspaceId),read(request),fingerprint,backupConfirmed,scheduleTimezone);
     }
     private static ClassicMigrationReader.Source read(HttpServletRequest request) {
         try (var body=request.getInputStream()) {return ClassicMigrationReader.read(body,request.getContentLengthLong());}

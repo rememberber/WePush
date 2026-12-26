@@ -1,6 +1,6 @@
 {
   "name": "wepush-next-ui",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "private": true,
   "packageManager": "pnpm@11.22.0",
   "engines": {
@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "pnpm --filter @wepush-next/web dev",
-    "dev:desktop": "pnpm --filter @wepush-next/desktop dev",
+    "dev:desktop": "pnpm --filter @wepush-next/desktop-tauri dev",
+    "dev:desktop:electron": "pnpm --filter @wepush-next/desktop dev",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",

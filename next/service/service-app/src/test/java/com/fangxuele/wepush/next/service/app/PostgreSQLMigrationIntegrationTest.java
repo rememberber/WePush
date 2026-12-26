@@ -46,7 +46,7 @@ final class PostgreSQLMigrationIntegrationTest {
                         .locations("classpath:db/migration/sqlite")
                         .validateMigrationNaming(true).load();
                 stableFlyway.migrate();
-                assertEquals("17", stableFlyway.info().current().getVersion().getVersion());
+                assertEquals("18", stableFlyway.info().current().getVersion().getVersion());
                 assertEquals(1, jdbc.queryForObject(
                         "SELECT COUNT(*) FROM workspace WHERE id = 'ws_default'", Integer.class));
                 assertEquals("Beta PostgreSQL data", jdbc.queryForObject(

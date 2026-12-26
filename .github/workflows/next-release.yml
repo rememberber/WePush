@@ -206,7 +206,7 @@ jobs:
           retention-days: 30
 
   desktop:
-    name: Unsigned Desktop (${{ matrix.platform }})
+    name: Tauri Desktop Full and Lite (${{ matrix.platform }})
     needs: runtime
     runs-on: ${{ matrix.os }}
     strategy:
@@ -237,86 +237,25 @@ jobs:
       - name: Resolve release metadata
         id: metadata
         run: |
-          node -e 'const fs=require("fs");const p=require("./next/ui/apps/desktop/package.json");fs.appendFileSync(process.env.GITHUB_OUTPUT,"version="+p.version+"\narch="+process.arch+"\n")'
+          node -e 'const fs=require("fs");const p=require("./next/ui/apps/desktop-tauri/package.json");fs.appendFileSync(process.env.GITHUB_OUTPUT,"version="+p.version+"\narch="+process.arch+"\n")'
       - name: Validate release tag
         shell: bash
         run: next/scripts/validate-release.sh "$GITHUB_REF_NAME"
-      - name: Install pinned Electron runtime
-        working-directory: next/ui
-        run: node apps/desktop/node_modules/electron/install.js
       - uses: actions/download-artifact@v4
         with:
           name: wepush-next-runtime-${{ matrix.platform }}
           path: portable-backend
       - uses: ./.github/actions/next-desktop-backend
-      - name: Verify native update and rollback helper
-        working-directory: next/ui
-        run: pnpm --filter @wepush-next/desktop test
-      - name: Package native Desktop shell
-        working-directory: next/ui
-        run: pnpm --filter @wepush-next/desktop package
-      - uses: ./.github/actions/next-native-smoke
-      - name: Verify native macOS update end to end
-        if: runner.os == 'macOS'
-        working-directory: next/ui/apps/web
-        run: node e2e/desktop-update-macos-smoke.mjs
-      - name: Verify Linux package and stage archive
-        if: runner.os == 'Linux'
+      - uses: ./.github/actions/next-tauri-native
+      - name: Stage verified Tauri archives
         shell: bash
-        env:
-          VERSION: ${{ steps.metadata.outputs.version }}
-          ARCH: ${{ steps.metadata.outputs.arch }}
         run: |
           set -euo pipefail
-          test -x next/ui/apps/desktop/release/linux-unpacked/wepush-next
-          node -e 'const p=require("./next/ui/apps/desktop/release/linux-unpacked/resources/app/package.json");if(p.version!==process.env.VERSION)process.exit(1)'
-          xvfb-run -a env WEPUSH_DESKTOP_SMOKE_TEST=true next/ui/apps/desktop/release/linux-unpacked/wepush-next --no-sandbox
-          name="wepush-next-desktop-$VERSION-linux-$ARCH"
-          mkdir -p "release-assets" "$name"
-          cp -a next/ui/apps/desktop/release/linux-unpacked "$name/WePush Next"
-          cp LICENSE.txt next/UNSIGNED-NOTICE.md next/SECURITY.md next/THIRD-PARTY-NOTICES.md "$name/"
-          tar -czf "release-assets/$name.tar.gz" "$name"
-      - name: Verify macOS package and stage archive
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          VERSION: ${{ steps.metadata.outputs.version }}
-          ARCH: ${{ steps.metadata.outputs.arch }}
-        run: |
-          set -euo pipefail
-          codesign --verify --deep --strict --verbose=2 'next/ui/apps/desktop/release/WePush Next.app'
-          test -x 'next/ui/apps/desktop/release/WePush Next.app/Contents/MacOS/WePush Next'
-          test "$(plutil -extract CFBundleExecutable raw 'next/ui/apps/desktop/release/WePush Next.app/Contents/Info.plist')" = 'WePush Next'
-          test "$(plutil -extract CFBundleShortVersionString raw 'next/ui/apps/desktop/release/WePush Next.app/Contents/Info.plist')" = "${VERSION%%-*}"
-          node -e 'const p=require("./next/ui/apps/desktop/release/WePush Next.app/Contents/Resources/app/package.json");if(p.version!==process.env.VERSION)process.exit(1)'
-          WEPUSH_DESKTOP_SMOKE_TEST=true 'next/ui/apps/desktop/release/WePush Next.app/Contents/MacOS/WePush Next'
-          name="wepush-next-desktop-$VERSION-macos-$ARCH"
-          mkdir -p "release-assets" "$name"
-          cp -R 'next/ui/apps/desktop/release/WePush Next.app' "$name/"
-          cp LICENSE.txt next/UNSIGNED-NOTICE.md next/SECURITY.md next/THIRD-PARTY-NOTICES.md "$name/"
-          ditto -c -k --sequesterRsrc --keepParent "$name" "release-assets/$name.zip"
-      - name: Verify Windows package and stage archive
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          VERSION: ${{ steps.metadata.outputs.version }}
-          ARCH: ${{ steps.metadata.outputs.arch }}
-        run: |
-          if (-not (Test-Path 'next/ui/apps/desktop/release/win-unpacked/WePush Next.exe')) {
-            throw 'Packaged Windows application is missing'
-          }
-          $metadata = Get-Content 'next/ui/apps/desktop/release/win-unpacked/resources/app/package.json' | ConvertFrom-Json
-          if ($metadata.version -ne $env:VERSION) {
-            throw "Packaged Windows version is $($metadata.version), expected $env:VERSION"
-          }
-          $env:WEPUSH_DESKTOP_SMOKE_TEST = 'true'
-          $process = Start-Process 'next/ui/apps/desktop/release/win-unpacked/WePush Next.exe' -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Desktop smoke check failed with exit code $($process.ExitCode)" }
-          $name = "wepush-next-desktop-$env:VERSION-windows-$env:ARCH"
-          New-Item -ItemType Directory -Force -Path release-assets, $name | Out-Null
-          Copy-Item next/ui/apps/desktop/release/win-unpacked "$name/WePush Next" -Recurse
-          Copy-Item LICENSE.txt,next/UNSIGNED-NOTICE.md,next/SECURITY.md,next/THIRD-PARTY-NOTICES.md $name
-          Compress-Archive -Path $name -DestinationPath "release-assets/$name.zip"
+          mkdir -p release-assets
+          shopt -s nullglob
+          archives=(next/ui/apps/desktop-tauri/release/*.zip next/ui/apps/desktop-tauri/release/*.tar.gz)
+          test "${#archives[@]}" -eq 2
+          cp "${archives[@]}" release-assets/
       - uses: actions/upload-artifact@v4
         with:
           name: wepush-next-desktop-${{ matrix.platform }}-${{ steps.metadata.outputs.arch }}
@@ -422,8 +361,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@v4
         with:
           pattern: wepush-next-*
@@ -437,7 +381,49 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
             sort -z | xargs -0 sha256sum | sed 's#  \./#  #' > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - name: Publish unsigned release
+      - name: Sign checksum metadata with the pinned official key
+        env:
+          WEPUSH_PLUGIN_SIGNING_KEY_ID: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_ID }}
+          WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          node next/scripts/sign-release.mjs release-assets "$GITHUB_REF_NAME" "$commit"
+          node next/scripts/verify-release-signature.mjs release-assets "$GITHUB_REF_NAME"
+          version=${GITHUB_REF_NAME#next-v}
+          cd release-assets
+          expected=(
+            SHA256SUMS release-metadata.json release-metadata.json.sig
+            "wepush-next-$version.tar.gz" "wepush-next-$version.tar.gz.sha256"
+            "wepush-next-$version.zip" "wepush-next-$version.zip.sha256"
+            "wepush-next-$version-linux-x64.tar.gz" "wepush-next-$version-macos-arm64.zip"
+            "wepush-next-$version-windows-x64.zip" "wepush-next-$version-sbom.cdx.json"
+            "wepush-next-desktop-tauri-$version-linux-x64.tar.gz" "wepush-next-desktop-tauri-$version-macos-arm64.zip"
+            "wepush-next-desktop-tauri-$version-windows-x64.zip"
+            "wepush-next-desktop-tauri-lite-$version-linux-x64.tar.gz" "wepush-next-desktop-tauri-lite-$version-macos-arm64.zip"
+            "wepush-next-desktop-tauri-lite-$version-windows-x64.zip" "wepush-next-java-sdk-$version.zip"
+            "wepush-provider-trusted-key-$version.env" "wepush-provider-trusted-key-$version.env.sha256"
+          )
+          for protocol in cmpp smgp sgip smpp; do
+            expected+=("wepush-provider-$protocol-$version.zip" "wepush-provider-$protocol-$version.zip.sha256")
+          done
+          test "${#expected[@]}" -eq 28
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 28
+          for file in "${expected[@]}"; do
+            if [[ ! -f "$file" || -L "$file" || ! -s "$file" ]]; then
+              echo "Missing or unsafe official asset: $file" >&2
+              exit 1
+            fi
+          done
+          test "$(wc -l < SHA256SUMS)" -eq 25
+          sha256sum --check SHA256SUMS
+      - name: Attest official release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: release-assets/*
+          push-to-registry: false
+      - name: Publish verified release (unsigned platform executables)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

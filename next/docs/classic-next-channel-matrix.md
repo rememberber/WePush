@@ -1,4 +1,4 @@
-# Classic / Next 渠道兼容矩阵（1.5.0）
+# Classic / Next 渠道兼容矩阵（1.5.0 渠道基线及 P3 迁移扩展）
 
 Classic 的消息类型是 27 项；Next 的 Provider 是协议接入及能力单元，并非一一对应。
 Next 1.5.0 有 14 个内置 Provider、4 个可独立安装的签名运营商 Provider 插件。表中「支持发送」仅意味着可通过对应的 Next Schema 创建账号、消息、受众并试运行/发送；不代表所有 Classic 参数、旧 API、回调、模板和媒体功能兼容。**自动迁移**指 1.4.0 开始的只读 Classic SQLite 迁移，有额外条件，迁入账号默认停用。
@@ -14,7 +14,7 @@ Next 1.5.0 有 14 个内置 Provider、4 个可独立安装的签名运营商 Pr
 | 7 腾讯云旧短信 | 改用 wepush.sms.tencent (API 3.0，非旧 SDK) | 手动重配 |
 | 8 云片网短信 | 暂无内置接入 | 不支持 |
 | 9 又拍云短信 | 暂无内置接入 | 不支持 |
-| 10 华为云短信 | wepush.sms.huawei / X-WSSE 单模板 SMS | 手动重配 |
+| 10 华为云短信 | wepush.sms.huawei / X-WSSE 单模板 SMS | 条件支持（P3） |
 | 11 E-Mail | wepush.email.smtp | 条件支持 |
 | 12 企业微信 | wepush.wecom.app；群机器人另有 wepush.bot.wecom | 条件支持应用 |
 | 13 HTTP 请求 | wepush.http / 账户级 URL 和鉴权 | 手动重配 |
@@ -24,16 +24,16 @@ Next 1.5.0 有 14 个内置 Provider、4 个可独立安装的签名运营商 Pr
 | 17 小程序统一服务 | wepush.wechat.mini / UNIFORM | 手动重建 |
 | 18 小程序订阅 | wepush.wechat.mini / SUBSCRIBE | 条件支持 |
 | 19 公众号订阅 | wepush.wechat.official / SUBSCRIBE | 条件支持 |
-| 20 腾讯云短信 3.0 | wepush.sms.tencent / SendSms 2021-01-11 | 手动重配 |
+| 20 腾讯云短信 3.0 | wepush.sms.tencent / SendSms 2021-01-11 | 条件支持（P3） |
 | 21 榛子云短信 | 暂无内置接入 | 不支持 |
 | 22 Luosimao 短信 | 暂无内置接入 | 不支持 |
-| 23 极光短信 | wepush.sms.jiguang / 单条模板 SMS | 手动重配 |
-| 24 极光推送 | wepush.push.jiguang / registration_id 定向通知，Android/iOS | 手动重配 |
+| 23 极光短信 | wepush.sms.jiguang / 单条模板 SMS | 条件支持（P3） |
+| 24 极光推送 | wepush.push.jiguang / registration_id 定向通知，Android/iOS | 条件支持（P3，仅无标题/扩展字段） |
 | 25 飞书机器人 | wepush.bot.feishu | 条件支持 |
 | 26 运营商协议短信 | wepush.sms.cmpp / wepush.sms.smgp / wepush.sms.sgip / wepush.sms.smpp（插件） | 手动安装插件、配置 |
 | 27 金山云短信 | wepush.sms.ksyun | 条件支持 |
 
-不支持新渠道的自动 Classic 数据映射，不会假定旧 API 的凭据有效。未适配渠道可以在确认接口与安全风险后自行使用通用 HTTP Provider 或开发插件。详见 [Classic 迁移](classic-migration.md)。
+P3 对四个渠道提供受限的 Classic 自动转换，必须满足官方端点、账号及消息兼容条件，详见迁移指南；不会假定旧 API 的凭据有效。未适配渠道可以在确认接口与安全风险后自行使用通用 HTTP Provider 或开发插件。详见 [Classic 迁移](classic-migration.md)。
 
 ## 新增渠道配置
 

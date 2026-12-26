@@ -128,6 +128,36 @@ try {
   const results = await call("wepush_run_results", { runId: run.id });
   assert.equal(results.items[0].state, "SUCCEEDED");
   assert.match((await call("wepush_run_summary", { runId: run.id })).interpretation.succeeded, /未投递/);
+  // P3 first-run practice uses this exact non-routable example domain with no
+  // credentials. Validate the real Service accepts it and executes only Dry Run.
+  const practiceAccount = await fetch(`${url}/api/v1/workspaces/ws_default/accounts`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...identity, name: "仅演练 · fixture · 账号", configuration: {
+      baseUrl: "https://example.invalid", allowPrivateAddresses: false, auth: { type: "NONE" },
+    } }),
+  });
+  assert.equal(practiceAccount.status, 201, "Reserved invalid domain must be accepted for Dry Run");
+  const practiceAccountId = (await practiceAccount.json()).id;
+  const practiceMessage = await call("wepush_create_message", { ...identity, name: "仅演练 · fixture · 消息",
+    content: { method: "POST", path: "/demo/alert", headers: { "Content-Type": "application/json" },
+      bodyTemplate: '{"title":"演练：系统告警","system":"{{system}}","level":"{{level}}"}' } });
+  const practiceAudience = await call("wepush_create_audience", { name: "仅演练 · fixture · 受众", recipients: [
+    { itemId: "demo-alert-1", fields: { system: "示例服务 A", level: "warning" } },
+    { itemId: "demo-alert-2", fields: { system: "示例服务 B", level: "info" } },
+  ] });
+  const practiceJob = await call("wepush_create_job", { name: "仅演练 · fixture", accountId: practiceAccountId,
+    messageId: practiceMessage.id, audienceId: practiceAudience.id });
+  const practiceRun = await call("wepush_dry_run", { jobId: practiceJob.id, idempotencyKey: randomUUID() });
+  let practiceState;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    practiceState = await call("wepush_get_resource", { resource: "runs", id: practiceRun.id });
+    if (practiceState.endedAt) break;
+    await delay(250);
+  }
+  assert.equal(practiceState.dryRun, true);
+  assert.equal(practiceState.counters.succeeded, 2, "First-run practice must validate both synthetic recipients");
+  assert.equal(practiceState.counters.total, 2);
+  console.log("P3 first-run example validated both synthetic recipients via isolated Service (Dry Run only).");
   const scopedToken = await fetch(`${url}/api/v1/workspaces/ws_default/api-tokens`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ name: "AI smoke viewer", role: "VIEWER", ttl: "P1D" }),

@@ -213,8 +213,9 @@ export interface RunItemResult {
   completedAt: string;
   metadata: Record<string, unknown>;
   submissionStatus?: "VALIDATED" | "ACCEPTED" | "FAILED" | "UNKNOWN" | "UNSENT" | "SKIPPED";
-  deliveryStatus?: "NOT_APPLICABLE" | "NOT_VERIFIED" | "UNKNOWN";
+  deliveryStatus?: "NOT_APPLICABLE" | "NOT_VERIFIED" | "UNKNOWN" | "DELIVERED" | "DELIVERY_FAILED";
   receiptReference?: string;
+  deliveryCheckedAt?: string | null;
 }
 
 export interface RunItemResultPage {
@@ -338,7 +339,7 @@ export interface RecipientInput {
 }
 
 export interface ClassicMigrationEntry {
-  kind: "ACCOUNT" | "MESSAGE" | "AUDIENCE";
+  kind: "ACCOUNT" | "MESSAGE" | "AUDIENCE" | "JOB" | "SCHEDULE";
   classicId: number;
   name: string;
   providerId: string;
@@ -355,7 +356,7 @@ export interface ClassicMigrationPreview {
   skippedCount: number;
   duplicateCount: number;
 }
-export interface ClassicMigrationResult { imported: number; accounts: number; messages: number; audiences: number; }
+export interface ClassicMigrationResult { imported: number; accounts: number; messages: number; audiences: number; jobs?: number; schedules?: number; }
 
 export class ApiError extends Error {
   readonly status: number;
@@ -559,8 +560,8 @@ export class WePushClient {
     return JSON.parse(body) as AudienceImport;
   }
 
-  async previewClassicMigration(file: File, workspaceId = "ws_default", signal?: AbortSignal): Promise<ClassicMigrationPreview> {
-    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, "/classic-migration/preview")), {
+  async previewClassicMigration(file: File, workspaceId = "ws_default", signal?: AbortSignal,scheduleTimezone?: string): Promise<ClassicMigrationPreview> {
+    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, "/classic-migration/preview"+(scheduleTimezone?"?"+new URLSearchParams({scheduleTimezone}):""))), {
       method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
     });
     const body = await response.text();
@@ -568,8 +569,9 @@ export class WePushClient {
     return JSON.parse(body) as ClassicMigrationPreview;
   }
 
-  async commitClassicMigration(file: File, fingerprint: string, workspaceId = "ws_default", signal?: AbortSignal): Promise<ClassicMigrationResult> {
+  async commitClassicMigration(file: File, fingerprint: string, workspaceId = "ws_default", signal?: AbortSignal,scheduleTimezone?: string): Promise<ClassicMigrationResult> {
     const query = new URLSearchParams({ fingerprint, backupConfirmed: "true" });
+    if(scheduleTimezone) query.set("scheduleTimezone",scheduleTimezone);
     const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, `/classic-migration/commit?${query}`)), {
       method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
     });
@@ -714,6 +716,11 @@ export class WePushClient {
     return this.getJson<RunItemResultPage>(
       this.workspacePath(workspaceId, `/runs/${pathId(runId)}/items?${query}`), signal,
     );
+  }
+
+  checkDeliveryReceipt(runId: string, itemId: string, workspaceId = "ws_default") {
+    return this.postJson<{ deliveryStatus: "UNKNOWN" | "DELIVERED" | "DELIVERY_FAILED"; checkedAt: string }>(
+      this.workspacePath(workspaceId, `/runs/${pathId(runId)}/receipt-check`), { itemId });
   }
 
   runArtifacts(runId: string, workspaceId = "ws_default",

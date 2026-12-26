@@ -6,10 +6,10 @@
 
 ## 1. 里程碑结论
 
-`next/` 的当前稳定基线为 `1.5.0`：新增四种 Provider、渠道受理与送达语义、容器部署、AI 助手工作流与工程质量改进；`1.4.0`：六步推送向导、Schema 动态表单与 Excel/多编码输入、便携后端管理、Classic 数据迁移、Workspace 与 Token 管理；`1.3.3`：新增 Desktop 可选自动检查、后台校验下载、一键更新和启动失败回滚，Web 可选 Service 自动检查，修复 macOS 原生窗口拖拽；`1.3.2` 升级受影响 UI/AI 依赖，统一 CI/Release Runtime 构建和三平台真实业务回归，完善便携式 Service 私有控制通道关停；`1.3.1` 统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
+`next/` 的当前版本为 `1.7.0`（Tauri + P3），继承 `1.5.0`：新增四种 Provider、渠道受理与送达语义、容器部署、AI 助手工作流与工程质量改进；`1.4.0`：六步推送向导、Schema 动态表单与 Excel/多编码输入、便携后端管理、Classic 数据迁移、Workspace 与 Token 管理；`1.3.3`：新增 Desktop 可选自动检查、后台校验下载、一键更新和启动失败回滚，Web 可选 Service 自动检查，修复 macOS 原生窗口拖拽；`1.3.2` 升级受影响 UI/AI 依赖，统一 CI/Release Runtime 构建和三平台真实业务回归，完善便携式 Service 私有控制通道关停；`1.3.1` 统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库升级为 V18，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
 
 ```text
-React WebUI / Electron Desktop / Remote Java SDK
+React WebUI / Tauri Desktop / Electron 回退基线 / Remote Java SDK
                   │ REST + Bearer RBAC + SSE
                   ▼
        Spring Boot Service API（1..N 实例）
@@ -30,6 +30,8 @@ React WebUI / Electron Desktop / Remote Java SDK
 
 Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Server 默认模型是 PostgreSQL 18 + S3-compatible Store + 多 Service + Remote Agent。PostgreSQL 和 S3 不是使用 Next 的前置条件，只是 Server/HA 形态的共享事实源。
 
+1.7.0 包含 P3 新增的 V18 独立核验回执表、明确时区的 Classic 停用任务与调度迁移、聚合监控和长稳框架、签名清单和来源证明，以及三分钟安全演练。真实账号投递和长时测试需要单独验收。详见[P3 验收](p3-acceptance.md)。
+
 ## 2. 组件完成状态
 
 | 组件 | 当前基线 |
@@ -41,7 +43,7 @@ Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Se
 | Remote Java SDK | 只依赖公开 `service-api`；覆盖 System、Provider、Agent、Workspace Policy、资源生命周期/分页、Audience 上传、Run、Artifact、Schedule、Security、诊断、版本检查与认证熔断 |
 | Embedded Java SDK | Framework-free 进程内 Engine 门面；显式 Provider、SecretResolver、Result/Event/Artifact Sink，支持列表或流式 Recipient 与完整 RunHandle 控制 |
 | WebUI | TypeScript/Vite/React；资源编辑/修订、导入/确认/重发、总览/分页/调度、Security、Workspace Policy、诊断/版本/熔断管理、动态 Schema、API 调试、亮暗主题、低分辨率与可访问性、AI 助手安装器下载 |
-| Desktop | Electron 安全外壳，共用 WebUI；本机 Service 检测/启停/日志/诊断、系统原生 API Token 安全存储、签名插件生命周期、一键安装 Codex MCP/Skill；目标系统原生目录打包，不依赖 Core 或 Service 内部实现 |
+| Desktop | 1.7.0 Tauri/Rust 原生安全外壳，共用 WebUI；本机 Service 检测/启停/日志/诊断、系统原生 API Token 安全存储、签名插件生命周期、一键安装 Codex MCP/Skill；目标系统原生目录打包，不依赖 Core 或 Service 内部实现 |
 | Distribution | 系统 Java 精简包 + 三平台 `jlink` Runtime 完整包；统一 Standalone/高级分组件安装、离线 WinSW、正式备份/恢复、Beta 升级、升级健康门、自动回退与安全卸载；容器 Server/HA 拓扑 |
 
 ## 3. Core、Provider 与 Agent
@@ -115,7 +117,7 @@ Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Se
 
 - `./mvnw verify`：Core、Provider、Agent、Service、SDK、架构和纵向集成测试。
 - `pnpm check`：全部 Workspace TypeScript、Vitest、Web Vite 构建与 Desktop TypeScript 构建。
-- 标准渠道测试使用本地 SMTP/HTTP mock 验证真实协议、签名、错误映射、Token 缓存/刷新和 Dry Run；Engine 纵向测试逐一执行全部 8 个标准渠道。
+- 标准渠道测试使用本地 SMTP/HTTP mock 验证真实协议、签名、错误映射、Token 缓存/刷新和 Dry Run；Engine 纵向测试逐一执行全部 13 个标准渠道。
 - SQLite 空库迁移断言真实列和 Foreign Key，而不只相信 Flyway 版本号。
 - 真实 gRPC 纵向链路覆盖 Hello/Welcome、Lease Ack、受保护文档、Secret、Command Ack、Event 去重、Agent Artifact 上传/Commit、Run Completion。
 - 插件测试覆盖有效签名、未知签名者、Zip Slip 和空目录。
@@ -143,3 +145,7 @@ Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Se
 公共 SaaS、自助注册、计费订阅、公共市场、云 KMS/Secret Manager、恶意公共租户物理隔离、跨区域 Active-Active、强制自动更新和遥测回传属于长期非目标，不进入后续产品增量。
 
 路线图内的增量继续遵守 Classic/Next 双轨独立、Remote Java SDK 不依赖 Core、Embedded Java SDK 不依赖 Service、Workspace 显式隔离、Lease Fencing、Secret 最小暴露和 Artifact 完整性边界。
+
+### 1.7.0 Tauri 本机验证
+
+Mac Apple Silicon Full/Lite 已本机原生打包与 WKWebView 启动验证；Full 实际 WebView 到 Java Service 的 CSP/CORS/IPC 探针、合成 Dry Run、端口释放、重启恢复成功。原生更新器可解包并验证实际双版型 ZIP；Rust 签名、回退及数据维护单测通过。Windows/Linux 原生构建纳入正式 CI 门禁；真实跨版本签名 OTA 待后续版本验证。见 [Tauri 迁移与验证指南](tauri-migration.md)。

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, rm, access, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { compareVersions, desktopAssetName, selectRelease, checksumFromManifest, downloadVerified,
   UpdateManager, unixInstaller, windowsInstaller } from "../src/main/update-manager.ts";
+import { releaseMetadata, metadataSignatureInput, verifyReleaseMetadata } from "../src/main/release-trust.ts";
 const exec = promisify(execFile);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const payload = Buffer.from("verified test archive");
 const sha = digest(payload);
 function release(version, platform = "darwin", arch = "arm64", extra = {}) {
   return { tag_name: "next-v" + version, draft: false, prerelease: false,
-    body: "Release notes", assets: [{ name: desktopAssetName(version, platform, arch), size: payload.length, digest: "sha256:" + sha }, { name: "SHA256SUMS" }],
+    body: "Release notes", assets: [{ name: desktopAssetName(version, platform, arch), size: payload.length, digest: "sha256:" + sha }, { name: "SHA256SUMS" }, { name: "release-metadata.json" }, { name: "release-metadata.json.sig" }],
     ...extra };
 }
 
@@ -34,6 +35,24 @@ test("only selects highest stable Next version, never Classic or previews, and m
   assert.equal(desktopAssetName("1.3.2", "win32", "x64"), "wepush-next-desktop-1.3.2-windows-x64.zip");
   assert.equal(desktopAssetName("1.3.2", "darwin", "x64"), undefined);
   assert.equal(selectRelease([release("1.3.2", "darwin", "arm64", { assets: [] })], "darwin", "arm64").fileName, undefined);
+});
+
+test("signed releases bind tag, repository, key and checksum; unsigned modern releases are ineligible", () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const trusted = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const manifest = Buffer.from(sha + "  asset.zip\n");
+  const metadata = releaseMetadata("next-v1.6.0", "a".repeat(40), manifest);
+  const signature = sign(null, metadataSignatureInput(metadata), privateKey);
+  assert.doesNotThrow(() => verifyReleaseMetadata(metadata, signature, manifest, "next-v1.6.0", trusted));
+  assert.throws(() => verifyReleaseMetadata(metadata, signature, manifest, "next-v1.6.1", trusted));
+  assert.throws(() => verifyReleaseMetadata(metadata, signature, Buffer.from("tampered"), "next-v1.6.0", trusted));
+  assert.throws(() => verifyReleaseMetadata(metadata, signature, manifest, "next-v1.6.0"));
+  assert.throws(() => verifyReleaseMetadata(Buffer.concat([metadata, Buffer.from(" ")]), signature, manifest, "next-v1.6.0", trusted));
+  assert.throws(() => verifyReleaseMetadata(metadata, Buffer.alloc(64), manifest, "next-v1.6.0", trusted));
+  const unsigned = release("1.6.0"); unsigned.assets = unsigned.assets.slice(0, 2);
+  assert.equal(selectRelease([unsigned], "darwin", "arm64").fileName, undefined);
+  const incomplete = release("1.5.9"); incomplete.assets.pop();
+  assert.equal(selectRelease([incomplete], "darwin", "arm64").fileName, undefined);
 });
 
 test("manifest requires one exact digest and corrupt/truncated downloads are never published", async () => {
@@ -62,7 +81,7 @@ test("opt-in, independent offline version check, download, cache reuse, error an
     url = new URL(url); calls.push(url.href);
     if (badRedirect) return new Response(null, { status: 302, headers: { location: "https://evil.example/file" } });
     const name = desktopAssetName(releaseVersion, "darwin", "arm64");
-    if (url.hostname === "api.github.com") return Response.json([release(releaseVersion)]);
+    if (url.hostname === "api.github.com") return Response.json([release(releaseVersion, "darwin", "arm64", { assets: [{ name, size: payload.length, digest: "sha256:" + sha }, { name: "SHA256SUMS" }] })]);
     if (url.pathname.endsWith("SHA256SUMS")) return new Response(sha + "  " + name + "\n");
     if (url.pathname.endsWith(name)) return new Response(broken ? Buffer.alloc(payload.length) : payload);
     throw new Error("Unexpected request");
@@ -87,6 +106,36 @@ test("opt-in, independent offline version check, download, cache reuse, error an
     assert.match(restarted.getState().message, /不可信/);
     assert.ok(calls.every((url) => !url.includes("evil.example")));
   } finally { manager.dispose(); restarted?.dispose(); globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
+});
+
+test("modern updater rejects absent or invalid signature before caching or fetching archive", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wepush-signed-update-test-"));
+  const originalFetch = globalThis.fetch;
+  let unsigned = true, archiveCalls = 0;
+  const version = "1.6.1", candidate = release(version);
+  const name = candidate.assets[0].name, manifest = Buffer.from(sha + "  " + name + "\n");
+  globalThis.fetch = async (url) => {
+    url = new URL(url);
+    if (url.hostname === "api.github.com") return Response.json([unsigned ? { ...candidate, assets: candidate.assets.slice(0, 2) } : candidate]);
+    if (url.pathname.endsWith("/SHA256SUMS")) return new Response(manifest);
+    if (url.pathname.endsWith("/release-metadata.json")) return new Response(releaseMetadata("next-v" + version, "a".repeat(40), manifest));
+    if (url.pathname.endsWith("/release-metadata.json.sig")) return new Response(Buffer.alloc(64));
+    archiveCalls++; return new Response(payload);
+  };
+  const manager = new UpdateManager({ version: "1.6.0", packaged: true, resources: root, userData: root, platform: "darwin", arch: "arm64" });
+  try {
+    await manager.check();
+    assert.equal(manager.getState().fileName, undefined);
+    assert.match(manager.getState().message, /签名缺失/);
+    await manager.download();
+    assert.equal(archiveCalls, 0);
+    unsigned = false;
+    await manager.check();
+    assert.equal((await manager.download()).status, "error");
+    assert.match(manager.getState().message, /签名校验失败/);
+    assert.equal(archiveCalls, 0);
+    assert.equal(manager.archivePath(), undefined);
+  } finally { manager.dispose(); globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 });
 
 test("external replacement helper swaps directories, preserves profile, and rolls back failed launch", { timeout: 60_000 }, async () => {

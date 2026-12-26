@@ -85,7 +85,29 @@ final class ClassicMigrationReader {
                                 .add(new Recipient(result.getLong(1), result.getString(3)));
                     }
                 }
-                return new Source(digest, accounts, messages, audiences, recipients);
+                List<Task> tasks = new ArrayList<>();
+                try (var statement = connection.createStatement();
+                     var table = statement.executeQuery("SELECT type,sql FROM sqlite_schema WHERE name='t_task'")) {
+                    if (table.next()) {
+                        if (!"table".equals(table.getString(1)) || table.getString(2)==null ||
+                                !table.getString(2).stripLeading().toUpperCase(java.util.Locale.ROOT).startsWith("CREATE TABLE"))
+                            throw invalid("CLASSIC_SCHEMA_UNSUPPORTED","Classic task source must be a physical table");
+                        try(var check=connection.createStatement();var columns=check.executeQuery("PRAGMA table_xinfo('t_task')")) {
+                            while(columns.next()) if(columns.getInt("hidden")!=0)
+                                throw invalid("CLASSIC_SCHEMA_UNSUPPORTED","Classic task generated columns unsupported");
+                        }
+                        Set<Long> ids=new java.util.HashSet<>();
+                        try(var read=connection.createStatement();var rows=read.executeQuery("SELECT id,msg_type,account_id,title,message_id,people_id,task_mode,task_period,period_type,cron,reimport_people,result_alert,interval_push FROM t_task ORDER BY id LIMIT 2001")) {
+                            while(rows.next()) {
+                                long id=rows.getLong(1);
+                                if(tasks.size()>=MAX_RESOURCES || id<=0 || id>Integer.MAX_VALUE || !ids.add(id))
+                                    throw invalid("CLASSIC_SCHEMA_UNSUPPORTED","Classic task count or identity invalid");
+                                tasks.add(new Task(new Row(id,rows.getInt(2),rows.getLong(3),rows.getString(4),""),rows.getLong(5),rows.getLong(6),rows.getInt(7),rows.getInt(8),rows.getInt(9),rows.getString(10),rows.getInt(11)!=0,rows.getInt(12)!=0,rows.getInt(13)!=0));
+                            }
+                        }
+                    }
+                }
+                return new Source(digest, accounts, messages, audiences, recipients,List.copyOf(tasks));
             }
         } catch (IOException | SQLException problem) {
             // SQLite and parser diagnostic strings may contain source data. Do not return/log them.
@@ -124,5 +146,6 @@ final class ClassicMigrationReader {
     record Recipient(long id, String json) {
         @Override public String toString() { return "ClassicRecipient[id=" + id + "]"; }
     }
-    record Source(String sha256, List<Row> accounts, List<Row> messages, List<Row> audiences, Map<Long, List<Recipient>> recipients) { }
+    record Task(Row row,long messageId,long audienceId,int mode,int period,int periodType,String cron,boolean reimport,boolean alert,boolean interval) {}
+    record Source(String sha256, List<Row> accounts, List<Row> messages, List<Row> audiences, Map<Long, List<Recipient>> recipients,List<Task> tasks) { }
 }

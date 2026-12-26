@@ -7,7 +7,9 @@ WePush Next 自身依据仓库根目录的 MIT License 发布，并使用多个�
 | Component | License family |
 | --- | --- |
 | Spring Boot, gRPC Java, Jackson, AWS SDK for Java, PF4J | Apache License 2.0 |
-| React, Electron, Vite | MIT License |
+| React, Electron（旧壳）, Vite | MIT License |
+| Tauri 2 / Tauri plugins, Rust serde, Tokio, reqwest, keyring | MIT / Apache 2.0（依各组件具体许可） |
+| WKWebView / WebView2 / WebKitGTK | 操作系统或用户安装的 WebView，依各供应方许可 |
 | MCP TypeScript SDK, Zod, smol-toml | MIT License |
 | PostgreSQL JDBC Driver | BSD 2-Clause License |
 | Xerial SQLite JDBC | Apache License 2.0 |

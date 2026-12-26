@@ -72,3 +72,17 @@ test("stale migration preview is discarded after a conflict",async({page})=>{
   await expect(page.getByRole("button",{name:"确认导入 1 项"})).toHaveCount(0);
   expect(writes).toHaveLength(2);
 });
+
+test("explicit source timezone invalidates old preview and is bound to preview and commit",async({page})=>{
+  const writes=await mockMigration(page);await setup(page);
+  await page.getByLabel(/Classic 原本地调度时区/).fill("Asia/Shanghai");
+  await expect(page.getByRole("heading",{name:"迁移预览"})).toHaveCount(0);
+  await page.getByRole("button",{name:"读取并预览"}).click();
+  await expect(page.getByRole("heading",{name:"迁移预览"})).toBeVisible();
+  const download=page.waitForEvent("download");await page.getByRole("button",{name:"下载原始数据库备份"}).click();await download;
+  await page.getByLabel(/我已确认备份文件保存成功/).check();
+  await page.getByRole("button",{name:"确认导入 1 项"}).click();
+  await expect(page.getByRole("heading",{name:"迁移完成"})).toBeVisible();
+  expect(new URLSearchParams(writes[1].query).get("scheduleTimezone")).toBe("Asia/Shanghai");
+  expect(new URLSearchParams(writes[2].query).get("scheduleTimezone")).toBe("Asia/Shanghai");
+});

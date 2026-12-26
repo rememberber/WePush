@@ -1,0 +1,46 @@
+name: Build and verify Tauri Full and Lite
+description: Test native Rust and actual WebView packages with isolated synthetic data
+runs:
+  using: composite
+  steps:
+    - name: Install native Linux WebView prerequisites
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev dbus-daemon xvfb zip unzip patchelf
+    - name: Prepare stable Rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal
+        rustup default stable
+    - name: Compile shared renderer and Rust tests
+      shell: bash
+      working-directory: next/ui
+      run: |
+        pnpm --filter @wepush-next/desktop-tauri prepare:desktop
+        pnpm --filter @wepush-next/desktop-tauri test:native
+    - name: Build Full with Java runtime
+      shell: bash
+      working-directory: next/ui
+      run: pnpm --filter @wepush-next/desktop-tauri package
+    - name: Native Full isolated business smoke
+      shell: bash
+      working-directory: next/ui/apps/desktop-tauri
+      run: |
+        if [[ "$RUNNER_OS" == Linux ]]; then dbus-run-session -- xvfb-run -a node scripts/native-smoke.mjs full; else node scripts/native-smoke.mjs full; fi
+    - name: Build Lite without Java runtime
+      shell: bash
+      working-directory: next/ui
+      run: |
+        unset WEPUSH_DESKTOP_BACKEND_ROOT
+        pnpm --filter @wepush-next/desktop-tauri package
+    - name: Native Lite isolated startup smoke
+      shell: bash
+      working-directory: next/ui/apps/desktop-tauri
+      run: |
+        if [[ "$RUNNER_OS" == Linux ]]; then dbus-run-session -- xvfb-run -a node scripts/native-smoke.mjs lite; else node scripts/native-smoke.mjs lite; fi
+    - name: Verify exact archives can be extracted by native updater
+      shell: bash
+      working-directory: next/ui/apps/desktop-tauri/src-tauri
+      run: cargo test --locked update::tests::packaged_archives_prepare_update -- --ignored --exact

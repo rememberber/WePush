@@ -1,6 +1,6 @@
 import { type RunItemResult } from "@wepush-next/api-client";
 import { Badge } from "@wepush-next/ui";
-import { runTone } from "./feature-shared";
+import { formatTime, runTone } from "./feature-shared";
 
 const submissionLabels: Record<NonNullable<RunItemResult["submissionStatus"]>, string> = {
   VALIDATED: "试运行通过",
@@ -14,6 +14,8 @@ const submissionLabels: Record<NonNullable<RunItemResult["submissionStatus"]>, s
 const deliveryLabels: Record<NonNullable<RunItemResult["deliveryStatus"]>, string> = {
   NOT_APPLICABLE: "不涉及送达",
   NOT_VERIFIED: "未验证送达",
+  DELIVERED: "渠道回执：已送达",
+  DELIVERY_FAILED: "渠道回执：送达失败",
   UNKNOWN: "送达状态未知",
 };
 
@@ -28,6 +30,7 @@ export function RunItemDelivery({ result, dryRun }: { result: RunItemResult; dry
     <Badge tone={runTone(result.state)}>{result.state}</Badge>
     <span>{submissionLabels[submission] ?? submission}</span>
     <small>{deliveryLabels[delivery] ?? "送达状态未知"}</small>
+    {result.deliveryCheckedAt ? <small>回执核验：{formatTime(result.deliveryCheckedAt)}</small> : null}
     {result.receiptReference ? <small title={result.receiptReference}>回执编号：{result.receiptReference}</small> : null}
   </span>;
 }

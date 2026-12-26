@@ -113,6 +113,13 @@ class ApiSecurityIntegrationTest {
         JsonNode viewer = issue(path, "VIEWER");
         JsonNode operator = issue(path, "OPERATOR");
         JsonNode administrator = issue(path, "ADMIN");
+        String receipt = path + "/runs/not-a-run/receipt-check";
+        assertEquals(401, post(receipt, null, "{\"itemId\":\"fixture\"}").statusCode());
+        assertEquals(403, post(receipt, viewer.get("token").asText(), "{\"itemId\":\"fixture\"}").statusCode());
+        assertEquals(404, post(receipt, operator.get("token").asText(), "{\"itemId\":\"fixture\"}").statusCode());
+        assertEquals(403, post("/api/v1/workspaces/ws_default/runs/not-a-run/receipt-check",
+                operator.get("token").asText(), "{\"itemId\":\"fixture\"}").statusCode());
+
         for (JsonNode issued : java.util.List.of(viewer, operator, administrator)) {
             String token = issued.get("token").asText();
             HttpResponse<String> response = get("/api/v1/session", token);

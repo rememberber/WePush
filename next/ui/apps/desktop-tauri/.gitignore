@@ -1,0 +1,4 @@
+/generated/
+/release/
+/src-tauri/target/
+/src-tauri/gen/schemas/

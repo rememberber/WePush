@@ -140,16 +140,25 @@ public final class WorkspaceClient {
 
     /** Preview a closed Classic SQLite database copy. The caller must trust the target Service. */
     public ClassicMigrationApi.Preview previewClassicMigration(Path source) {
-        return transport.postClassicDatabase(base + "/classic-migration/preview", source, ClassicMigrationApi.Preview.class);
+        return previewClassicMigration(source,null);
+    }
+
+    public ClassicMigrationApi.Preview previewClassicMigration(Path source, String scheduleTimezone) {
+        String suffix=scheduleTimezone==null||scheduleTimezone.isBlank()?"":"?scheduleTimezone="+URLEncoder.encode(scheduleTimezone,StandardCharsets.UTF_8);
+        return transport.postClassicDatabase(base + "/classic-migration/preview"+suffix, source, ClassicMigrationApi.Preview.class);
     }
 
     /** Commit an unchanged preview only after the caller confirms the original backup is safely saved. */
     public ClassicMigrationApi.Result commitClassicMigration(Path source, String fingerprint, boolean backupConfirmed) {
+        return commitClassicMigration(source,fingerprint,backupConfirmed,null);
+    }
+
+    public ClassicMigrationApi.Result commitClassicMigration(Path source,String fingerprint,boolean backupConfirmed,String scheduleTimezone) {
         if (!backupConfirmed || fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")) {
             throw new IllegalArgumentException("confirm a saved backup and a valid Classic migration preview first");
         }
         return transport.postClassicDatabase(base + "/classic-migration/commit?fingerprint=" + fingerprint
-                + "&backupConfirmed=true", source, ClassicMigrationApi.Result.class);
+                + "&backupConfirmed=true"+(scheduleTimezone==null||scheduleTimezone.isBlank()?"":"&scheduleTimezone="+URLEncoder.encode(scheduleTimezone,StandardCharsets.UTF_8)), source, ClassicMigrationApi.Result.class);
     }
 
     public List<ControlPlaneApi.JobResponse> jobs() {
@@ -229,6 +238,13 @@ public final class WorkspaceClient {
             path += "&cursor=" + cursor;
         }
         return transport.getJson(path, ControlPlaneApi.RunItemResultPage.class);
+    }
+
+    /** Explicit read-only provider status check; no message is submitted. */
+    public com.fangxuele.wepush.next.service.api.DeliveryReceiptApi.Observation checkDeliveryReceipt(String runId, String itemId) {
+        if (itemId == null || itemId.isBlank() || itemId.length() > 1024) throw new IllegalArgumentException("Invalid item ID");
+        return transport.postJson(base + "/runs/" + pathId(runId) + "/receipt-check", Map.of("itemId", itemId), null,
+                com.fangxuele.wepush.next.service.api.DeliveryReceiptApi.Observation.class);
     }
 
     public List<ControlPlaneApi.ArtifactResponse> runArtifacts(String runId) {

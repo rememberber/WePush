@@ -50,3 +50,69 @@ test("run result rendering separates acceptance, delivery and dry-run with legac
   await expect(dryResult).toContainText("不涉及送达");
   await expect(dryResult).not.toContainText("渠道受理");
 });
+
+test("P3 receipt queries update delivery only and unknown retry is explicitly separated", async ({ page }) => {
+  const writes: Array<{ path: string; body: unknown; key?: string }> = [];
+  let checked = false;
+  let retries = 0;
+  await page.route("**/api/v1/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const pageOf = (items: unknown[]) => ({ items, page: { hasMore: false } });
+    const identity = { id: workspace, name: "Local", status: "ACTIVE", createdAt: now, version: 1, role: "OPERATOR" };
+    if (path.endsWith("/session")) return route.fulfill({ json: { securityEnabled: true, systemAdministrator: false, principalId: "principal_fixture", tokenId: "fixture-token", workspaces: [identity] } });
+    if (path.endsWith("/events")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+    let body: unknown = pageOf([]);
+    if (path.endsWith("/system/info")) body = { product: "WePush Next", version: "1.6.0", mode: "standalone", serverTime: now };
+    else if (path.endsWith("/providers") || path.endsWith("/agents") || path.endsWith("/artifacts")) body = [];
+    else if (path.endsWith("/workspaces")) body = [identity];
+    else if (path.endsWith("/overview")) body = { activeRuns: 0, totalRuns: 1, succeededRuns: 0, problemRuns: 1, active: [], recent: [], trend: [] };
+    else if (path.endsWith("/runs")) body = pageOf([{ ...run, id: "live-fixture", dryRun: false, state: "PARTIAL",
+      counters: { ...run.counters, total: 3, succeeded: 1, failed: 1, unknown: 1 } }]);
+    else if (path.endsWith("/runs/live-fixture/items")) body = pageOf([
+      { ...result, runId: "live-fixture", itemId: "receipt-fixture", providerCode: "ALIYUN_OK", submissionStatus: "ACCEPTED",
+        deliveryStatus: checked ? "DELIVERED" : "NOT_VERIFIED", deliveryCheckedAt: checked ? now : undefined, receiptReference: "biz-fixture" },
+    ]);
+    else if (path.endsWith("/receipt-check")) {
+      writes.push({ path, body: request.postDataJSON() });
+      checked = true; body = { deliveryStatus: "DELIVERED", checkedAt: now };
+    } else if (path.endsWith("/retry-confirmation")) {
+      const data = request.postDataJSON();
+      writes.push({ path, body: data });
+      body = { sourceRunId: "live-fixture", states: data.states, key: "fixture", itemCount: 1, expiresAt: now, confirmationToken: "fixture-confirmation" };
+    } else if (path.endsWith("/retries")) {
+      writes.push({ path, body: request.postDataJSON(), key: request.headers()["idempotency-key"] });
+      retries++;
+      return route.fulfill({ status: 503, json: { message: "模拟丢失响应" } });
+    }
+    return route.fulfill({ json: body });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Service 已连接", { exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^运行中心(?: \d+)?$/ }).click();
+  const item = page.locator(".result-row--run").filter({ hasText: "receipt-fixture" });
+  await expect(item).toContainText("未验证送达");
+  await item.getByRole("button", { name: "查询短信回执" }).click();
+  await expect(item).toContainText("渠道回执：已送达");
+  await expect(item).toContainText("渠道受理");
+  await expect(item).toContainText("SUCCEEDED");
+  expect(writes[0].body).toEqual({ itemId: "receipt-fixture" });
+  await page.getByRole("button", { name: "重发失败或未发送项" }).click();
+  await expect(page.getByText("状态: FAILED, UNSENT", { exact: true })).toBeVisible();
+  expect(writes[1].body).toEqual({ states: ["FAILED", "UNSENT"] });
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.getByRole("button", { name: "核对后重发未知项" }).click();
+  expect(writes.length).toBe(2);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "核对后重发未知项" }).click();
+  await expect(page.getByText("未知项可能已送达；仅在渠道对账后确认重发。此操作可能重复投递。")).toBeVisible();
+  expect(writes[2].body).toEqual({ states: ["UNKNOWN"] });
+  // Simulated responses only. A lost response must not change idempotency key.
+  await page.getByRole("button", { name: "确认重发", exact: true }).click();
+  await expect(page.getByText(/再次确认将复用本次请求编号/)).toBeVisible();
+  await page.getByRole("button", { name: "确认重发", exact: true }).click();
+  await expect.poll(() => retries).toBe(2);
+  expect(writes[3].key).toBeTruthy();
+  expect(writes[3].key).toBe(writes[4].key);
+});

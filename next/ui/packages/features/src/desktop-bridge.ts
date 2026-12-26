@@ -1,5 +1,6 @@
 import { type AiIntegrationBridge } from "./ai-integration";
 import { type DesktopUpdateBridge } from "./updates";
+import { type LifecycleBridge } from "./portable-lifecycle";
 
 export interface DesktopCommandResult { ok: boolean; message: string; output: string; name?: string }
 
@@ -9,8 +10,10 @@ export interface DesktopServiceStatus { installed: boolean; running: boolean; pl
 export interface WePushDesktopBridge {
   ai?: AiIntegrationBridge;
   updates?: DesktopUpdateBridge;
+  lifecycle?: LifecycleBridge;
   platform: string;
-  versions: { chrome: string; electron: string };
+  versions: { chrome?: string; electron?: string; tauri?: string };
+  runtime?: "tauri";
   token: { load(): Promise<string>; save(token: string): Promise<void>; clear(): Promise<void> };
   service: {
     status(): Promise<DesktopServiceStatus>;

@@ -5,7 +5,7 @@ import "./classic-migration.css";
 
 const maxBytes = 32 * 1024 * 1024;
 const pageSize = 50;
-const typeLabels = { ACCOUNT: "账号", MESSAGE: "消息模板", AUDIENCE: "受众名单" } as const;
+const typeLabels = { ACCOUNT: "账号", MESSAGE: "消息模板", AUDIENCE: "受众名单", JOB: "任务（停用）", SCHEDULE: "调度（停用）" } as const;
 const statusLabels = { READY: "可导入", DUPLICATE: "跳过重复", SKIP: "需手动处理" } as const;
 
 function secureDestination(baseUrl: string): boolean {
@@ -30,6 +30,7 @@ function errorText(problem: unknown): string {
 
 export function ClassicMigrationPage({ client, workspaceId }: { client: WePushClient; workspaceId: string }) {
   const [file, setFile] = useState<File>();
+  const [scheduleTimezone,setScheduleTimezone]=useState("");
   const [consent, setConsent] = useState(false);
   const [preview, setPreview] = useState<ClassicMigrationPreview>();
   const [result, setResult] = useState<ClassicMigrationResult>();
@@ -61,7 +62,7 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
     const controller=new AbortController(); pending.current=controller;
     setBusy("preview");setError(undefined);setPreview(undefined);setResult(undefined);setBackupOpened(false);setBackupConfirmed(false);
     try {
-      const data=await client.previewClassicMigration(file,workspaceId,controller.signal);
+      const data=await client.previewClassicMigration(file,workspaceId,controller.signal,scheduleTimezone);
       if(!controller.signal.aborted){setPreview(data);setFilter("ALL");setPage(0);}
     } catch(problem){if(!controller.signal.aborted)setError(errorText(problem));}
     finally{if(pending.current===controller){pending.current=undefined;setBusy(undefined);}}
@@ -79,7 +80,7 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
     const controller=new AbortController();pending.current=controller;
     setBusy("commit");setError(undefined);
     try {
-      const data=await client.commitClassicMigration(file,preview.fingerprint,workspaceId,controller.signal);
+      const data=await client.commitClassicMigration(file,preview.fingerprint,workspaceId,controller.signal,scheduleTimezone);
       if(!controller.signal.aborted) {setResult(data);setFile(undefined);setPreview(undefined);setBackupConfirmed(false);setBackupOpened(false);setConsent(false);if(input.current)input.current.value="";}
     } catch(problem){if(!controller.signal.aborted){setError(problem instanceof ApiError ? errorText(problem) : "导入结果暂无法确认，请重新预览，先检查已导入项再重试。");setPreview(undefined);setBackupOpened(false);setBackupConfirmed(false);}}
     finally{if(pending.current===controller){pending.current=undefined;setBusy(undefined);}}
@@ -89,7 +90,7 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
   return <section className="classic-migration" aria-label="Classic 迁移助手">
     <div className="panel classic-migration-intro">
       <h2>Classic → Next 迁移助手</h2>
-      <p>从 WePush Classic 5 的 SQLite 数据库导入账号、消息模板和受众名单。预览不会写入 Next；导入也不会修改 Classic、创建任务、触发发送或验证真实账号。</p>
+      <p>从 WePush Classic 5 的 SQLite 数据库导入账号、消息模板、受众名单及明确兼容的停用任务和调度。预览不会写入 Next；导入也不会修改 Classic、执行任务、触发发送或验证真实账号。</p>
       <ol className="classic-migration-steps">
         <li><strong>准备文件</strong>完全退出 Classic 后，复制用户目录 <code>~/.WePush5/WePush.db</code>（Windows：<code>%USERPROFILE%\.WePush5\WePush.db</code>）。如还有 <code>-wal</code> 文件，请重新正常关闭 Classic 后再复制以免遗漏数据。</li>
         <li><strong>预览</strong>查看可导入项、同名冲突和未支持格式。</li>
@@ -101,6 +102,7 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
         <input id="classic-db-file" ref={input} type="file" accept=".db,.sqlite,.sqlite3,application/x-sqlite3" disabled={Boolean(busy)} onChange={event=>selectFile(event.target.files?.[0])}/>
         {file?<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MiB</p>:null}
       </div>
+      <label>Classic 原本地调度时区（可选，留空则跳过调度）<input value={scheduleTimezone} maxLength={64} placeholder="Asia/Shanghai" disabled={Boolean(busy)} onChange={event=>{setScheduleTimezone(event.target.value.trim());setPreview(undefined);setBackupOpened(false);setBackupConfirmed(false);}} /></label>
       <p className="classic-target">目标：<code>{client.baseUrl || window.location.origin}</code> · Workspace <code>{workspaceId}</code></p>
       {!canUpload?<p role="alert" className="inline-error">当前 Service 是非 localhost 的 HTTP 连接。请使用 HTTPS 或本地连接，避免明文传输数据库。</p>:null}
       <label className="classic-check"><input type="checkbox" checked={consent} disabled={!file||Boolean(busy)} onChange={event=>setConsent(event.target.checked)}/> 我已备份源文件并确认目标 Service 可信，同意仅向该 Service 提交 Classic 数据库进行解析。</label>
@@ -110,7 +112,7 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
     {preview?<div className="panel classic-migration-preview">
       <h3>迁移预览</h3>
       <div className="classic-counts"><Badge tone="success">可导入 {preview.readyCount}</Badge><Badge tone="warning">需手动处理 {preview.skippedCount}</Badge><Badge tone="neutral">重复 {preview.duplicateCount}</Badge></div>
-      <p>新资源名称添加 Classic 前缀和原 ID；任何现有同名资源都不会被覆盖。模板仅转换简单位置变量；旧任务、调度、历史、外部 SQL/自动重导入设置和本地附件不自动导入。复杂格式保留在原备份中。</p>
+      <p>新资源名称添加 Classic 前缀和原 ID；任何现有同名资源都不会被覆盖。模板仅转换简单位置变量；复杂任务和调度、历史、外部 SQL/自动重导入设置和本地附件不自动导入。复杂格式保留在原备份中。</p>
       <p className="classic-hash">源文件 SHA-256：<code>{preview.sha256}</code></p>
       <label className="classic-filter">筛选 <select value={filter} disabled={Boolean(busy)} onChange={event=>{setFilter(event.target.value as typeof filter);setPage(0);}}><option value="ALL">全部</option><option value="READY">可导入</option><option value="SKIP">需手动处理</option><option value="DUPLICATE">重复</option></select></label>
       <div className="classic-migration-table" tabIndex={0} aria-label="迁移项目列表"><table><thead><tr><th>类型 / ID</th><th>目标资源名称</th><th>渠道</th><th>结果</th><th>说明</th></tr></thead><tbody>
@@ -123,6 +125,6 @@ export function ClassicMigrationPage({ client, workspaceId }: { client: WePushCl
       <label className="classic-check"><input type="checkbox" checked={backupConfirmed} disabled={!backupOpened||!preview.readyCount||Boolean(busy)} onChange={event=>setBackupConfirmed(event.target.checked)}/> 我已确认备份文件保存成功，接受上述跳过项，并导入 {preview.readyCount} 个兼容资源至当前 Workspace。</label>
       <div className="form-actions"><Button variant="primary" disabled={!backupConfirmed||!preview.readyCount||Boolean(busy)} onClick={()=>void commit()}>{busy==="commit"?"正在事务导入…":`确认导入 ${preview.readyCount} 项`}</Button></div>
     </div>:null}
-    {result?<div className="panel inline-success" role="status"><h3>迁移完成</h3><p>已导入 {result.imported} 项：账号 {result.accounts}、消息模板 {result.messages}、受众名单 {result.audiences}。请在相应配置页核对数据，手动启用需要的账号，先使用 Dry Run 验证后再决定是否正式发送。</p><p>Classic 源数据未修改，本次没有发送消息。</p></div>:null}
+    {result?<div className="panel inline-success" role="status"><h3>迁移完成</h3><p>已导入 {result.imported} 项：账号 {result.accounts}、消息模板 {result.messages}、受众名单 {result.audiences}、任务 {result.jobs ?? 0}、调度 {result.schedules ?? 0}。任务和调度默认停用，调度须核对时区后再启用。请在相应配置页核对数据，手动启用需要的账号，先使用 Dry Run 验证后再决定是否正式发送。</p><p>Classic 源数据未修改，本次没有发送消息。</p></div>:null}
   </section>;
 }

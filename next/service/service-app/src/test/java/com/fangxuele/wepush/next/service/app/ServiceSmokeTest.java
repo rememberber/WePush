@@ -54,7 +54,7 @@ class ServiceSmokeTest {
 
         assertEquals(200, health.statusCode());
         assertEquals(200, installation.statusCode());
-        assertTrue(installation.body().contains("\"databaseVersion\":\"17\""));
+        assertTrue(installation.body().contains("\"databaseVersion\":\"18\""));
         assertTrue(installation.body().contains("\"providerCount\":14"));
         assertTrue(installation.body().contains("\"dryRun\":\"DRY_RUN\""));
         assertTrue(health.body().contains("UP"));
@@ -87,6 +87,20 @@ class ServiceSmokeTest {
     }
 
     @Test
+    void allowsOnlyExplicitDesktopOrigins() throws Exception {
+        for (String origin : java.util.List.of("wepush://app", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost")) {
+            var response = desktopPreflight("/api/v1/providers", origin);
+            assertEquals(200, response.statusCode());
+            assertEquals(origin, response.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+        }
+        for (String origin : java.util.List.of("https://tauri.localhost.evil.invalid", "http://localhost:9999", "https://example.invalid", "null")) {
+            var response = desktopPreflight("/api/v1/providers", origin);
+            assertEquals(403, response.statusCode());
+            assertTrue(response.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+        }
+    }
+
+    @Test
     void exposesLocalUnauthenticatedAdministrativeSession() throws Exception {
         HttpResponse<String> response = get("/api/v1/session");
         assertEquals(200, response.statusCode(), response.body());
@@ -108,9 +122,13 @@ class ServiceSmokeTest {
     }
 
     private HttpResponse<String> desktopPreflight(String path) throws Exception {
+        return desktopPreflight(path, "wepush://app");
+    }
+
+    private HttpResponse<String> desktopPreflight(String path, String origin) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
                         URI.create("http://127.0.0.1:" + port + path))
-                .header("Origin", "wepush://app")
+                .header("Origin", origin)
                 .header("Access-Control-Request-Method", "GET")
                 .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
                 .build();

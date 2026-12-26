@@ -74,7 +74,7 @@ final class DatabaseMigrationTest {
                     .validateMigrationNaming(true).load();
             flyway.migrate();
 
-            assertEquals("17", flyway.info().current().getVersion().getVersion());
+            assertEquals("18", flyway.info().current().getVersion().getVersion());
             assertEquals("Beta user data", jdbc.queryForObject(
                     "SELECT name FROM workspace WHERE id = 'ws_beta_user'", String.class));
             assertEquals(7, jdbc.queryForObject(
@@ -91,6 +91,22 @@ final class DatabaseMigrationTest {
                     """, Long.class));
             assertTrue(columns(jdbc, "account_auth_circuit").contains("open_until"));
             assertTrue(columns(jdbc, "artifact_multipart_upload").contains("part_count"));
+        }
+    }
+
+    @Test
+    void upgradesV17OnceAndKeepsExistingWorkspaceData() {
+        try (var dataSource = SQLiteDatabase.create(temporaryDirectory.resolve("v17.db"))) {
+            Flyway.configure().dataSource(dataSource).locations("classpath:db/migration/sqlite").target("17").load().migrate();
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.update("INSERT INTO workspace(id,name,status,created_at,version) VALUES ('ws_fixture','Keep me','ACTIVE','2026-08-28T00:00:00Z',2)");
+            Flyway current = Flyway.configure().dataSource(dataSource).locations("classpath:db/migration/sqlite").load();
+            current.migrate();
+            current.migrate();
+            assertEquals("18", current.info().current().getVersion().getVersion());
+            assertEquals("Keep me",jdbc.queryForObject("SELECT name FROM workspace WHERE id='ws_fixture'",String.class));
+            assertTrue(columns(jdbc,"verified_delivery_receipt").containsAll(java.util.List.of("workspace_id","reference","delivery_status")));
+            assertTrue(foreignKeys(jdbc,"verified_delivery_receipt").containsAll(java.util.List.of("workspace","run_item_result")));
         }
     }
 

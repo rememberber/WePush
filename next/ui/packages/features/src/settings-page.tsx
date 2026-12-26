@@ -148,6 +148,14 @@ export function SettingsPage({ client, workspaceId, onServiceChanged, updates, s
         <Button disabled={systemOperationBusy} onClick={() => void createDiagnosticBundle()}>下载脱敏诊断包</Button>
       </div>
     </section>
+    <section className="panel recent-panel">
+      <PanelHeader title="帮助与反馈" description="先查看指南或排查连接；只有你主动打开链接并提交才会向 GitHub 发送反馈。" />
+      <p>提供产品版本、操作系统、复现步骤、预期和实际表现。请先检查诊断包并删除账号、密钥、收件人列表、消息内容等敏感数据，不要直接上传完整日志。</p>
+      <div className="form-actions">
+        <a href="https://github.com/rememberber/WePush/blob/master/next/docs/user-guide.md" target="_blank" rel="noreferrer">用户指南 ↗</a>
+        <a href="https://github.com/rememberber/WePush/issues/new?title=Next%20%E5%8F%8D%E9%A6%88&body=%E7%89%88%E6%9C%AC%EF%BC%9A%0A%E7%B3%BB%E7%BB%9F%EF%BC%9A%0A%E5%A4%8D%E7%8E%B0%E6%AD%A5%E9%AA%A4%EF%BC%9A%0A%E9%A2%84%E6%9C%9F%2F%E5%AE%9E%E9%99%85%EF%BC%9A" target="_blank" rel="noreferrer">打开 GitHub 反馈草稿 ↗</a>
+      </div>
+    </section>
     <LocalServiceSetup onChanged={() => { onServiceChanged(); void load(); }} />
     <PortableLifecyclePanel onChanged={() => { onServiceChanged(); void load(); }} />
     {canAdmin ? <section className="panel recent-panel"><SecretSetupPanel client={client} workspaceId={workspaceId} /></section> : null}

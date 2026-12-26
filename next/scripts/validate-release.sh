@@ -36,6 +36,7 @@ ui_packages=(
   ui/package.json
   ui/apps/web/package.json
   ui/apps/desktop/package.json
+  ui/apps/desktop-tauri/package.json
   ui/packages/api-client/package.json
   ui/packages/ai-integration/package.json
   ui/packages/design-tokens/package.json
@@ -51,6 +52,8 @@ for package_file in "${ui_packages[@]}"; do
   fi
 done
 
+[[ "$(node -p "require('./ui/apps/desktop-tauri/src-tauri/tauri.conf.json').version")" == "$version" ]]
+grep -q "^version = \"$version\"$" ui/apps/desktop-tauri/src-tauri/Cargo.toml
 grep -q "version: $version" service/service-api/src/main/resources/openapi/openapi.yaml
 grep -q "当前版本：\`$version\`" README.md
 scripts/verify-compatibility.sh

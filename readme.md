@@ -19,9 +19,26 @@ WePush 采用 Classic 与 Next 双轨发展。两条产品线彼此独立，允�
 | 产品线 | 当前定位 | 适合场景 | 入口 |
 | --- | --- | --- | --- |
 | WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 下载](https://gitee.com/zhoubochina/WePush/releases) |
-| WePush Next | `1.5.0` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.5.0 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.5.0) |
+| WePush Next | `1.7.0` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.7.0 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.7.0) |
 
 当前源码的 Classic 与 Next 均要求 JDK 25+ 构建；不含运行时的发行包及 Java SDK 要求 Java 25+。完整安装包内置 Java 25 运行时。
+
+### Next 3 分钟快速体验（1.7.0）
+
+| 本机系统 | Desktop Full（含 Java 和便携后端） | Desktop Lite（纯客户端） |
+| --- | --- | --- |
+| macOS Apple Silicon | [下载 ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-1.7.0-macos-arm64.zip) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-lite-1.7.0-macos-arm64.zip) |
+| Windows x64 | [下载 ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-1.7.0-windows-x64.zip) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-lite-1.7.0-windows-x64.zip) |
+| Linux x64 | [下载 TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-1.7.0-linux-x64.tar.gz) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/wepush-next-desktop-tauri-lite-1.7.0-linux-x64.tar.gz) |
+
+1. 首次从 Electron 升级请先阅读 [Tauri 迁移指南](next/docs/tauri-migration.md)。下载并核对签名元数据和同一 [Release 的 SHA256SUMS](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/SHA256SUMS)，解压打开 Desktop。
+2. 点击 **启动便携式后端**，等待 **Service 已连接**；不需要管理员权限。
+3. 使用 **新建推送** 向导选择渠道，准备账号、消息和受众，先执行 **Dry Run**，核对结果。Dry Run 不会投递真实消息。
+4. 需要退出或维护数据时，在设置的本机 Service 面板点击 **停止便携式后端**，或正常退出应用；数据会保留。
+
+[完整用户指南](next/docs/user-guide.md) · [渠道兼容矩阵](next/docs/classic-next-channel-matrix.md) · [Classic 迁移指南](next/docs/classic-migration.md)
+
+团队自建：Service 与 Agent 提供公开的多架构 OCI 镜像，可使用 Docker Compose 或 Kubernetes；发布版本为固定标签 `ghcr.io/rememberber/wepush-next-service:1.7.0` 与 `ghcr.io/rememberber/wepush-next-agent:1.7.0`。安装、认证、备份与升级请参阅[部署与运维](next/docs/deployment-and-operations.md)。
 
 ### AI 助手接入：Codex、MCP 与 Skill
 
@@ -37,7 +54,7 @@ Classic 和 Next 均支持让 Codex 等 AI 助手使用 WePush。可一键安装
 **快速开始：**
 
 1. 在 WePush 中配置渠道账号。Classic 还需保存消息、人群和任务；Next 需启动 Service 并核对 Service URL 与 Workspace。
-2. 在 Classic 或 Next Desktop 的接入页面点击 **一键接入 Codex**，再重新连接 Codex MCP，必要时重启 Codex。两版桌面安装均使用各自自带的运行时，无需额外安装 Node.js 或 Java。
+2. 在 Classic 或 Next Desktop 的接入页面点击 **一键接入 Codex**，再重新连接 Codex MCP，必要时重启 Codex。Classic 使用自带运行时；Next Tauri 的 AI 接入需本机 Node.js 24+，一般推送无需 Node.js。
 3. 让助手先查询并空跑任务，例如：“用 WePush Classic 列出任务，空跑任务 1，并告诉我结果。”正式发送前核对预览中的消息与人群，按用户授权执行，再查询实际运行结果。
 
 使用 Next WebUI 时，在接入页面下载安装器并执行页面生成的命令，需要 Node.js 24+。仅使用 Skill 可点击 **仅安装 Skill**；其他支持 stdio MCP 的客户端可使用 Classic 的 **复制通用 MCP 配置** 或 Next Desktop 的 **导出通用 MCP 配置**。
@@ -50,9 +67,28 @@ Classic 和 Next 均支持让 Codex 等 AI 助手使用 WePush。可一键安装
 
 ### WePush Next Stable
 
-Next 是位于 [`next/`](next/) 的完整新架构产品线，包含 Core Engine、Provider SPI、可安装 Service、远程 Agent、Remote/Embedded Java SDK、React WebUI 和 Electron Desktop。`1.5.0` 是兼容 `1.4.0` 的稳定 Minor 发行版，重点扩展渠道、生产可靠性、团队自建部署、AI 工作流和工程治理，保留三平台安全及质量门禁。
+Next 是位于 [`next/`](next/) 的完整新架构产品线，包含 Core Engine、Provider SPI、可安装 Service、远程 Agent、Remote/Embedded Java SDK、React WebUI 和 Tauri Desktop。`1.7.0` 在 1.5.0 基线上继承 P3，并切换为原生轻量外壳；保持 1.x API 与 Agent 协议兼容，新数据库 V18 回滚须恢复升级前备份。
 
 Next 的长期定位是由用户自行下载、安装、部署和运维的开源产品。项目不建设承载用户业务数据的官方公共 SaaS，不提供注册、计费、订阅或公共租户平台，也不规划云 KMS/Secret Manager 集成。用户可以在自己的环境中运行 Standalone，或自行搭建 Server/HA 和远程 Agent。
+
+#### 1.7.0：轻量 Tauri 桌面
+
+默认 Desktop 改为 Tauri 2 + Rust + 系统 WebView，复用 React 前端与 Java 25 后端。提供 Full（含便携后端）与 Lite（仅客户端）；独立数据目录、明确的离线备份迁移、安全签名更新。Electron 源码保留为回退基线；旧用户首次转换需手动安装，Classic 不受影响。AI 助手安装需要系统 Node.js 24+。详见 [Tauri 迁移与验证指南](next/docs/tauri-migration.md)。
+
+#### P3：并入 1.7.0 的可靠性与安全能力
+
+原 1.6.0 候选未单独发行，以下 P3 能力随 1.7.0 一同交付：
+
+- **回执核对**：支持阿里云国内短信官方只读回执查询，按已受理消息的冻结账号、号码、模板和 BizId 核验，区分送达/送达失败/未知。不自动重发未知结果。
+- **生产长稳**：增加队列积压、失败率、UNKNOWN、Agent 离线和采样失效监控；提供 1 小时定时测试与 24 小时隔离验收方案。
+- **Classic 迁移**：补齐四个新渠道的兼容映射、静态模板变量预览、停用任务和部分日/周调度迁移，时区必须明确。
+- **发行安全**：从 1.7.0 开始固定官方 Ed25519 公钥验签，绑定版本、源码提交及 SHA-256 清单，并提供 GitHub 构建来源证明。
+- **用户体验**：新增三分钟安全演练、系统告警/订单通知模板、诊断与自愿反馈入口。
+
+实际厂商送达、1h/24h 长稳、物理设备休眠与新增平台支持均以实际验证证据为准。
+
+- [P3 里程碑和验收条件](next/docs/product-scope-and-roadmap.md)
+- [P3 可重复验收清单](next/docs/p3-acceptance.md) · [三分钟上手教程](next/docs/quickstart-3min.md) · [稳定性运行手册](next/docs/stability-runbook.md) · [发行安全](next/docs/release-security.md)
 
 #### `1.5.0` 重点更新
 
@@ -89,7 +125,7 @@ Next 的长期定位是由用户自行下载、安装、部署和运维的开源
 | 组件 | 主要职责 | 形态与边界 |
 | --- | --- | --- |
 | [Core / Engine](next/core/) | 执行批量任务，管理并发、重试、暂停、恢复、取消、结果与运行事件 | 纯 Java 无界面执行内核，不直接提供网络 API，也不依赖 Service、UI 或具体 Provider |
-| [Provider SPI / Provider](next/providers/) | 定义消息渠道扩展契约，负责账号校验、消息渲染和实际发送 | Core 只面向 SPI；内置 HTTP 和 8 个标准渠道，另有 [CMPP/SMGP/SGIP/SMPP 独立签名插件](next/plugins/) |
+| [Provider SPI / Provider](next/providers/) | 定义消息渠道扩展契约，负责账号校验、消息渲染和实际发送 | Core 只面向 SPI；内置 14 个 Provider（HTTP 及 13 个标准渠道），另有 [CMPP/SMGP/SGIP/SMPP 独立签名插件](next/plugins/) |
 | [Service](next/service/) | 提供配置、调度、运行控制、Secret、Artifact、审计、REST/SSE、OpenAPI 和 Agent 控制面 | 可前台运行或安装为 Linux systemd、macOS launchd、Windows Service；本机模式可内嵌 Core Engine |
 | [Agent](next/agent/) | 在独立主机接收 Lease，使用 Core Engine 执行任务并回传事件、结果和 Artifact | 可独立安装，通过 gRPC 主动连接 Service；本机内嵌执行时不需要 Agent |
 | [Remote Java SDK](next/sdk/sdk-java/) | 让 Java 应用通过强类型客户端调用远程 Service API | 已实现；只依赖公开的 `service-api` 契约，不依赖 Core、Engine 或具体 Provider |
@@ -99,11 +135,13 @@ Next 的长期定位是由用户自行下载、安装、部署和运维的开源
 
 当前典型调用关系为：`WebUI / Desktop UI / Remote Java SDK → Service API → Service → 内嵌 Core Engine`；远程执行时则由 `Service → Agent → Core Engine → Provider` 完成发送。进程内集成使用 `业务 Java 应用 → Embedded Java SDK → Core Engine → Provider`，不经过 Service。
 
-第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.5.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.5.0) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.5.0/SHA256SUMS) 校验完整性。
+第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.5.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.5.0) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.0/SHA256SUMS) 校验完整性。
 
 - [Next 项目说明](next/README.md)
 - [产品目标、边界与路线图](next/docs/product-scope-and-roadmap.md)
 - [Next 内置 Provider 指南](next/docs/provider-guide.md)
+- [Classic / Next 渠道兼容矩阵](next/docs/classic-next-channel-matrix.md)
+- [生产可靠性与回执](next/docs/production-reliability.md)
 - [架构与概要设计](next/docs/architecture-and-high-level-design.md)
 - [详细设计](next/docs/detailed-design.md)
 - [部署与运维](next/docs/deployment-and-operations.md)

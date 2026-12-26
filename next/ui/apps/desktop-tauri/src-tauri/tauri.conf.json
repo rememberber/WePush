@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WePush Next",
+  "version": "1.7.0",
+  "identifier": "com.fangxuele.wepush.next.tauri",
+  "build": {
+    "frontendDist": "../generated/web"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:18990; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "../generated/resources/backend/": "backend/",
+      "../generated/resources/ai/": "ai/",
+      "../generated/resources/wepush-next-package.json": "wepush-next-package.json",
+      "../generated/resources/LICENSE.txt": "LICENSE.txt",
+      "../generated/resources/UNSIGNED-NOTICE.md": "UNSIGNED-NOTICE.md",
+      "../generated/resources/SECURITY.md": "SECURITY.md",
+      "../generated/resources/THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
+    "macOS": { "signingIdentity": "-" }
+  }
+}

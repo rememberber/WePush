@@ -11,7 +11,7 @@ class DesktopCorsConfiguration implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
-                .allowedOrigins(DESKTOP_ORIGIN)
+                .allowedOrigins(DESKTOP_ORIGIN, "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID")
                 .exposedHeaders("Location", "ETag", "Retry-After")

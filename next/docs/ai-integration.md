@@ -11,7 +11,7 @@ MCP 桥接器由 AI 客户端通过 stdio 启动，再调用用户自己的 WePu
 3. 点击 **一键接入 Codex**，安装 MCP 和 Skill；或点击 **仅安装 Skill**。
 4. 重新连接 Codex 的 MCP，必要时重启 Codex。可以说：“用 WePush 列出已有任务，并对我选择的任务执行 Dry Run。”
 
-桌面安装使用随 Desktop 提供的 Electron Node Runtime，无需另外安装 Node.js 或 Codex CLI。安装的 MCP 指向该 Desktop 可执行文件，移动或卸载 Desktop 后需要重新安装接入。
+1.7.0 Tauri 桌面接入需要本机 Node.js 24+，普通推送不需要 Node.js；移动或卸载 Desktop 后需要重新安装接入。
 
 安装器会在 `~/.agents/skills/wepush` 写入 Skill、独立工具脚本和连接信息。Codex MCP 配置写入 `$CODEX_HOME/config.toml`，未设置时使用 `~/.codex/config.toml`；修改前保留同目录 `.wepush-<id>.bak` 备份。重复安装仅更新自己的配置块，保留其他 MCP、模型设置及注释。如果已有同名手动配置或自定义 Skill，安装会报告冲突并保留原文件。
 
@@ -84,3 +84,7 @@ printf '%s' '{}' | ./scripts/wepush-ai.sh call wepush_system_info
 实现接入格式参考 [Codex MCP 文档](https://developers.openai.com/codex/mcp)、[Codex Skills 文档](https://developers.openai.com/codex/skills)和 [MCP stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。
 
 开发验证：在 `next/ui` 运行 `pnpm check` 和 `pnpm --filter @wepush-next/web e2e`。构建 Service JAR 后，可运行 `pnpm --filter @wepush-next/ai-integration test:service`；该测试创建临时数据库和仅本机可达的 Service，通过 MCP 验证认证、Schema、草稿、发送预览、幂等 Dry Run 与结果，结束后清理，不实际投递消息。
+
+### Tauri 1.7.0
+
+Tauri 不再捆绑 Electron Node Runtime。正常推送不依赖 Node；使用一键安装 MCP/Skill 时须本机提供 Node.js 24+，未安装会给出明确提示。安装后若移动应用或 AI 脚本目录，需要重新安装接入。

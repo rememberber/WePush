@@ -11,3 +11,28 @@ groups:
         for: 2m
         labels: { severity: warning }
         annotations: { summary: "No WePush Next targets discovered" }
+      - alert: WePushMetricsStale
+        expr: wepush_metrics_valid == 0 or (time() - wepush_metrics_sample_epoch_seconds > 180)
+        for: 3m
+        labels: { severity: warning }
+        annotations: { summary: "WePush aggregate metrics stale; check database" }
+      - alert: WePushRunBacklog
+        expr: wepush_runs_backlog > 100 and wepush_metrics_valid == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "WePush queued or recovering runs exceed 100" }
+      - alert: WePushUnknownItems
+        expr: wepush_items_unknown_recent > 0 and wepush_metrics_valid == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Submission outcome unknown; reconcile before retry" }
+      - alert: WePushRecentFailureRate
+        expr: (wepush_items_failed_recent / clamp_min(wepush_items_failed_recent + wepush_items_succeeded_recent + wepush_items_unknown_recent, 1)) > 0.1 and (wepush_items_failed_recent + wepush_items_succeeded_recent + wepush_items_unknown_recent > 20) and wepush_metrics_valid == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "More than 10% of recent production items failed" }
+      - alert: WePushAgentOffline
+        expr: wepush_agents_offline > 0 and wepush_metrics_valid == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "One or more registered agents are offline" }

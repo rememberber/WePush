@@ -19,6 +19,8 @@ import { ApiDocsPage } from "./api-docs-page";
 import { SettingsPage } from "./settings-page";
 import { ComingSoon, initialTheme, Icon } from "./feature-shared";
 
+export type { WePushDesktopBridge } from "./desktop-bridge";
+
 export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   const client = useMemo(() => new WePushClient(apiBaseUrl), [apiBaseUrl]);
   const [credentialReady, setCredentialReady] = useState(() => !window.wepushDesktop);
@@ -131,7 +133,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   }, [credentialReady, refresh, activePage]);
 
   return (
-    <div className="app-shell" data-desktop-platform={window.wepushDesktop?.platform ?? "web"}>
+    <div className="app-shell" data-desktop-platform={window.wepushDesktop?.platform ?? "web"} data-desktop-runtime={window.wepushDesktop?.runtime ?? (window.wepushDesktop ? "electron" : "web")}>
       <Sidebar activePage={activePage} onNavigate={navigate} connected={!connectionError && Boolean(system)}
         system={system} workspaces={workspaces} workspaceId={workspaceId} onWorkspaceChange={setWorkspaceId}
         activeRuns={overview?.activeRuns ?? 0} serviceHost={serviceDisplayHost(client.baseUrl)} globalAdmin={Boolean(session?.systemAdministrator)} workspaceAdmin={canManageWorkspace} />
@@ -145,6 +147,8 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
         <main className="app-content">
           {activePage === "overview" ? (
             <Overview
+              client={client}
+              canWrite={Boolean(session && (session.systemAdministrator || session.workspaces.some((item) => item.id === workspaceId && item.role !== "VIEWER")))}
               system={system}
               providers={providers}
               agents={agents}
@@ -162,7 +166,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
           {activePage === "messages" ? <MessagesPage key={workspaceId} client={client} workspaceId={workspaceId} providers={providers} /> : null}
           {activePage === "audiences" ? <AudiencesPage key={workspaceId} client={client} workspaceId={workspaceId} /> : null}
           {activePage === "jobs" ? <JobsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
-          {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
+          {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} canCheckReceipt={Boolean(session && (session.systemAdministrator || session.workspaces.some(item => item.id === workspaceId && ["ADMIN", "OPERATOR"].includes(item.role))))} /> : null}
           {activePage === "agents" ? (session?.systemAdministrator ? <AgentsPage client={client} /> : <div className="page"><EmptyState icon={<Icon name="agent" />} title="仅系统管理员可管理 Agents" description="请在设置中切换具有相应权限的身份。" /></div>) : null}
           {activePage === "docs" ? <ApiDocsPage client={client} /> : null}
           {activePage === "migration" ? (canManageWorkspace ? <ClassicMigrationPage key={workspaceId} client={client} workspaceId={workspaceId} /> : <div className="page"><EmptyState icon={<Icon name="task" />} title="迁移需要 Workspace 管理员权限" description="请在设置中切换身份或选择有权限的工作区。" /></div>) : null}

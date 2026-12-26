@@ -1,0 +1,14 @@
+{
+  "name": "@wepush-next/desktop-tauri",
+  "version": "1.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:desktop": "pnpm --filter @wepush-next/web build && node scripts/stage.mjs",
+    "dev": "pnpm prepare:desktop && tauri dev",
+    "build:native": "pnpm prepare:desktop && tauri build --no-bundle",
+    "package": "pnpm prepare:desktop && node scripts/package.mjs",
+    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml --locked"
+  },
+  "devDependencies": {"@tauri-apps/cli": "2.13.1"}
+}

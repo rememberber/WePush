@@ -6,9 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       duration_seconds:
-        description: Duration of each matrix cell in seconds
+        description: Hosted runner soak duration (5 minutes or 1 hour); 24h use documented isolated local command
         required: false
-        default: '300'
+        default: '3600'
+        type: choice
+        options: ['300', '3600']
 
 permissions:
   contents: read
@@ -17,6 +19,7 @@ jobs:
   standalone-soak:
     name: ${{ matrix.database }} / Java ${{ matrix.java }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +44,7 @@ jobs:
       WEPUSH_TEST_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/wepush
       WEPUSH_TEST_POSTGRES_USERNAME: wepush
       WEPUSH_TEST_POSTGRES_PASSWORD: wepush-test
-      SOAK_SECONDS: ${{ inputs.duration_seconds || '300' }}
+      SOAK_SECONDS: ${{ inputs.duration_seconds || '3600' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
