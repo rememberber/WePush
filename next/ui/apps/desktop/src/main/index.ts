@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { installAiIntegration } from "./ai-integration.js";
 import { PortableService } from "./portable-service.js";
+import { UpdateManager, startInstaller, type InstallPlan } from "./update-manager.js";
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const developmentUrl = process.env.WEPUSH_UI_URL ?? "http://127.0.0.1:5173";
@@ -22,6 +23,9 @@ const executeFile = promisify(execFile);
 const serviceName = "WePushNextService";
 const serviceLabel = "com.fangxuele.wepush-next.service";
 let portable: PortableService;
+let updater: UpdateManager;
+let pendingInstall: InstallPlan | undefined;
+let updateConfirming = false;
 let shutdownComplete = false;
 let shutdownStarted = false;
 
@@ -99,6 +103,18 @@ async function createWindow(): Promise<void> {
   } else {
     await window.loadURL(developmentUrl);
   }
+  const updateToken = process.argv.find((argument) => /^--wepush-update-ready=[a-f0-9-]{36}$/.test(argument))?.split("=")[1];
+  if (updateToken && app.isPackaged) {
+    let rendered = false;
+    for (let attempt = 0; attempt < 20 && !rendered; attempt++) {
+      rendered = await window.webContents.executeJavaScript("Boolean(document.querySelector('#root')?.textContent?.includes('WePush'))") as boolean;
+      if (!rendered) await new Promise((done) => setTimeout(done, 250));
+    }
+    if (!rendered) throw new Error("Updated desktop renderer failed to initialize");
+    const updatesRoot = join(app.getPath("userData"), "updates");
+    await mkdir(updatesRoot, { recursive: true, mode: 0o700 });
+    await writeFile(join(updatesRoot, "ready-" + updateToken), "ready", { mode: 0o600 });
+  }
   if (process.env.WEPUSH_DESKTOP_SMOKE_TEST === "true") {
     const rendered = await window.webContents.executeJavaScript(
       "Boolean(document.querySelector('#root')?.textContent?.includes('WePush'))",
@@ -126,6 +142,34 @@ function registerIpcHandlers(): void {
       return handler(...args);
     };
 
+  ipcMain.handle("wepush:update:state", trusted(() => updater.refreshState()));
+  ipcMain.handle("wepush:update:preferences", trusted((preferences: unknown) => updater.setPreferences(preferences)));
+  ipcMain.handle("wepush:update:check", trusted(() => updater.check()));
+  ipcMain.handle("wepush:update:download", trusted(() => updater.download()));
+  ipcMain.handle("wepush:update:reveal", trusted(() => {
+    const path = updater.archivePath();
+    if (path) shell.showItemInFolder(path);
+  }));
+  ipcMain.handle("wepush:update:install", trusted(async () => {
+    if (pendingInstall || updateConfirming || updater.getState().status !== "ready") return updater.getState();
+    updateConfirming = true;
+    try {
+      const response = await dialog.showMessageBox({
+        type: "question", title: "安装 WePush Next 更新", buttons: ["稍后", "退出并更新"], defaultId: 0, cancelId: 0,
+        message: "安装新版本并重新启动 Desktop？",
+        detail: "请先完成正在执行的任务并保存编辑内容。Desktop 启动的便携后端将安全关停。应用目录会备份；用户数据、Token、已安装的系统服务以及远程服务器不会被替换。",
+      });
+      if (response.response !== 1 || pendingInstall) return updater.getState();
+      try {
+        pendingInstall = await updater.prepareInstall();
+        app.quit();
+      } catch (error) {
+        updater.installationFailed((error instanceof Error ? error.message : String(error)) +
+          (updater.archivePath() ? "；可打开已校验的下载包进行手动更新。" : "；请重新下载。"));
+      }
+      return updater.getState();
+    } finally { updateConfirming = false; }
+  }));
   ipcMain.handle("wepush:token:load", trusted(async () => loadToken()));
   ipcMain.handle("wepush:ai:install", trusted(installAiIntegration));
   ipcMain.handle("wepush:token:save", trusted(async (token: string) => saveToken(token)));
@@ -353,7 +397,17 @@ function powerShellString(value: string): string { return value.replaceAll("'", 
 function appleScriptString(value: string): string { return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"'); }
 function firstLines(value: string, count: number): string { return value.split(/\r?\n/).slice(0, count).join("\n"); }
 
+const instanceLock = app.requestSingleInstanceLock();
+if (!instanceLock) app.quit();
+app.on("second-instance", () => {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window) { if (window.isMinimized()) window.restore(); window.focus(); }
+});
 app.whenReady().then(async () => {
+  if (!instanceLock) return;
+  updater = new UpdateManager({ version: app.getVersion(), packaged: app.isPackaged, resources: process.resourcesPath,
+    userData: app.getPath("userData"), platform: process.platform, arch: process.arch });
+  await updater.initialize();
   portable = new PortableService(app.getPath("userData"), join(process.resourcesPath, "backend"), rendererRoot);
   registerIpcHandlers();
   if (app.isPackaged) {
@@ -384,14 +438,31 @@ app.whenReady().then(async () => {
 app.on("before-quit", (event) => {
   if (!portable || shutdownComplete) return;
   event.preventDefault();
+  if (updateConfirming && !pendingInstall) return;
   if (shutdownStarted) return;
   shutdownStarted = true;
-  void portable.shutdown().then((result) => {
+  void portable.shutdown().then(async (result) => {
     if (!result.ok) {
       shutdownStarted = false;
+      if (pendingInstall) {
+        await rm(pendingInstall.helperDir, { recursive: true, force: true }).catch(() => undefined);
+        pendingInstall = undefined;
+        updater.installationFailed(result.message);
+      }
       dialog.showErrorBox("WePush Next Service", result.message);
       return;
     }
+    if (pendingInstall) {
+      try { await startInstaller(pendingInstall); }
+      catch (error) {
+        await rm(pendingInstall.helperDir, { recursive: true, force: true }).catch(() => undefined);
+        pendingInstall = undefined; shutdownStarted = false; portable.cancelShutdown();
+        updater.installationFailed(error instanceof Error ? error.message : String(error));
+        dialog.showErrorBox("WePush Next 更新", "无法启动更新助手，原程序未替换。");
+        return;
+      }
+    }
+    updater?.dispose();
     shutdownComplete = true;
     app.quit();
   });

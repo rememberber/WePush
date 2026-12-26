@@ -206,6 +206,8 @@ export class PortableService {
     return portableResult(false, "Service 仍在关闭中，不会强制终止正在处理的任务。");
   }
 
+  cancelShutdown(): void { this.quitting = false; }
+
   async shutdown(): Promise<Result> {
     this.quitting = true;
     while (this.busy && !this.child) await delay(100);

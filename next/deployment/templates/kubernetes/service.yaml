@@ -38,7 +38,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: service
-          image: ghcr.io/rememberber/wepush-next-service:1.3.2
+          image: ghcr.io/rememberber/wepush-next-service:1.3.3
           ports:
             - { name: http, containerPort: 18990 }
             - { name: agent-grpc, containerPort: 19090 }

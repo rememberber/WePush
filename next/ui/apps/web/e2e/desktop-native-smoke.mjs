@@ -63,6 +63,46 @@ async function launchDesktop() {
   assert.equal(await realpath(initial.portable.root), await realpath(join(actual.resources, "backend")),
     "Refusing to test an external backend rather than the packaged backend");
   await expect(page.getByText("Service 未连接", { exact: true })).toBeVisible({ timeout: 30_000 });
+  if (process.platform === "darwin") {
+    const windowState = await desktop.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return { movable: window.isMovable(), resizable: window.isResizable(), bounds: window.getBounds() };
+    });
+    assert.ok(windowState.movable && windowState.resizable);
+    const verifyRegions = async () => {
+      const regions = await page.evaluate(() => {
+        const property = (selector) => getComputedStyle(document.querySelector(selector)).getPropertyValue("app-region");
+        return { topbar: property(".topbar"), brand: property(".brand-row"), safe: property(".sidebar-window-drag"),
+          back: property(".history-controls button"), search: property(".command-button"),
+          theme: property(".theme-toggle"), status: property(".connection-pill"), sidebar: property(".sidebar"),
+          safeWidth: document.querySelector(".sidebar-window-drag").getBoundingClientRect().width };
+      });
+      assert.deepEqual({ ...regions, safeWidth: undefined }, { topbar: "drag", brand: "drag", safe: "drag",
+        back: "no-drag", search: "no-drag", theme: "no-drag", status: "no-drag", sidebar: "none", safeWidth: undefined });
+      assert.ok(regions.safeWidth > 0, "macOS traffic-light safe strip must leave usable draggable area");
+    };
+    await verifyRegions();
+    // Exercise actual Electron controls while preserving the rest of the business smoke.
+    const theme = await page.locator("html").getAttribute("data-theme");
+    await page.locator(".theme-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme === "dark" ? "light" : "dark");
+    await page.locator(".theme-toggle").click();
+    await page.getByRole("button", { name: "搜索或跳转" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+    await nav("设置").click();
+    await page.getByRole("button", { name: "后退", exact: true }).click();
+    await expect(nav("总览")).toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: "前进", exact: true }).click();
+    await expect(nav("设置")).toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: "后退", exact: true }).click();
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700));
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(1000);
+    await verifyRegions();
+    await desktop.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), windowState.bounds);
+    console.log("macOS native titlebar: drag and no-drag regions, navigation, theme, search, compact window passed");
+  }
 }
 
 async function startPortable() {

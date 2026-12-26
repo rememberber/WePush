@@ -17,7 +17,6 @@ import {
   type SystemInfo,
   type Workspace,
   type WorkspacePolicy,
-  type VersionCheck,
   type RunOverview,
   type AudienceImport,
   type LiveConfirmation,
@@ -26,12 +25,14 @@ import {
 import { defaultsForSchema, SchemaForm, type JsonSchema } from "@wepush-next/schema-renderer";
 import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
 import { AiIntegrationPanel, type AiIntegrationBridge } from "./ai-integration";
+import { useProductUpdates, ProductUpdatePanel, UpdateNotice, type DesktopUpdateBridge, type ProductUpdates } from "./updates";
 
 interface DesktopCommandResult { ok: boolean; message: string; output: string; name?: string }
 interface DesktopServiceStatus { installed: boolean; running: boolean; platform: string; detail: string;
   portable?: { available: boolean; owned: boolean; root?: string; running: boolean; detail: string } }
 interface WePushDesktopBridge {
   ai?: AiIntegrationBridge;
+  updates?: DesktopUpdateBridge;
   platform: string;
   versions: { chrome: string; electron: string };
   token: { load(): Promise<string>; save(token: string): Promise<void>; clear(): Promise<void> };
@@ -131,6 +132,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string>();
   const refreshSequence = useRef(0);
+  const updates = useProductUpdates(client, window.wepushDesktop?.updates, credentialReady && Boolean(system) && !connectionError);
   const [theme, setTheme] = useState<"light" | "dark">(() => initialTheme());
 
   useEffect(() => {
@@ -203,6 +205,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
           onOpenCommand={() => setCommandOpen(true)}
           canBack={navigationHistory.index > 0} canForward={navigationHistory.index < navigationHistory.pages.length - 1}
           onBack={() => historyStep(-1)} onForward={() => historyStep(1)} />
+        <UpdateNotice updates={updates} onSettings={() => navigate("settings")} />
         <main className="app-content">
           {activePage === "overview" ? (
             <Overview
@@ -225,7 +228,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
           {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={navigate} /> : null}
           {activePage === "agents" ? <AgentsPage client={client} /> : null}
           {activePage === "docs" ? <ApiDocsPage client={client} /> : null}
-          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} /> : null}
+          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} updates={updates} /> : null}
           {!implementedPages.includes(activePage) ? (
             <ComingSoon page={activePage} onNavigate={navigate} />
           ) : null}
@@ -248,8 +251,9 @@ function Sidebar({ activePage, onNavigate, connected, system, workspaces, worksp
   const selected = workspaces.find((workspace) => workspace.id === workspaceId);
   return (
     <aside className="sidebar">
+      {window.wepushDesktop?.platform === "darwin" ? <div className="sidebar-window-drag" aria-hidden="true" /> : null}
       <div className="brand-row">
-        <img className="brand-mark" src="/brand/wepush-logo.png" alt="WePush Logo" width="30" height="30" />
+        <img className="brand-mark" src="/brand/wepush-logo.png" alt="WePush Logo" width="30" height="30" draggable={false} />
         <span>WePush</span>
         <Badge tone="neutral">Next</Badge>
       </div>
@@ -1542,7 +1546,7 @@ function LocalServiceSetup({ onChanged }: { onChanged: () => void }) {
   </section>;
 }
 
-function SettingsPage({ client, workspaceId, onServiceChanged }: { client: WePushClient; workspaceId: string; onServiceChanged: () => void }) {
+function SettingsPage({ client, workspaceId, onServiceChanged, updates }: { client: WePushClient; workspaceId: string; onServiceChanged: () => void; updates: ProductUpdates }) {
   const [token, setToken] = useState(() => { try { return sessionStorage.getItem("wepush.apiToken") ?? ""; } catch { return ""; } });
   const [tokens, setTokens] = useState<ApiTokenSummary[]>([]);
   const [audits, setAudits] = useState<AuditEvent[]>([]);
@@ -1554,7 +1558,6 @@ function SettingsPage({ client, workspaceId, onServiceChanged }: { client: WePus
   const [auditCursor, setAuditCursor] = useState<string>();
   const [policy, setPolicy] = useState<WorkspacePolicy>();
   const [policyBusy, setPolicyBusy] = useState(false);
-  const [versionCheck, setVersionCheck] = useState<VersionCheck>();
   const [systemOperationBusy, setSystemOperationBusy] = useState(false);
   const desktop = window.wepushDesktop;
 
@@ -1636,13 +1639,6 @@ function SettingsPage({ client, workspaceId, onServiceChanged }: { client: WePus
     } finally { setPolicyBusy(false); }
   }
 
-  async function checkVersion() {
-    setSystemOperationBusy(true);
-    try { setVersionCheck(await client.versionCheck()); setError(undefined); }
-    catch (nextError) { setError(nextError instanceof Error ? nextError.message : "版本检查失败"); }
-    finally { setSystemOperationBusy(false); }
-  }
-
   async function createDiagnosticBundle() {
     setSystemOperationBusy(true);
     try {
@@ -1688,16 +1684,11 @@ function SettingsPage({ client, workspaceId, onServiceChanged }: { client: WePus
       </> : <div className="loading-row"><Spinner />加载 Workspace 策略…</div>}
     </section>
     <section className="panel recent-panel">
-      <PanelHeader title="诊断与版本" description="诊断包固定脱敏；版本检查仅在点击时访问发行服务，不后台运行、不上传遥测。" />
+      <PanelHeader title="版本更新" description="仅检查 WePush Next 稳定版。自动检查需启用，不上传遥测。" />
+      <ProductUpdatePanel updates={updates} />
       <div className="form-actions operations-actions">
         <Button disabled={systemOperationBusy} onClick={() => void createDiagnosticBundle()}>下载脱敏诊断包</Button>
-        <Button disabled={systemOperationBusy} onClick={() => void checkVersion()}>手动检查版本</Button>
       </div>
-      {versionCheck ? <div className={versionCheck.successful ? "inline-success" : "inline-error"} role="status">
-        {versionCheck.successful ? <>当前 {versionCheck.currentVersion} · 最新 {versionCheck.latestVersion || "未知"}
-          {versionCheck.updateAvailable && versionCheck.releaseUrl ? <> · <a href={versionCheck.releaseUrl} target="_blank" rel="noreferrer">查看发行版</a></> : " · 已是最新"}</>
-          : versionCheck.diagnostic}
-      </div> : null}
     </section>
     <LocalServiceSetup onChanged={() => { onServiceChanged(); void load(); }} />
     <section className="panel recent-panel"><PanelHeader title="API Tokens" description="Token 明文不会再次返回" action={<Button variant="ghost" onClick={() => void load()}>刷新</Button>} />

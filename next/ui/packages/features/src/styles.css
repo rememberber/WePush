@@ -677,8 +677,20 @@
 .service-setup-options a { color: var(--wp-text); text-decoration: underline; }
 
 /* Shared brand rhythm and native title-bar safe area. */
+/* macOS hiddenInset removes the system title bar. Restore continuous native drag
+   surfaces without intercepting the traffic lights or interactive controls. */
 .app-shell[data-desktop-platform="darwin"] .sidebar { padding-top: 36px; }
-.app-shell[data-desktop-platform="darwin"] .brand-row { -webkit-app-region: drag; }
+.app-shell[data-desktop-platform="darwin"] .sidebar-window-drag {
+  position: absolute; top: 0; left: 84px; right: 0; height: 36px;
+  -webkit-app-region: drag; app-region: drag; user-select: none;
+}
+.app-shell[data-desktop-platform="darwin"] :is(.brand-row, .topbar) {
+  -webkit-app-region: drag; app-region: drag; user-select: none;
+}
+.app-shell[data-desktop-platform="darwin"] .topbar :is(button, a, input, select, textarea, [role="button"], [contenteditable="true"], .connection-pill),
+.app-shell[data-desktop-platform="darwin"] .brand-row :is(button, a, input, select, textarea, [role="button"]) {
+  -webkit-app-region: no-drag; app-region: no-drag;
+}
 .wrapper, .page-heading > div, .workspace-switcher > span, .topbar-title { min-width: 0; }
 .workspace-switcher { position: relative; cursor: default; align-items: center; }
 .workspace-switcher select { min-width: 0; max-width: 82px; cursor: pointer; }
@@ -744,3 +756,17 @@
   .runs-list-panel, .run-detail-panel, .composer-panel, .resource-list-panel { min-height: 0; }
   .api-path-input { min-width: 0; }
 }
+
+/* Product updater: unobtrusive notice, same theme tokens as the rest of the shell. */
+.update-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 24px; border-bottom: 1px solid var(--wp-border); flex-wrap: wrap; }
+.update-notice > div, .update-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.product-update-panel { display: grid; gap: 12px; margin-bottom: 12px; }
+.product-update-panel p { margin: 0; }
+.update-preferences { display: grid; gap: 8px; }
+.update-preferences label { display: flex; align-items: center; gap: 8px; }
+.update-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.update-state small, .update-state progress, .update-state details, .update-state p { flex-basis: 100%; }
+.update-state pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.update-state small, .update-state p { overflow-wrap: anywhere; }
+.update-state details summary, .product-update-panel details summary { cursor: pointer; }
+.update-help { opacity: .8; font-size: 12px; }

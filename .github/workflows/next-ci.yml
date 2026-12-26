@@ -168,6 +168,9 @@ jobs:
       - name: Verify AI installer on this platform
         working-directory: next/ui
         run: pnpm --filter @wepush-next/ai-integration test
+      - name: Verify native update and rollback helper
+        working-directory: next/ui
+        run: pnpm --filter @wepush-next/desktop test
       - name: Package native Desktop shell
         working-directory: next/ui
         run: pnpm --filter @wepush-next/desktop package
@@ -356,3 +359,7 @@ jobs:
         working-directory: next/ui
         run: pnpm --filter @wepush-next/desktop package
       - uses: ./.github/actions/next-native-smoke
+      - name: Verify native macOS update end to end
+        if: runner.os == 'macOS'
+        working-directory: next/ui/apps/web
+        run: node e2e/desktop-update-macos-smoke.mjs

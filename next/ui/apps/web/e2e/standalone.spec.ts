@@ -9,6 +9,8 @@ test.beforeEach(async ({ page }) => {
 test("loads the self-hosted workspace, discovers Providers and keeps browser tokens session-only", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("开始使用 WePush Next")).toBeVisible();
+  await expect(page.locator(".sidebar-window-drag")).toHaveCount(0);
+  expect(await page.locator(".topbar").evaluate((element) => getComputedStyle(element).getPropertyValue("app-region"))).not.toBe("drag");
   await expect(page.getByText("Service 已连接")).toBeVisible();
   await expect(page.getByText("Standalone", { exact: true })).toBeVisible();
 
@@ -128,4 +130,74 @@ test("uses Classic branding and real keyboard page navigation in a narrow dark v
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
+test("Web update checking is opt-in, shows stable Service update, and never installs from the browser", async ({ page }) => {
+  let checks = 0;
+  await page.route("**/api/v1/system/version-check", async (route) => {
+    checks += 1;
+    await route.fulfill({ json: { successful: true, currentVersion: "1.3.2", latestVersion: "1.3.3",
+      updateAvailable: true, releaseUrl: "https://github.com/rememberber/WePush/releases/tag/next-v1.3.3",
+      checkedAt: now, diagnostic: "" } });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Service 已连接")).toBeVisible();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const checkbox = page.getByLabel("自动检查 Service 新版本（每 24 小时）");
+  await expect(checkbox).not.toBeChecked();
+  expect(checks).toBe(0);
+  await checkbox.check();
+  await expect(page.locator(".update-notice")).toContainText("Next 1.3.3");
+  await expect(page.getByRole("link", { name: "查看发行版及下载" })).toHaveAttribute("href", /next-v1\.3\.3$/);
+  await expect(page.getByRole("button", { name: "退出并自动安装" })).toHaveCount(0);
+  expect(checks).toBe(1);
+  await page.reload();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(checkbox).toBeChecked();
+  await expect.poll(() => checks).toBe(2);
+  await checkbox.uncheck();
+  await page.reload();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(checkbox).not.toBeChecked();
+  expect(checks).toBe(2);
+});
+
+test("Desktop update UI works with Service offline, reports download progress and requires explicit install action", async ({ page }) => {
+  await page.route("**/api/v1/**", (route) => route.abort());
+  await page.addInitScript(() => {
+    const app = window as unknown as { wepushDesktop: unknown; installs: number };
+    app.installs = 0;
+    let state = { currentVersion: "1.3.2", latestVersion: "1.3.3",
+      status: "idle", preferences: { autoCheck: false, autoDownload: false }, supported: true,
+      fileName: "wepush-next-desktop-1.3.3-macos-arm64.zip", percent: 0,
+      releaseUrl: "https://github.com/rememberber/WePush/releases/tag/next-v1.3.3" };
+    app.wepushDesktop = {
+      platform: "darwin", versions: { chrome: "test", electron: "test" },
+      token: { load: async () => "", save: async () => {}, clear: async () => {} },
+      service: { status: async () => ({ installed: false, running: false, platform: "darwin", detail: "offline" }) },
+      updates: {
+        state: async () => ({ ...state }),
+        preferences: async (preferences: typeof state.preferences) => (state = { ...state, preferences, status: "available" }),
+        check: async () => (state = { ...state, status: "available" }),
+        download: async () => {
+          state = { ...state, status: "downloading", percent: 45 };
+          await new Promise((done) => setTimeout(done, 1400));
+          return (state = { ...state, status: "ready", percent: 100 });
+        },
+        install: async () => { app.installs += 1; return state; },
+        reveal: async () => {},
+      },
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(page.getByRole("button", { name: "检查 Desktop 更新" })).toBeEnabled();
+  await page.getByRole("button", { name: "检查 Desktop 更新" }).click();
+  await expect(page.locator(".update-notice")).toContainText("Next 1.3.3");
+  await page.getByRole("button", { name: "下载更新", exact: true }).click();
+  await expect(page.getByRole("progressbar", { name: "更新下载进度" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "退出并自动安装" })).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as { installs: number }).installs)).toBe(0);
+  await page.getByRole("button", { name: "退出并自动安装" }).click();
+  expect(await page.evaluate(() => (window as unknown as { installs: number }).installs)).toBe(1);
 });

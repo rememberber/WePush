@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -18,11 +19,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /** Manual operations that intentionally avoid secrets, recipient data, and provider payloads. */
 final class SystemOperationsService {
+    private static final Pattern STABLE_VERSION = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
     private static final List<String> SAFE_CONFIGURATION_KEYS = List.of(
             "wepush.mode", "wepush.execution.mode", "wepush.database.kind",
             "wepush.artifact.kind", "wepush.artifact.environment", "server.address", "server.port");
@@ -86,12 +89,20 @@ final class SystemOperationsService {
         }
     }
 
-    VersionCheck versionCheck(String currentVersion) {
+    private VersionCheck cachedVersionCheck;
+    synchronized VersionCheck versionCheck(String currentVersion) {
+        if (cachedVersionCheck != null && cachedVersionCheck.currentVersion().equals(currentVersion)
+                && cachedVersionCheck.checkedAt().plusSeconds(60).isAfter(Instant.now())) return cachedVersionCheck;
+        cachedVersionCheck = fetchVersionCheck(currentVersion);
+        return cachedVersionCheck;
+    }
+
+    private VersionCheck fetchVersionCheck(String currentVersion) {
         Instant checkedAt = Instant.now();
         try {
             HttpRequest request = HttpRequest.newBuilder(releasesUri).timeout(Duration.ofSeconds(10))
                     .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "WePush-Next-manual-version-check")
+                    .header("User-Agent", "WePush-Next-version-check")
                     .GET().build();
             HttpResponse<String> response = http.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -169,8 +180,7 @@ final class SystemOperationsService {
         String normalized = version.strip();
         if (normalized.startsWith("next-v")) normalized = normalized.substring(6);
         if (normalized.startsWith("v")) normalized = normalized.substring(1);
-        int suffix = normalized.indexOf('-');
-        return suffix < 0 ? normalized : normalized.substring(0, suffix);
+        return normalized;
     }
 
     static JsonNode selectNextStableRelease(JsonNode response) {
@@ -193,28 +203,23 @@ final class SystemOperationsService {
 
     private static boolean isNextStableRelease(JsonNode release) {
         return release.isObject()
-                && release.path("tag_name").asText("").startsWith("next-v")
+                && release.path("tag_name").asText("").matches("next-v" + STABLE_VERSION.pattern())
                 && !release.path("draft").asBoolean(false)
                 && !release.path("prerelease").asBoolean(false);
     }
 
-    private static boolean isNewer(String candidate, String current) {
-        int[] left = parts(candidate);
-        int[] right = parts(current);
+    static boolean isNewer(String candidate, String current) {
+        String[] left = candidate.split("-", 2);
+        String[] right = current.split("-", 2);
+        if (!STABLE_VERSION.matcher(left[0]).matches() || !STABLE_VERSION.matcher(right[0]).matches()) return false;
+        String[] l = left[0].split("\\.");
+        String[] r = right[0].split("\\.");
         for (int index = 0; index < 3; index++) {
-            if (left[index] != right[index]) return left[index] > right[index];
+            int order = new BigInteger(l[index]).compareTo(new BigInteger(r[index]));
+            if (order != 0) return order > 0;
         }
-        return false;
-    }
-
-    private static int[] parts(String version) {
-        String[] values = version.split("\\.");
-        int[] parsed = new int[3];
-        for (int index = 0; index < Math.min(values.length, parsed.length); index++) {
-            try { parsed[index] = Integer.parseInt(values[index]); }
-            catch (NumberFormatException ignored) { return new int[3]; }
-        }
-        return parsed;
+        // The stable version promotes a preview with the same major/minor/patch.
+        return left.length == 1 && right.length == 2;
     }
 
     record VersionCheck(boolean successful, String currentVersion, String latestVersion,

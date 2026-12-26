@@ -19,7 +19,7 @@ WePush 采用 Classic 与 Next 双轨发展。两条产品线彼此独立，允�
 | 产品线 | 当前定位 | 适合场景 | 入口 |
 | --- | --- | --- | --- |
 | WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 下载](https://gitee.com/zhoubochina/WePush/releases) |
-| WePush Next | `1.3.2` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.3.2 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.3.2) |
+| WePush Next | `1.3.3` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.3.3 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.3.3) |
 
 当前源码的 Classic 与 Next 均要求 JDK 25+ 构建；不含运行时的发行包及 Java SDK 要求 Java 25+。完整安装包内置 Java 25 运行时。
 
@@ -50,11 +50,14 @@ Classic 和 Next 均支持让 Codex 等 AI 助手使用 WePush。可一键安装
 
 ### WePush Next Stable
 
-Next 是位于 [`next/`](next/) 的完整新架构产品线，包含 Core Engine、Provider SPI、可安装 Service、远程 Agent、Remote/Embedded Java SDK、React WebUI 和 Electron Desktop。`1.3.2` 是兼容 `1.3.1` 的稳定 Patch 发行版，重点修复 UI/AI 依赖安全风险，统一三平台构建与原生回归门禁，并完善 Desktop 便携式 Service 安全关闭；保留既有品牌和使用体验。
+Next 是位于 [`next/`](next/) 的完整新架构产品线，包含 Core Engine、Provider SPI、可安装 Service、远程 Agent、Remote/Embedded Java SDK、React WebUI 和 Electron Desktop。`1.3.3` 是兼容 `1.3.2` 的稳定 Patch 发行版，新增 Desktop 自动检查、校验下载和一键安装更新，修复 macOS 标题栏拖拽，保留三平台安全及质量门禁。
 
 Next 的长期定位是由用户自行下载、安装、部署和运维的开源产品。项目不建设承载用户业务数据的官方公共 SaaS，不提供注册、计费、订阅或公共租户平台，也不规划云 KMS/Secret Manager 集成。用户可以在自己的环境中运行 Standalone，或自行搭建 Server/HA 和远程 Agent。
 
-#### `1.3.2` 重点更新
+#### `1.3.3` 重点更新
+
+- Desktop 支持可选每日自动检查与后台下载，校验后确认安装并重启；程序备份及启动失败回滚，不擅自更新远程 Service。旧版用户需先手动安装一次 1.3.3。
+- Web 提供可选 Service 版本检查；macOS 顶部及侧栏窗口拖拽区恢复，按钮保持正常交互。
 
 - 修复已知依赖安全告警，新增高危/严重审计门禁，统一 CI 与 Release 三平台 Runtime 构建和原生回归。
 - 便携式 Service 使用私有进程控制通道安全关停，Windows 不再以强制终止代替优雅关停。
@@ -77,13 +80,13 @@ Next 的长期定位是由用户自行下载、安装、部署和运维的开源
 | [Service](next/service/) | 提供配置、调度、运行控制、Secret、Artifact、审计、REST/SSE、OpenAPI 和 Agent 控制面 | 可前台运行或安装为 Linux systemd、macOS launchd、Windows Service；本机模式可内嵌 Core Engine |
 | [Agent](next/agent/) | 在独立主机接收 Lease，使用 Core Engine 执行任务并回传事件、结果和 Artifact | 可独立安装，通过 gRPC 主动连接 Service；本机内嵌执行时不需要 Agent |
 | [Remote Java SDK](next/sdk/sdk-java/) | 让 Java 应用通过强类型客户端调用远程 Service API | 已实现；只依赖公开的 `service-api` 契约，不依赖 Core、Engine 或具体 Provider |
-| [Embedded Java SDK](next/sdk/embedded-java/) | 让 Java 应用在自己的进程内直接装配 Core Engine 和选定 Provider，无需启动 Service | `1.3.2` Java SDK 附件包含 HTTP 与标准渠道 Provider；业务应用仍须显式选择 |
+| [Embedded Java SDK](next/sdk/embedded-java/) | 让 Java 应用在自己的进程内直接装配 Core Engine 和选定 Provider，无需启动 Service | `1.3.3` Java SDK 附件包含 HTTP 与标准渠道 Provider；业务应用仍须显式选择 |
 | [WebUI](next/ui/apps/web/) | 提供可视化配置、任务与调度、运行中心、Agent 观察和动态调试 API 文档 | TypeScript + Vite + React，可由 Service 直接托管，也可在开发环境独立运行 |
 | [Desktop UI](next/ui/apps/desktop/) | 提供与 WebUI 一致的桌面管理体验和安全 Electron 外壳 | 内置便携式 Service 与 Java Runtime（独立子进程），也可管理已安装系统 Service；使用系统安全存储保存 Token |
 
 当前典型调用关系为：`WebUI / Desktop UI / Remote Java SDK → Service API → Service → 内嵌 Core Engine`；远程执行时则由 `Service → Agent → Core Engine → Provider` 完成发送。进程内集成使用 `业务 Java 应用 → Embedded Java SDK → Core Engine → Provider`，不经过 Service。
 
-第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.3.2` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.3.2) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.3.2/SHA256SUMS) 校验完整性。
+第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.3.3` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.3.3) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.3.3/SHA256SUMS) 校验完整性。
 
 - [Next 项目说明](next/README.md)
 - [产品目标、边界与路线图](next/docs/product-scope-and-roadmap.md)
@@ -91,7 +94,7 @@ Next 的长期定位是由用户自行下载、安装、部署和运维的开源
 - [架构与概要设计](next/docs/architecture-and-high-level-design.md)
 - [详细设计](next/docs/detailed-design.md)
 - [部署与运维](next/docs/deployment-and-operations.md)
-- [`1.3.2` Release Notes](next/docs/releases/1.3.2.md)
+- [`1.3.3` Release Notes](next/docs/releases/1.3.3.md)
 - [`1.3.1` Release Notes](next/docs/releases/1.3.1.md)
 - [`1.3.0` Release Notes](next/docs/releases/1.3.0.md)
 - [`1.2.0` Release Notes](next/docs/releases/1.2.0.md)

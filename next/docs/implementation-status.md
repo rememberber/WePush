@@ -6,7 +6,7 @@
 
 ## 1. 里程碑结论
 
-`next/` 的当前稳定基线为 `1.3.2`：升级受影响 UI/AI 依赖，统一 CI/Release Runtime 构建和三平台真实业务回归，完善便携式 Service 私有控制通道关停；`1.3.1` 统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
+`next/` 的当前稳定基线为 `1.3.3`：新增 Desktop 可选自动检查、后台校验下载、一键更新和启动失败回滚，Web 可选 Service 自动检查，修复 macOS 原生窗口拖拽；`1.3.2` 升级受影响 UI/AI 依赖，统一 CI/Release Runtime 构建和三平台真实业务回归，完善便携式 Service 私有控制通道关停；`1.3.1` 统一 Classic 品牌素材、优化 Desktop/Web 交互、深浅色主题和窄屏布局，便携式后端提供同一套 WebUI；`1.3.0` 新增 Desktop 便携式 Service、首次安装与启动引导、金山云短信 Provider，并修复 Schema 406、断线状态、SSE 停机及首次钥匙串访问。在此前 `1.2.0` 基线上，在 `1.1.0` 的运营商签名插件、Workspace 资源治理、脱敏诊断、跨 Run 认证熔断、PostgreSQL 低延迟唤醒、Agent Presigned Multipart 与 WebUI 主题/可访问性之上，增加 Codex MCP/Skill 接入，并把 Java 运行基线升级到 25。数据库仍为 V17，REST/SSE 与 Agent 协议保持兼容。Classic 源码和构建保持不动；两条产品线不共享业务源码依赖，允许各自存在相似实现；Next 构建复用 Classic 的品牌静态素材。
 
 ```text
 React WebUI / Electron Desktop / Remote Java SDK
@@ -37,7 +37,7 @@ Standalone 默认是单 Service + SQLite + Local Artifact + Embedded Engine；Se
 | Core | Framework-free API、虚拟线程 Engine、并发/限速/重试/暂停/取消、流式 Result/Event/Artifact 端口 |
 | Provider | 独立 SPI；内置 HTTP、SMTP、飞书/钉钉/企微机器人、阿里云短信、微信系渠道；CMPP/SMGP/SGIP/SMPP 独立 Ed25519 签名插件；Schema、SecretRef、Dry Run、错误分类与端点约束 |
 | Agent | gRPC 双向流、Sequence/Fence Journal、磁盘 Event/Completion Outbox、重连恢复、Secret Envelope、Presigned Put/Multipart Artifact、Enrollment/轮换、TLS/mTLS |
-| Service | Spring Boot 4.1.1、SQLite/PostgreSQL、资源修订/分页、Workspace Policy、认证熔断、脱敏诊断、手动版本检查、Local/S3 Artifact、RBAC/审计/Scheduler、Agent HA Outbox、PostgreSQL 通知与跨实例 SSE 补偿 |
+| Service | Spring Boot 4.1.1、SQLite/PostgreSQL、资源修订/分页、Workspace Policy、认证熔断、脱敏诊断、手动及 Web 显式启用的自动版本检查、Local/S3 Artifact、RBAC/审计/Scheduler、Agent HA Outbox、PostgreSQL 通知与跨实例 SSE 补偿 |
 | Remote Java SDK | 只依赖公开 `service-api`；覆盖 System、Provider、Agent、Workspace Policy、资源生命周期/分页、Audience 上传、Run、Artifact、Schedule、Security、诊断、版本检查与认证熔断 |
 | Embedded Java SDK | Framework-free 进程内 Engine 门面；显式 Provider、SecretResolver、Result/Event/Artifact Sink，支持列表或流式 Recipient 与完整 RunHandle 控制 |
 | WebUI | TypeScript/Vite/React；资源编辑/修订、导入/确认/重发、总览/分页/调度、Security、Workspace Policy、诊断/版本/熔断管理、动态 Schema、API 调试、亮暗主题、低分辨率与可访问性、AI 助手安装器下载 |

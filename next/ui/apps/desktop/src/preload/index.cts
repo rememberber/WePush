@@ -6,6 +6,14 @@ contextBridge.exposeInMainWorld("wepushDesktop", Object.freeze({
     chrome: process.versions.chrome,
     electron: process.versions.electron,
   }),
+  updates: Object.freeze({
+    state: () => ipcRenderer.invoke("wepush:update:state"),
+    preferences: (preferences: { autoCheck: boolean; autoDownload: boolean }) => ipcRenderer.invoke("wepush:update:preferences", preferences),
+    check: () => ipcRenderer.invoke("wepush:update:check"),
+    download: () => ipcRenderer.invoke("wepush:update:download"),
+    install: () => ipcRenderer.invoke("wepush:update:install"),
+    reveal: () => ipcRenderer.invoke("wepush:update:reveal"),
+  }),
   token: Object.freeze({
     load: () => ipcRenderer.invoke("wepush:token:load") as Promise<string>,
     save: (token: string) => ipcRenderer.invoke("wepush:token:save", token) as Promise<void>,

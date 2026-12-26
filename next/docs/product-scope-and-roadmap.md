@@ -298,6 +298,12 @@ Classic 与 Next 可以复用业务需求、测试数据和验收经验，但不
 - 复用三平台 Runtime 打包流程，匹配 Temurin JDK 的 jmods；三平台真实 Desktop 端到端测试覆盖 Dry Run、CSV 下载、退出及持久化。
 - Desktop 自有便携后端通过私有 stdin 控制通道实现安全关停，保持 V17、API、Agent 和 Java 25 兼容边界。
 
+### 6.11 `1.3.3`：Desktop 安全更新和窗口交互
+
+- Desktop 与内置便携后端作为同一发行包更新；支持显式启用的每日检查和后台下载、SHA-256 校验、确认后安装、原版备份和启动失败恢复。Web 可选自动检查连接的 Service，独立 Server/Agent 仍由管理员升级。
+- 恢复 macOS 窗口标题与空白区拖拽，交互控件保持可点击；扩展三平台更新助手门禁和 Mac 真实原生更新回归。
+- 不新增数据库迁移或改变 REST/SSE、Provider SPI 与 Agent 协议。旧版本先手动安装一次 1.3.3。
+
 ## 7. 优先级规则
 
 后续任务使用以下顺序决策：

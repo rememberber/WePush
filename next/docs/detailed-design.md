@@ -2047,7 +2047,7 @@ Next CI 使用 `next/**` 路径过滤，Classic 和 Next 互不依赖对方构�
 - Desktop 和三平台 Service 安装。
 - PostgreSQL 18 HA、S3-compatible Artifact Store 和部署文档。
 
-当前进度：Patch `1.3.2` 统一三平台 Runtime/回归与安全门禁、完善便携关停；Patch `1.3.1` 统一品牌素材并优化 Desktop/Web 交互；Iteration 11（`1.3.0`）新增 Desktop 便携式启动及金山云短信；Iteration 10（`1.2.0`）已完成。`1.1.0` 的运营商插件、资源治理、诊断、熔断、PostgreSQL 通知、Multipart Artifact 和 WebUI 可访问性继续有效；`1.2.0` 增加 Codex MCP/Skill 接入，并将 Java 基线升级到 25，且不新增数据库迁移。具体版本边界见[产品路线图](product-scope-and-roadmap.md)和 [`1.2.0` Release Notes](releases/1.2.0.md)。
+当前进度：Patch `1.3.3` 提供显式启用的 Desktop/Web 版本检查、校验下载、安全安装回滚与原生拖拽修复；Patch `1.3.2` 统一三平台 Runtime/回归与安全门禁、完善便携关停；Patch `1.3.1` 统一品牌素材并优化 Desktop/Web 交互；Iteration 11（`1.3.0`）新增 Desktop 便携式启动及金山云短信；Iteration 10（`1.2.0`）已完成。`1.1.0` 的运营商插件、资源治理、诊断、熔断、PostgreSQL 通知、Multipart Artifact 和 WebUI 可访问性继续有效；`1.2.0` 增加 Codex MCP/Skill 接入，并将 Java 基线升级到 25，且不新增数据库迁移。具体版本边界见[产品路线图](product-scope-and-roadmap.md)和 [`1.2.0` Release Notes](releases/1.2.0.md)。
 
 ### 44.7 Iteration 7：日常使用闭环
 
