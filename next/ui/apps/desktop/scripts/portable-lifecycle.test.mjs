@@ -31,11 +31,11 @@ async function verifyPrivateKey(path) {
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-    "$acl = Get-Acl -LiteralPath $env:WEPUSH_TEST_KEY_PATH",
+    "$acl = [System.IO.File]::GetAccessControl($env:WEPUSH_TEST_KEY_PATH)",
     "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
     "if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or -not $acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid) { throw 'Restored key ACL is not owner-only' }",
   ].join("\n");
-  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+  await promisify(execFile)(join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
     { env: { ...process.env, WEPUSH_TEST_KEY_PATH: path }, windowsHide: true, timeout: 30_000 });
 }
 

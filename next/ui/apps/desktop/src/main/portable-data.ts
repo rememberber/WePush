@@ -94,15 +94,19 @@ async function protectWindowsPath(path: string, directory: boolean): Promise<voi
     "$ErrorActionPreference = 'Stop'",
     "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User",
     "$path = $env:WEPUSH_PRIVATE_COPY_PATH",
-    "$acl = Get-Acl -LiteralPath $path",
+    // Windows PowerShell launched from PowerShell 7 can inherit its incompatible
+    // PSModulePath; the .NET Framework filesystem APIs need no cmdlet modules.
+    "$directory = $env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1'",
+    "$sections = [System.Security.AccessControl.AccessControlSections]'Access,Owner,Group'",
+    "$acl = if ($directory) { [System.IO.Directory]::GetAccessControl($path, $sections) } else { [System.IO.File]::GetAccessControl($path, $sections) }",
     // Retain the existing descriptor's group and other metadata. Replace just
     // the DACL with a protected owner-only ACE and set the account as owner.
-    "$flags = if ($env:WEPUSH_PRIVATE_COPY_DIRECTORY -eq '1') { 'OICI' } else { '' }",
+    "$flags = if ($directory) { 'OICI' } else { '' }",
     "$sddl = 'D:P(A;' + $flags + ';FA;;;' + $sid.Value + ')'",
     "$acl.SetSecurityDescriptorSddlForm($sddl, [System.Security.AccessControl.AccessControlSections]::Access)",
     "$acl.SetOwner($sid)",
-    "Set-Acl -LiteralPath $path -AclObject $acl",
-    "$actual = Get-Acl -LiteralPath $path",
+    "if ($directory) { [System.IO.Directory]::SetAccessControl($path, $acl) } else { [System.IO.File]::SetAccessControl($path, $acl) }",
+    "$actual = if ($directory) { [System.IO.Directory]::GetAccessControl($path, $sections) } else { [System.IO.File]::GetAccessControl($path, $sections) }",
     "if ($actual.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $actual.AreAccessRulesProtected) { throw 'Private ACL owner/protection verification failed' }",
     "$rules = $actual.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
     "if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or $rules[0].AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or ($rules[0].FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl) -ne [System.Security.AccessControl.FileSystemRights]::FullControl) { throw 'Private ACL rule verification failed' }",
