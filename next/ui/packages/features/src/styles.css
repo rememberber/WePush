@@ -676,3 +676,10 @@
 .ai-integration-panel h3 { margin-top: 0; }
 .ai-integration-panel p { color: var(--wp-text-secondary); line-height: 1.6; }
 .ai-integration-output { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; font-size: 12px; border: 1px solid var(--wp-border); border-radius: 8px; }
+
+.service-setup { margin-bottom: 16px; }
+.service-setup-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 12px 0; }
+.service-setup-options > div { border: 1px solid var(--wp-border); padding: 14px; border-radius: var(--wp-radius-md); }
+.service-setup-options h3 { margin: 0 0 8px; font-size: 14px; }
+.service-setup-options p { margin: 8px 0; line-height: 1.6; color: var(--wp-text-secondary); }
+.service-setup-options a { color: var(--wp-text-primary); text-decoration: underline; }

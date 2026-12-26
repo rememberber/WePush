@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   type Account,
@@ -28,7 +28,8 @@ import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
 import { AiIntegrationPanel, type AiIntegrationBridge } from "./ai-integration";
 
 interface DesktopCommandResult { ok: boolean; message: string; output: string; name?: string }
-interface DesktopServiceStatus { installed: boolean; running: boolean; platform: string; detail: string }
+interface DesktopServiceStatus { installed: boolean; running: boolean; platform: string; detail: string;
+  portable?: { available: boolean; owned: boolean; root?: string; running: boolean; detail: string } }
 interface WePushDesktopBridge {
   ai?: AiIntegrationBridge;
   platform: string;
@@ -37,6 +38,8 @@ interface WePushDesktopBridge {
   service: {
     status(): Promise<DesktopServiceStatus>;
     start(): Promise<DesktopCommandResult>;
+    startPortable(): Promise<DesktopCommandResult>;
+    selectPortable(): Promise<DesktopCommandResult>;
     stop(): Promise<DesktopCommandResult>;
     logs(): Promise<DesktopCommandResult>;
     diagnose(): Promise<DesktopCommandResult>;
@@ -106,6 +109,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   const [overview, setOverview] = useState<RunOverview>();
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string>();
+  const refreshSequence = useRef(0);
   const [theme, setTheme] = useState<"light" | "dark">(() => initialTheme());
 
   useEffect(() => {
@@ -114,28 +118,33 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
   }, [theme]);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+    const sequence = ++refreshSequence.current;
+    const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(4_000)]) : AbortSignal.timeout(4_000);
     try {
-      const nextSystem = await client.systemInfo(signal);
+      const nextSystem = await client.systemInfo(requestSignal);
       const [nextProviders, nextAgents, nextWorkspaces] = await Promise.all([
-        client.providers(signal),
-        client.agents(signal),
-        client.workspaces(signal),
+        client.providers(requestSignal),
+        client.agents(requestSignal),
+        client.workspaces(requestSignal),
       ]);
       const nextWorkspaceId = nextSystem.mode.toLowerCase() === "standalone" ? "ws_default"
         : nextWorkspaces.some((item) => item.id === workspaceId) ? workspaceId : nextWorkspaces[0]?.id ?? "ws_default";
+      const nextOverview = await client.overview(nextWorkspaceId, requestSignal);
+      if (signal?.aborted || sequence !== refreshSequence.current) return;
       setSystem(nextSystem);
-      setProviders(nextProviders);
+      // Keep Schema form state intact while background connection checks refresh identical providers.
+      setProviders((current) => JSON.stringify(current) === JSON.stringify(nextProviders) ? current : nextProviders);
       setAgents(nextAgents);
       setWorkspaces(nextWorkspaces);
       setWorkspaceId(nextWorkspaceId);
-      setOverview(await client.overview(nextWorkspaceId, signal));
+      setOverview(nextOverview);
       setConnectionError(undefined);
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (signal?.aborted || sequence !== refreshSequence.current) return;
+      setSystem(undefined); setOverview(undefined);
       setConnectionError(error instanceof Error ? error.message : "无法连接 Service");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && sequence === refreshSequence.current) setLoading(false);
     }
   }, [client, workspaceId]);
 
@@ -158,8 +167,9 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
     if (!credentialReady) return;
     const controller = new AbortController();
     void refresh(controller.signal);
-    return () => controller.abort();
-  }, [credentialReady, refresh]);
+    const timer = window.setInterval(() => void refresh(controller.signal), 5_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [credentialReady, refresh, activePage]);
 
   return (
     <div className="app-shell">
@@ -191,7 +201,7 @@ export function WePushApp({ apiBaseUrl }: { apiBaseUrl?: string }) {
           {activePage === "runs" ? <RunsPage key={workspaceId} client={client} workspaceId={workspaceId} onNavigate={setActivePage} /> : null}
           {activePage === "agents" ? <AgentsPage client={client} /> : null}
           {activePage === "docs" ? <ApiDocsPage client={client} /> : null}
-          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} /> : null}
+          {activePage === "settings" ? <SettingsPage key={workspaceId} client={client} workspaceId={workspaceId} onServiceChanged={() => void refresh()} /> : null}
           {!implementedPages.includes(activePage) ? (
             <ComingSoon page={activePage} onNavigate={setActivePage} />
           ) : null}
@@ -269,7 +279,7 @@ function Topbar({ title, connected, theme, onToggleTheme }: { title: string; con
         </button>
         <button className="command-button" type="button"><Icon name="search" /><span>搜索或跳转</span><kbd>⌘ K</kbd></button>
         <span className={connected ? "connection-pill connection-pill--online" : "connection-pill"}>
-          <span className="status-dot status-dot--online" />{connected ? "Connected" : "Offline"}
+          <span className={connected ? "status-dot status-dot--online" : "status-dot"} />{connected ? "Connected" : "Offline"}
         </span>
       </div>
     </header>
@@ -299,11 +309,12 @@ function Overview({ system, providers, agents, overview, workspaceId, loading, e
       {error ? (
         <div className="connection-banner" role="alert">
           <div className="banner-icon">!</div>
-          <div><strong>无法连接本地 Service</strong><p>{error}。请先运行 <code>java -jar wepush-next-service.jar</code>。</p></div>
+          <div><strong>无法连接或访问 Service</strong><p>{error}。若 Service 已启动，请检查地址、网络或 API Token。</p></div>
           <Button onClick={onRefresh}>重新连接</Button>
         </div>
       ) : null}
 
+      {error ? <LocalServiceSetup onChanged={onRefresh} /> : null}
       <section className="metric-grid" aria-label="系统概况">
         <MetricCard label="Service" value={loading ? "—" : system ? "运行中" : "离线"} detail={system ? `${system.mode} · ${system.version}` : "等待连接"} tone={system ? "success" : "neutral"} />
         <MetricCard label="Providers" value={loading ? "—" : String(providers.length)} detail={providers.length ? `${providers[0]?.displayName ?? ""} 已就绪` : "尚未发现 Provider"} />
@@ -363,6 +374,7 @@ function ProvidersPage({ client, workspaceId, providers, loading }: { client: We
   useEffect(() => {
     if (!selected) return;
     setSelectedId(selected.providerId);
+    setSchema(undefined); setSchemaError(undefined); setSavedAccount(undefined);
     const controller = new AbortController();
     void client.providerSchema(selected.links.accountSchema, controller.signal)
       .then((document) => {
@@ -591,6 +603,7 @@ function MessagesPage({ client, workspaceId, providers }: { client: WePushClient
   useEffect(() => {
     if (!selected) return;
     setProviderId(selected.providerId);
+    setSchema(undefined); setError(undefined);
     const controller = new AbortController();
     void client.providerSchema(selected.links.messageSchema, controller.signal)
       .then((document) => {
@@ -1386,7 +1399,72 @@ function ApiDocsPage({ client }: { client: WePushClient }) {
   );
 }
 
-function SettingsPage({ client, workspaceId }: { client: WePushClient; workspaceId: string }) {
+function LocalServiceSetup({ onChanged }: { onChanged: () => void }) {
+  const desktop = window.wepushDesktop;
+  const [status, setStatus] = useState<DesktopServiceStatus>();
+  const [result, setResult] = useState<DesktopCommandResult>();
+  const [busy, setBusy] = useState<string>();
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    const check = () => void desktop.service.status().then((next) => { if (active) setStatus(next); })
+      .catch((error: unknown) => { if (active) setResult({ ok: false, message: String(error), output: "" }); });
+    check();
+    const timer = window.setInterval(check, 5_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [desktop]);
+
+  async function operate(action: "start" | "startPortable" | "selectPortable" | "stop" | "logs" | "diagnose") {
+    if (!desktop || busy) return;
+    setBusy(action); setResult(undefined);
+    try {
+      const next = await desktop.service[action]();
+      setResult(next);
+      setStatus(await desktop.service.status());
+      if (action === "start" || action === "startPortable" || action === "stop") onChanged();
+    } catch (error) {
+      setResult({ ok: false, message: error instanceof Error ? error.message : String(error), output: "" });
+    } finally { setBusy(undefined); }
+  }
+
+  return <section className="panel recent-panel service-setup">
+    <PanelHeader title="本机 WePush Next Service" description="首次使用：先启动后端，再配置 Provider、消息和受众。"
+      action={<Badge tone={status?.running ? "success" : "neutral"}>{status?.running ? "运行中" : !status && desktop ? "检测中" : "未运行"}</Badge>} />
+    <div className="service-setup-options">
+      <div><h3>便携式启动（个人电脑推荐）</h3>
+        <p>无需管理员权限、无需安装系统服务。使用内置后端或官方完整后端包，数据保存在当前用户的独立目录；退出 Desktop 会停止该 Desktop 启动的后端。</p>
+        {desktop ? status?.installed ? <p>检测到已安装的系统 Service，请使用下方系统服务选项，避免两套数据冲突。</p> :
+          <><p>{status?.portable?.available ? "已找到后端发行包，可以直接启动。" : "尚未找到后端。请从官方发行页下载含 Java runtime 的完整后端包并解压，选择解压后的目录（包含 lib/ 和 runtime/）。"}</p>
+          <div className="form-actions">
+            {!status?.portable?.available ? <Button disabled={Boolean(busy) || !status} onClick={() => void operate("selectPortable")}>选择已解压后端包</Button> : null}
+            <Button variant="primary" disabled={Boolean(busy) || !status?.portable?.available || status.running}
+              onClick={() => void operate("startPortable")}>{busy === "startPortable" ? "正在启动并检查就绪状态…" : "启动便携式后端"}</Button>
+          </div></> : <p>下载并解压完整后端包，在解压目录运行 <code>bin/wepush-service</code>（Windows 使用对应启动脚本），再重新连接。</p>}
+      </div>
+      <div><h3>系统服务（长期后台运行）</h3>
+        <p>适合关闭 Desktop 后仍需持续运行、调度的场景。{desktop && status?.installed ? "已检测到系统 Service。" : "请从发行页下载完整后端包，校验 SHA256SUMS，解压后进入目录执行下方安装命令。此操作需要管理员权限。"}</p>
+        {!status?.installed ? <div className="service-install-command">
+          {desktop?.platform !== "win32" ? <p>macOS / Linux：<code>sudo ./install/install.sh</code></p> : null}
+          {!desktop || desktop.platform === "win32" ? <p>Windows 管理员 PowerShell：<code>{"& .\\install\\install.ps1"}</code></p> : null}
+        </div> : null}
+        {desktop && status?.installed ? <div className="form-actions"><Button variant="primary" disabled={Boolean(busy) || status.running}
+          onClick={() => void operate("start")}>启动系统服务</Button></div> : null}
+        <p><a href="https://github.com/rememberber/WePush/releases" target="_blank" rel="noreferrer">查看官方发行包与安装说明 ↗</a></p>
+      </div>
+    </div>
+    {status?.detail ? <details><summary>当前检测详情</summary><pre className="response-body"><code>{status.detail}</code></pre></details> : null}
+    {result ? <div className={result.ok ? "inline-success" : "inline-error"} role="status">{result.message}</div> : null}
+    {result?.output && result.output !== result.message ? <pre className="response-body"><code>{result.output}</code></pre> : null}
+    {desktop ? <div className="form-actions">
+      <Button disabled={Boolean(busy) || !status?.running} onClick={() => { if (window.confirm("停止 Service 可能中断正在执行的任务，确定停止？")) void operate("stop"); }}>停止 Service</Button>
+      <Button disabled={Boolean(busy)} onClick={() => void operate("logs")}>最近日志</Button>
+      <Button disabled={Boolean(busy)} onClick={() => void operate("diagnose")}>诊断</Button>
+      <Button disabled={Boolean(busy)} onClick={onChanged}>重新连接</Button>
+    </div> : <Button onClick={onChanged}>重新连接</Button>}
+  </section>;
+}
+
+function SettingsPage({ client, workspaceId, onServiceChanged }: { client: WePushClient; workspaceId: string; onServiceChanged: () => void }) {
   const [token, setToken] = useState(() => { try { return sessionStorage.getItem("wepush.apiToken") ?? ""; } catch { return ""; } });
   const [tokens, setTokens] = useState<ApiTokenSummary[]>([]);
   const [audits, setAudits] = useState<AuditEvent[]>([]);
@@ -1396,9 +1474,6 @@ function SettingsPage({ client, workspaceId }: { client: WePushClient; workspace
   const [auditSearch, setAuditSearch] = useState("");
   const [auditStatus, setAuditStatus] = useState("");
   const [auditCursor, setAuditCursor] = useState<string>();
-  const [serviceStatus, setServiceStatus] = useState<DesktopServiceStatus>();
-  const [operation, setOperation] = useState<DesktopCommandResult>();
-  const [operationBusy, setOperationBusy] = useState(false);
   const [policy, setPolicy] = useState<WorkspacePolicy>();
   const [policyBusy, setPolicyBusy] = useState(false);
   const [versionCheck, setVersionCheck] = useState<VersionCheck>();
@@ -1419,9 +1494,9 @@ function SettingsPage({ client, workspaceId }: { client: WePushClient; workspace
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    void Promise.all([desktop.token.load(), desktop.service.status()]).then(([saved, status]) => {
+    void desktop.token.load().then((saved) => {
       if (!active) return;
-      setToken(saved); client.setToken(saved); setServiceStatus(status);
+      setToken(saved); client.setToken(saved);
     }).catch((nextError: unknown) => {
       if (active) setError(nextError instanceof Error ? nextError.message : "Desktop 本机状态读取失败");
     });
@@ -1443,18 +1518,6 @@ function SettingsPage({ client, workspaceId }: { client: WePushClient; workspace
       if (desktop) await desktop.token.clear();
       else sessionStorage.removeItem("wepush.apiToken");
     } catch (nextError) { setError(nextError instanceof Error ? nextError.message : "Token 清除失败"); }
-  }
-
-  async function serviceOperation(action: "start" | "stop" | "logs" | "diagnose") {
-    if (!desktop) return;
-    setOperationBusy(true);
-    try {
-      const result = await desktop.service[action]();
-      setOperation(result);
-      setServiceStatus(await desktop.service.status());
-    } catch (nextError) {
-      setOperation({ ok: false, message: nextError instanceof Error ? nextError.message : "本机服务操作失败", output: "" });
-    } finally { setOperationBusy(false); }
   }
 
   async function loadAudits(append = false) {
@@ -1558,18 +1621,7 @@ function SettingsPage({ client, workspaceId }: { client: WePushClient; workspace
           : versionCheck.diagnostic}
       </div> : null}
     </section>
-    {desktop ? <section className="panel recent-panel">
-      <PanelHeader title="本机 WePush Next Service" description="检测、启动、停止、读取最近日志，并生成不包含 Token/Secret 的诊断结果。" action={<Badge tone={serviceStatus?.running ? "success" : serviceStatus?.installed ? "warning" : "neutral"}>{serviceStatus?.running ? "RUNNING" : serviceStatus?.installed ? "STOPPED" : "NOT INSTALLED"}</Badge>} />
-      {serviceStatus?.detail ? <pre className="response-body"><code>{serviceStatus.detail}</code></pre> : null}
-      {operation ? <div className={operation.ok ? "inline-success" : "inline-error"}>{operation.message}</div> : null}
-      {operation?.output && operation.output !== operation.message ? <pre className="response-body"><code>{operation.output}</code></pre> : null}
-      <div className="form-actions">
-        <Button variant="primary" disabled={operationBusy || serviceStatus?.running} onClick={() => void serviceOperation("start")}>启动</Button>
-        <Button disabled={operationBusy || !serviceStatus?.running} onClick={() => void serviceOperation("stop")}>停止</Button>
-        <Button disabled={operationBusy} onClick={() => void serviceOperation("logs")}>最近日志</Button>
-        <Button disabled={operationBusy} onClick={() => void serviceOperation("diagnose")}>诊断</Button>
-      </div>
-    </section> : null}
+    <LocalServiceSetup onChanged={() => { onServiceChanged(); void load(); }} />
     <section className="panel recent-panel"><PanelHeader title="API Tokens" description="Token 明文不会再次返回" action={<Button variant="ghost" onClick={() => void load()}>刷新</Button>} />
       <div className="resource-card-list">{tokens.map((item) => <article key={item.tokenId}><span className="resource-card-icon"><Icon name="key" /></span><div><strong>{item.name}</strong><small>{shortId(item.principalId)} · expires {new Date(item.expiresAt).toLocaleString()}</small><code>{shortId(item.tokenId)}</code></div><Badge tone={item.revokedAt ? "neutral" : "success"}>{item.revokedAt ? "REVOKED" : "ACTIVE"}</Badge></article>)}</div>
     </section>

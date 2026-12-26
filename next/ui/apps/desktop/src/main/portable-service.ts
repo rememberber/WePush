@@ -1,0 +1,161 @@
+import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { createConnection } from "node:net";
+import { access, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+
+export interface PortableStatus {
+  available: boolean;
+  owned: boolean;
+  root?: string;
+  running: boolean;
+  detail: string;
+}
+
+type Result = { ok: boolean; message: string; output: string };
+export const portableResult = (ok: boolean, message: string): Result => ({ ok, message, output: "" });
+
+async function exists(path: string): Promise<boolean> {
+  try { await access(path); return true; } catch { return false; }
+}
+
+export async function portOccupied(port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    const finish = (occupied: boolean) => { socket.destroy(); done(occupied); };
+    socket.once("connect", () => finish(true));
+    socket.once("error", (error: NodeJS.ErrnoException) => finish(error.code !== "ECONNREFUSED"));
+    socket.setTimeout(1_000, () => finish(true));
+  });
+}
+
+export function portableEnvironment(dataRoot: string, webRoot?: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  // A desktop-owned standalone instance must not inherit server credentials, config or JVM injection.
+  for (const key of Object.keys(env)) {
+    if (/^(WEPUSH_|SPRING_|SERVER_|MANAGEMENT_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$)/i.test(key)) delete env[key];
+  }
+  return {
+    ...env, WEPUSH_MODE: "standalone", WEPUSH_BIND_ADDRESS: "127.0.0.1", WEPUSH_PORT: "18990",
+    WEPUSH_AGENT_GRPC_ADDRESS: "127.0.0.1", WEPUSH_DATABASE_KIND: "sqlite",
+    WEPUSH_DATABASE_PATH: join(dataRoot, "wepush-next.db"), WEPUSH_MASTER_KEY_PATH: join(dataRoot, "secrets", "master-key.json"),
+    WEPUSH_ARTIFACT_ROOT: join(dataRoot, "artifacts"), WEPUSH_AGENT_CA_KEY_PATH: join(dataRoot, "agent-ca", "ca-key.pem"),
+    WEPUSH_AGENT_CA_CERTIFICATE_PATH: join(dataRoot, "agent-ca", "ca-certificate.pem"),
+    ...(webRoot ? { WEPUSH_WEB_ROOT: webRoot } : {}),
+  };
+}
+
+export class PortableService {
+  private child?: ChildProcess;
+  private busy = false;
+  private quitting = false;
+  private lastError = "";
+  readonly dataRoot: string;
+  readonly logPath: string;
+  private readonly selectionPath: string;
+
+  private readonly userData: string;
+  private readonly bundledRoot: string;
+
+  constructor(userData: string, bundledRoot: string) {
+    this.userData = userData;
+    this.bundledRoot = bundledRoot;
+    this.dataRoot = join(userData, "portable-service");
+    this.logPath = join(this.dataRoot, "service.log");
+    this.selectionPath = join(userData, "portable-service-root.json");
+  }
+
+  async selectRoot(root: string): Promise<Result> {
+    if (this.child || this.busy) return portableResult(false, "请先停止正在运行的便携式 Service。");
+    const directory = resolve(root);
+    if (!await this.validRoot(directory)) return portableResult(false, "未找到 lib/wepush-next-service.jar。请选择官方完整后端发行包解压后的目录。");
+    await mkdir(this.userData, { recursive: true, mode: 0o700 });
+    await writeFile(this.selectionPath, JSON.stringify({ root: directory }), { mode: 0o600 });
+    this.lastError = "";
+    return portableResult(true, "已选择后端发行包，可以启动便携式 Service。");
+  }
+
+  private async validRoot(root: string): Promise<boolean> {
+    return exists(join(root, "lib", "wepush-next-service.jar"));
+  }
+
+  async root(): Promise<string | undefined> {
+    if (await this.validRoot(this.bundledRoot)) return this.bundledRoot;
+    try {
+      const saved = JSON.parse(await readFile(this.selectionPath, "utf8")) as { root?: string };
+      if (saved.root && await this.validRoot(saved.root)) return saved.root;
+    } catch { /* Missing or moved release: ask the user to select it again. */ }
+    return undefined;
+  }
+
+  async status(): Promise<PortableStatus> {
+    const root = await this.root();
+    return { available: Boolean(root), owned: Boolean(this.child), root, running: Boolean(this.child && !this.busy),
+      detail: this.lastError || (root ? "便携式后端已准备好。数据目录：" + this.dataRoot : "请选择官方完整后端包，或安装包含后端的 Desktop 发行版。") };
+  }
+
+  async start(): Promise<Result> {
+    if (this.quitting || this.busy) return portableResult(false, "Service 正在处理另一项操作，请稍后重试。");
+    if (this.child) return portableResult(true, "便携式 Service 已启动。");
+    this.busy = true;
+    try {
+      const root = await this.root();
+      if (!root) return portableResult(false, "未找到后端发行包。请先选择已解压的官方后端目录。");
+      if (await portOccupied(18990)) return portableResult(false, "18990 端口已有服务，请使用重新连接；不会停止其他进程。");
+      const bundledJava = join(root, "runtime", "bin", process.platform === "win32" ? "java.exe" : "java");
+      const java = await exists(bundledJava) ? bundledJava : "java";
+      const env = portableEnvironment(this.dataRoot);
+      const version = await promisify(execFile)(java, ["-version"], { env, timeout: 10_000, windowsHide: true });
+      const major = /version\s+"(\d+)/i.exec(version.stderr + version.stdout)?.[1];
+      if (!major || Number(major) < 25) return portableResult(false, "需要 Java 25 或更新版本，推荐选择包含 runtime 的官方发行包。");
+      if (this.quitting) return portableResult(false, "Desktop 正在退出。");
+      await mkdir(this.dataRoot, { recursive: true, mode: 0o700 });
+      const log = await open(this.logPath, "a", 0o600);
+      try {
+        const child = spawn(java, ["--enable-native-access=ALL-UNNAMED", "-jar", join(root, "lib", "wepush-next-service.jar")],
+          { cwd: this.dataRoot, env, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+        this.child = child;
+        this.lastError = "";
+        child.once("error", (error) => { this.lastError = error.message; if (this.child === child) this.child = undefined; });
+        child.once("exit", (code, signal) => {
+          if (this.child === child) { this.child = undefined; this.lastError = "Service 已退出（" + (code ?? signal) + "）。请查看最近日志。"; }
+        });
+        for (let i = 0; i < 100; i++) {
+          if (this.child !== child || this.quitting) break;
+          try {
+            const response = await fetch("http://127.0.0.1:18990/api/v1/system/info", { signal: AbortSignal.timeout(500) });
+            const info = response.ok ? await response.json() as { product?: string; mode?: string } : {};
+            if (info.product === "WePush Next" && info.mode?.toLowerCase() === "standalone" && this.child === child) {
+              return portableResult(true, "便携式 Service 已就绪，无需管理员权限。");
+            }
+          } catch { /* Java is still starting. */ }
+          await delay(250);
+        }
+        if (this.child === child) child.kill();
+        return portableResult(false, this.lastError || "Service 未能在等待时间内就绪。请查看最近日志或检查端口。");
+      } finally { await log.close(); }
+    } catch (error) {
+      return portableResult(false, "便携式启动失败：" + (error instanceof Error ? error.message : String(error)));
+    } finally { this.busy = false; }
+  }
+
+  async stop(): Promise<Result> {
+    const child = this.child;
+    if (!child) return portableResult(true, "便携式 Service 未运行。");
+    if (!child.kill()) return portableResult(false, "无法停止便携式 Service，请查看最近日志。");
+    for (let i = 0; i < 160; i++) {
+      if (this.child !== child) { this.lastError = ""; return portableResult(true, "便携式 Service 已停止。"); }
+      await delay(250);
+    }
+    return portableResult(false, "Service 仍在关闭中，不会强制终止正在处理的任务。");
+  }
+
+  async shutdown(): Promise<Result> {
+    this.quitting = true;
+    while (this.busy && !this.child) await delay(100);
+    const result = await this.stop();
+    if (!result.ok) this.quitting = false;
+    return result;
+  }
+}

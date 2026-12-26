@@ -35,6 +35,21 @@ describe("WePushClient", () => {
     );
   });
 
+  it("negotiates JSON Schema without changing other JSON requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{"type":"object"}', {
+      headers: { "Content-Type": "application/schema+json" },
+    })).mockResolvedValueOnce(new Response('[]'));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new WePushClient("http://127.0.0.1:18990", "token");
+    const path = "/api/v1/providers/wepush.http/versions/0.1.0/schemas/account";
+    expect(await client.providerSchema(path)).toEqual({ type: "object" });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "http://127.0.0.1:18990" + path,
+      expect.objectContaining({ headers: { Accept: "application/schema+json", Authorization: "Bearer token" } }));
+    await client.providers();
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://127.0.0.1:18990/api/v1/providers",
+      expect.objectContaining({ headers: { Accept: "application/json", Authorization: "Bearer token" } }));
+  });
+
   it("preserves the error response for diagnostics", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not found", { status: 404 })));
 

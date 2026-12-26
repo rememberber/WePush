@@ -18,7 +18,7 @@ WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以
 | --- | --- |
 | 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.2.0-<os>-<arch>` 完整包，已包含 Java Runtime |
 | 已有 Java 25+ 或分组件部署 | `wepush-next-1.2.0.tar.gz` 或 `wepush-next-1.2.0.zip` 精简包 |
-| 只使用管理界面 | 与操作系统、架构匹配的 `wepush-next-desktop-1.2.0-<os>-<arch>` |
+| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-1.2.0-<os>-<arch>`（新构建包含便携后端和 Java Runtime） |
 | Java 集成 | `wepush-next-java-sdk-1.2.0.zip` |
 | 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.2.0.zip` 及 `wepush-provider-trusted-key-1.2.0.env` |
 
@@ -64,6 +64,15 @@ cd next
 ```
 
 完整构建、三平台安装、Server/HA、Agent Enrollment、插件升级和恢复步骤见 [`docs/deployment-and-operations.md`](docs/deployment-and-operations.md)。安全问题请按 [`SECURITY.md`](SECURITY.md) 私下报告。
+
+## Desktop 首次启动（便携式后端）
+
+个人电脑建议使用 Desktop 发行包内的便携式后端：打开应用，在首页点击 **启动便携式后端**，等待连接成功，再配置 Provider、消息和受众。不需要管理员权限，也不会注册系统服务。
+
+- 如果 Desktop 没有内置后端，从官方发行页下载与系统、CPU 架构和 Desktop 版本相匹配的完整后端包（包含 lib/wepush-next-service.jar 与 runtime/bin/java 或 java.exe），解压后在首页点击 **选择已解压后端包**。精简包需要本机 Java 25+。
+- 便携式后端只监听本机回环地址（127.0.0.1:18990），使用 Desktop 用户数据目录下独立的 portable-service 数据库、密钥和日志。不会读取系统 Service 的配置或数据库。请保留该目录，不要将它与系统 Service 的数据混用。
+- Desktop 退出时会停止自己启动的后端；需要无人值守调度、退出 Desktop 后持续运行，请选用正式系统服务安装方式。如果已安装系统服务，Desktop 优先使用系统服务，不同时启动便携式实例。
+- 本机端口被其他程序占用时不会自动终止其他进程。若已手工启动 Service，使用 **重新连接**；若启动失败，查看 **最近日志** 与 **诊断**。
 
 ## 启动 Service
 

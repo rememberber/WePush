@@ -7,6 +7,8 @@ import com.fangxuele.wepush.next.service.application.RunEventPublisher;
 import com.fangxuele.wepush.next.service.domain.RunEventRecord;
 import com.fangxuele.wepush.next.service.domain.WorkspaceId;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 
 import java.io.IOException;
 import java.util.List;
@@ -18,6 +20,7 @@ final class LocalRunEventHub implements RunEventPublisher {
     private static final long STREAM_TIMEOUT_MILLIS = 30L * 60L * 1_000L;
 
     private final ConcurrentHashMap<RunKey, Channel> channels = new ConcurrentHashMap<>();
+    private volatile boolean closing;
     private final JsonCodec json;
     private final PostgresNotificationBus notifications;
 
@@ -44,11 +47,25 @@ final class LocalRunEventHub implements RunEventPublisher {
         emitter.onError(error -> cleanup.run());
 
         synchronized (channel) {
+            if (closing) { emitter.complete(); return emitter; }
             channel.subscribers.add(subscriber);
             List<RunEventRecord> replay = runs.eventsAfter(workspaceId, runId, afterSequence, 1_000);
             replay.forEach(event -> send(channel, subscriber, event));
         }
         return emitter;
+    }
+
+    // Close long-lived SSE requests before Tomcat begins graceful shutdown.
+    @EventListener(ContextClosedEvent.class)
+    void closeStreams() {
+        closing = true;
+        channels.forEach((key, channel) -> {
+            synchronized (channel) {
+                channel.subscribers.forEach(subscriber -> subscriber.emitter.complete());
+                channel.subscribers.clear();
+            }
+        });
+        channels.clear();
     }
 
     @Override

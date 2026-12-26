@@ -7,6 +7,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { installAiIntegration } from "./ai-integration.js";
+import { PortableService } from "./portable-service.js";
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const developmentUrl = process.env.WEPUSH_UI_URL ?? "http://127.0.0.1:5173";
@@ -17,6 +18,9 @@ const rendererRoot = app.isPackaged
 const executeFile = promisify(execFile);
 const serviceName = "WePushNextService";
 const serviceLabel = "com.fangxuele.wepush-next.service";
+let portable: PortableService;
+let shutdownComplete = false;
+let shutdownStarted = false;
 
 interface CommandResult {
   ok: boolean;
@@ -29,6 +33,7 @@ interface ServiceStatus {
   running: boolean;
   platform: NodeJS.Platform;
   detail: string;
+  portable?: Awaited<ReturnType<PortableService["status"]>>;
 }
 
 protocol.registerSchemesAsPrivileged([{
@@ -78,6 +83,12 @@ async function createWindow(): Promise<void> {
     if (!sameOrigin) event.preventDefault();
   });
   window.once("ready-to-show", () => window.show());
+  if (process.env.WEPUSH_DESKTOP_SMOKE_TEST === "true") {
+    window.webContents.on("did-finish-load", () => console.log("Desktop smoke: did-finish-load"));
+    window.webContents.on("dom-ready", () => console.log("Desktop smoke: dom-ready"));
+    window.webContents.on("did-fail-load", (_event, code, description, url) => console.error("Desktop smoke: load failed", code, description, url));
+    window.webContents.on("render-process-gone", (_event, details) => console.error("Desktop smoke: renderer gone", details.reason));
+  }
 
   if (app.isPackaged) {
     await window.loadURL(`${productionOrigin}/index.html`);
@@ -115,9 +126,22 @@ function registerIpcHandlers(): void {
   ipcMain.handle("wepush:ai:install", trusted(installAiIntegration));
   ipcMain.handle("wepush:token:save", trusted(async (token: string) => saveToken(token)));
   ipcMain.handle("wepush:token:clear", trusted(async () => clearToken()));
-  ipcMain.handle("wepush:service:status", trusted(async () => localServiceStatus()));
-  ipcMain.handle("wepush:service:start", trusted(async () => controlService("start")));
-  ipcMain.handle("wepush:service:stop", trusted(async () => controlService("stop")));
+  ipcMain.handle("wepush:service:status", trusted(async () => serviceStatus()));
+  ipcMain.handle("wepush:service:start", trusted(async () => {
+    const status = await localServiceStatus();
+    if (!status.installed) return portable.start();
+    if ((await portable.status()).owned) return { ok: false, message: "请先停止便携式 Service。", output: "" };
+    return controlService("start");
+  }));
+  ipcMain.handle("wepush:service:stop", trusted(async () => (await portable.status()).owned ? portable.stop() : controlService("stop")));
+  ipcMain.handle("wepush:service:portable-start", trusted(async () => {
+    if ((await localServiceStatus()).installed) return { ok: false, message: "已安装系统 Service；请使用系统服务，避免两套数据及端口冲突。", output: "" };
+    return portable.start();
+  }));
+  ipcMain.handle("wepush:service:select-portable", trusted(async () => {
+    const selection = await dialog.showOpenDialog({ title: "选择已解压的官方 WePush Next 后端发行包", properties: ["openDirectory"] });
+    return selection.canceled || !selection.filePaths[0] ? { ok: false, message: "已取消选择", output: "" } : portable.selectRoot(selection.filePaths[0]);
+  }));
   ipcMain.handle("wepush:service:logs", trusted(async () => serviceLogs()));
   ipcMain.handle("wepush:service:diagnose", trusted(async () => diagnoseInstallation()));
   ipcMain.handle("wepush:plugin:select-stage", trusted(async () => selectAndStagePlugin()));
@@ -136,8 +160,10 @@ function secureStorageAvailable(): boolean {
 
 async function loadToken(): Promise<string> {
   try {
+    // A clean profile has no stored credentials. Avoid opening the OS keychain until one actually exists.
+    const encrypted = await readFile(tokenPath(), "utf8");
     if (!secureStorageAvailable()) return "";
-    return safeStorage.decryptString(Buffer.from(await readFile(tokenPath(), "utf8"), "base64"));
+    return safeStorage.decryptString(Buffer.from(encrypted, "base64"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw error;
@@ -171,6 +197,13 @@ async function run(command: string, args: string[], timeout = 30_000): Promise<C
   }
 }
 
+async function serviceStatus(): Promise<ServiceStatus> {
+  const status = await localServiceStatus();
+  const local = await portable.status();
+  return { ...status, running: status.running || local.running, portable: local,
+    detail: local.owned || !status.installed ? local.detail : status.detail };
+}
+
 async function localServiceStatus(): Promise<ServiceStatus> {
   if (process.platform === "win32") {
     const result = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
@@ -188,6 +221,7 @@ async function localServiceStatus(): Promise<ServiceStatus> {
 }
 
 async function controlService(action: "start" | "stop"): Promise<CommandResult> {
+  if (!(await localServiceStatus()).installed) return { ok: false, message: "系统 Service 未安装；请使用便携式启动或先安装系统服务。", output: "" };
   if (process.platform === "win32") {
     return elevatedPowerShell(`${action === "start" ? "Start" : "Stop"}-Service -Name '${serviceName}' -ErrorAction Stop`);
   }
@@ -203,6 +237,7 @@ async function controlService(action: "start" | "stop"): Promise<CommandResult> 
 }
 
 async function serviceLogs(): Promise<CommandResult> {
+  if ((await portable.status()).owned || !(await localServiceStatus()).installed) return tailFiles([portable.logPath]);
   if (process.platform === "win32") {
     const root = join(process.env.ProgramData ?? "C:\\ProgramData", "WePush Next", "logs");
     return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
@@ -215,8 +250,8 @@ async function serviceLogs(): Promise<CommandResult> {
 }
 
 async function diagnoseInstallation(): Promise<CommandResult> {
-  const status = await localServiceStatus();
-  const root = releaseRoot();
+  const status = await serviceStatus();
+  const root = status.installed ? releaseRoot() : await portable.root() ?? releaseRoot();
   let health = "unreachable";
   try {
     const response = await fetch("http://127.0.0.1:18990/actuator/health/installation", { signal: AbortSignal.timeout(5_000) });
@@ -228,7 +263,7 @@ async function diagnoseInstallation(): Promise<CommandResult> {
     path: join(root, relative), present: await exists(join(root, relative)),
   })));
   const output = JSON.stringify({ generatedAt: new Date().toISOString(), status, releaseRoot: root, checks, installationHealth: health }, null, 2);
-  return { ok: status.installed && checks.every((item) => item.present), message: "本机诊断已完成（不含 Token 和 Secret）", output };
+  return { ok: (status.installed || Boolean(status.portable?.available)) && status.running, message: "本机诊断已完成（不含 Token 和 Secret）", output };
 }
 
 async function selectAndStagePlugin(): Promise<CommandResult & { name?: string }> {
@@ -315,6 +350,7 @@ function appleScriptString(value: string): string { return value.replaceAll("\\"
 function firstLines(value: string, count: number): string { return value.split(/\r?\n/).slice(0, count).join("\n"); }
 
 app.whenReady().then(async () => {
+  portable = new PortableService(app.getPath("userData"), join(process.resourcesPath, "backend"));
   registerIpcHandlers();
   if (app.isPackaged) {
     protocol.handle("wepush", (request) => {
@@ -324,6 +360,7 @@ app.whenReady().then(async () => {
       }
       const relativePath = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html";
       const requestedPath = resolve(rendererRoot, relativePath);
+      if (process.env.WEPUSH_DESKTOP_SMOKE_TEST === "true") console.log("Desktop smoke: asset", relativePath);
       if (requestedPath !== rendererRoot && !requestedPath.startsWith(rendererRoot + sep)) {
         return new Response("Forbidden", { status: 403 });
       }
@@ -338,6 +375,22 @@ app.whenReady().then(async () => {
 }).catch((error: unknown) => {
   console.error("Unable to start WePush Next Desktop", error);
   app.exit(1);
+});
+
+app.on("before-quit", (event) => {
+  if (!portable || shutdownComplete) return;
+  event.preventDefault();
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  void portable.shutdown().then((result) => {
+    if (!result.ok) {
+      shutdownStarted = false;
+      dialog.showErrorBox("WePush Next Service", result.message);
+      return;
+    }
+    shutdownComplete = true;
+    app.quit();
+  });
 });
 
 app.on("window-all-closed", () => {

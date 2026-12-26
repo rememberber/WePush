@@ -191,6 +191,7 @@ jobs:
 
   desktop:
     name: Unsigned Desktop (${{ matrix.platform }})
+    needs: runtime
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -227,6 +228,36 @@ jobs:
       - name: Install pinned Electron runtime
         working-directory: next/ui
         run: node apps/desktop/node_modules/electron/install.js
+      - uses: actions/download-artifact@v4
+        with:
+          name: wepush-next-runtime-${{ matrix.platform }}
+          path: portable-backend
+      - name: Extract portable backend (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir portable-staging
+          if [ "${{ matrix.platform }}" = macos ]; then
+            archive=$(find portable-backend -name '*.zip' -print -quit)
+            ditto -x -k "$archive" portable-staging
+          else
+            archive=$(find portable-backend -name '*.tar.gz' -print -quit)
+            tar -xzf "$archive" -C portable-staging
+          fi
+          root=$(find "$PWD/portable-staging" -mindepth 1 -maxdepth 1 -type d -name 'wepush-next-*' -print -quit)
+          test -f "$root/lib/wepush-next-service.jar"
+          test -x "$root/runtime/bin/java"
+          echo "WEPUSH_DESKTOP_BACKEND_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Extract portable backend (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem portable-backend -Filter *.zip | Select-Object -First 1
+          Expand-Archive $archive.FullName portable-staging
+          $root = Get-ChildItem portable-staging -Directory | Where-Object { $_.Name -like 'wepush-next-*' } | Select-Object -First 1
+          if (-not (Test-Path "$($root.FullName)/lib/wepush-next-service.jar") -or -not (Test-Path "$($root.FullName)/runtime/bin/java.exe")) { throw 'Portable backend incomplete' }
+          "WEPUSH_DESKTOP_BACKEND_ROOT=$($root.FullName)" >> $env:GITHUB_ENV
       - name: Package native Desktop shell
         working-directory: next/ui
         run: pnpm --filter @wepush-next/desktop package
@@ -260,6 +291,11 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw 'next/ui/apps/desktop/release/WePush Next.app/Contents/Info.plist')" = "${VERSION%%-*}"
           node -e 'const p=require("./next/ui/apps/desktop/release/WePush Next.app/Contents/Resources/app/package.json");if(p.version!==process.env.VERSION)process.exit(1)'
           WEPUSH_DESKTOP_SMOKE_TEST=true 'next/ui/apps/desktop/release/WePush Next.app/Contents/MacOS/WePush Next'
+          # Full native first-run regression: no credentials, disposable profile, Dry Run only.
+          (
+            cd next/ui/apps/web
+            node e2e/desktop-native-smoke.mjs '../desktop/release/WePush Next.app/Contents/MacOS/WePush Next'
+          )
           name="wepush-next-desktop-$VERSION-macos-$ARCH"
           mkdir -p "release-assets" "$name"
           cp -R 'next/ui/apps/desktop/release/WePush Next.app' "$name/"

@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("wepushDesktop", Object.freeze({
   service: Object.freeze({
     status: () => ipcRenderer.invoke("wepush:service:status"),
     start: () => ipcRenderer.invoke("wepush:service:start"),
+    startPortable: () => ipcRenderer.invoke("wepush:service:portable-start"),
+    selectPortable: () => ipcRenderer.invoke("wepush:service:select-portable"),
     stop: () => ipcRenderer.invoke("wepush:service:stop"),
     logs: () => ipcRenderer.invoke("wepush:service:logs"),
     diagnose: () => ipcRenderer.invoke("wepush:service:diagnose"),

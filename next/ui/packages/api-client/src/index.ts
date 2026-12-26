@@ -807,7 +807,7 @@ export class WePushClient {
   }
 
   providerSchema(path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    return this.getJson<Record<string, unknown>>(path, signal);
+    return this.getJson<Record<string, unknown>>(path, signal, "application/schema+json");
   }
 
   openApi(signal?: AbortSignal): Promise<string> {
@@ -838,9 +838,9 @@ export class WePushClient {
     return this.debugRequest(path, "GET", undefined, signal);
   }
 
-  private async getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  private async getJson<T>(path: string, signal?: AbortSignal, accept = "application/json"): Promise<T> {
     const response = await fetch(this.resolve(path), {
-      headers: this.headers({ Accept: "application/json" }),
+      headers: this.headers({ Accept: accept }),
       signal,
     });
     const body = await response.text();

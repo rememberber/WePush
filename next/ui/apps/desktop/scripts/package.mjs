@@ -78,6 +78,20 @@ const packagedApp = join(resources, "app");
 await mkdir(packagedApp, { recursive: true });
 await cp(join(appRoot, "dist"), join(packagedApp, "dist"), { recursive: true });
 await cp(webDist, join(resources, "web", "dist"), { recursive: true });
+const backendRoot = process.env.WEPUSH_DESKTOP_BACKEND_ROOT;
+if (backendRoot) {
+  const bundled = join(resources, "backend");
+  const serviceJar = "lib/wepush-next-service.jar";
+  const java = join("runtime", "bin", process.platform === "win32" ? "java.exe" : "java");
+  // A release must contain both the local service and a platform-native Java runtime.
+  await access(join(backendRoot, serviceJar));
+  await access(join(backendRoot, java));
+  await mkdir(join(bundled, "lib"), { recursive: true });
+  await cp(join(backendRoot, serviceJar), join(bundled, serviceJar));
+  await cp(join(backendRoot, "runtime"), join(bundled, "runtime"), { recursive: true, verbatimSymlinks: true });
+  console.log("Bundled portable backend and Java runtime");
+}
+
 await cp(join(appRoot, "../../packages/ai-integration/dist"), join(resources, "ai"), { recursive: true });
 await cp(join(repositoryRoot, "LICENSE.txt"), join(resources, "LICENSE.txt"));
 await cp(join(nextRoot, "UNSIGNED-NOTICE.md"), join(resources, "UNSIGNED-NOTICE.md"));
