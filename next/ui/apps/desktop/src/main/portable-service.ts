@@ -31,7 +31,22 @@ export async function portOccupied(port: number): Promise<boolean> {
   });
 }
 
-export function portableEnvironment(dataRoot: string, webRoot?: string): NodeJS.ProcessEnv {
+export async function supportsPortableStdin(root: string): Promise<boolean> {
+  try { return (await readFile(join(root, "portable-control-stdin.version"), "utf8")).trim() === "1"; }
+  catch { return false; }
+}
+
+export async function portableRootProblem(root: string, platform: NodeJS.Platform = process.platform): Promise<string | undefined> {
+  if (!await exists(join(root, "lib", "wepush-next-service.jar"))) {
+    return "未找到 lib/wepush-next-service.jar。请选择官方完整后端发行包解压后的目录。";
+  }
+  if (platform === "win32" && !await supportsPortableStdin(root)) {
+    return "此后端发行包过旧，不支持 Windows 安全关停。请下载新版官方完整后端包。";
+  }
+  return undefined;
+}
+
+export function portableEnvironment(dataRoot: string, webRoot?: string, controlStdin = false): NodeJS.ProcessEnv {
   const env = { ...process.env };
   // A desktop-owned standalone instance must not inherit server credentials, config or JVM injection.
   for (const key of Object.keys(env)) {
@@ -44,11 +59,14 @@ export function portableEnvironment(dataRoot: string, webRoot?: string): NodeJS.
     WEPUSH_ARTIFACT_ROOT: join(dataRoot, "artifacts"), WEPUSH_AGENT_CA_KEY_PATH: join(dataRoot, "agent-ca", "ca-key.pem"),
     WEPUSH_AGENT_CA_CERTIFICATE_PATH: join(dataRoot, "agent-ca", "ca-certificate.pem"),
     ...(webRoot ? { WEPUSH_WEB_ROOT: webRoot } : {}),
+    ...(controlStdin ? { WEPUSH_PORTABLE_CONTROL_STDIN: "true" } : {}),
   };
 }
 
 export class PortableService {
   private child?: ChildProcess;
+  private controlStdin = false;
+  private stopping?: Promise<Result>;
   private busy = false;
   private quitting = false;
   private lastError = "";
@@ -72,7 +90,8 @@ export class PortableService {
   async selectRoot(root: string): Promise<Result> {
     if (this.child || this.busy) return portableResult(false, "请先停止正在运行的便携式 Service。");
     const directory = resolve(root);
-    if (!await this.validRoot(directory)) return portableResult(false, "未找到 lib/wepush-next-service.jar。请选择官方完整后端发行包解压后的目录。");
+    const problem = await portableRootProblem(directory);
+    if (problem) return portableResult(false, problem);
     await mkdir(this.userData, { recursive: true, mode: 0o700 });
     await writeFile(this.selectionPath, JSON.stringify({ root: directory }), { mode: 0o600 });
     this.lastError = "";
@@ -80,7 +99,7 @@ export class PortableService {
   }
 
   private async validRoot(root: string): Promise<boolean> {
-    return exists(join(root, "lib", "wepush-next-service.jar"));
+    return !await portableRootProblem(root);
   }
 
   async root(): Promise<string | undefined> {
@@ -95,22 +114,23 @@ export class PortableService {
   async status(): Promise<PortableStatus> {
     const root = await this.root();
     return { available: Boolean(root), owned: Boolean(this.child), root, running: Boolean(this.child && !this.busy),
-      detail: this.lastError || (root ? "便携式后端已准备好。数据目录：" + this.dataRoot : "请选择官方完整后端包，或安装包含后端的 Desktop 发行版。") };
+      detail: this.lastError || (root ? "便携式后端已准备好。数据目录：" + this.dataRoot : "请选择新版官方完整后端包，或安装包含后端的 Desktop 发行版。") };
   }
 
   async start(): Promise<Result> {
-    if (this.quitting || this.busy) return portableResult(false, "Service 正在处理另一项操作，请稍后重试。");
+    if (this.quitting || this.busy || this.stopping) return portableResult(false, "Service 正在处理另一项操作，请稍后重试。");
     if (this.child) return portableResult(true, "便携式 Service 已启动。");
     this.busy = true;
     try {
       const root = await this.root();
-      if (!root) return portableResult(false, "未找到后端发行包。请先选择已解压的官方后端目录。");
-      if (await portOccupied(18990)) return portableResult(false, "18990 端口已有服务，请使用重新连接；不会停止其他进程。");
+      if (!root) return portableResult(false, "未找到兼容的后端发行包。请先选择新版已解压的官方完整后端目录。");
+      if (await portOccupied(18990) || await portOccupied(19090)) return portableResult(false, "18990 或 19090 端口已有服务，请检查端口；不会停止其他进程。");
       const bundledJava = join(root, "runtime", "bin", process.platform === "win32" ? "java.exe" : "java");
       const java = await exists(bundledJava) ? bundledJava : "java";
       const webDirectory = this.rendererRoot && await exists(join(this.rendererRoot, "index.html"))
         ? this.rendererRoot : await exists(join(root, "web", "index.html")) ? join(root, "web") : undefined;
-      const env = portableEnvironment(this.dataRoot, webDirectory ? pathToFileURL(webDirectory + sep).href : undefined);
+      const controlStdin = await supportsPortableStdin(root);
+      const env = portableEnvironment(this.dataRoot, webDirectory ? pathToFileURL(webDirectory + sep).href : undefined, controlStdin);
       const version = await promisify(execFile)(java, ["-version"], { env, timeout: 10_000, windowsHide: true });
       const major = /version\s+"(\d+)/i.exec(version.stderr + version.stdout)?.[1];
       if (!major || Number(major) < 25) return portableResult(false, "需要 Java 25 或更新版本，推荐选择包含 runtime 的官方发行包。");
@@ -119,8 +139,14 @@ export class PortableService {
       const log = await open(this.logPath, "a", 0o600);
       try {
         const child = spawn(java, ["--enable-native-access=ALL-UNNAMED", "-jar", join(root, "lib", "wepush-next-service.jar")],
-          { cwd: this.dataRoot, env, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+          { cwd: this.dataRoot, env, stdio: [controlStdin ? "pipe" : "ignore", log.fd, log.fd], windowsHide: true });
         this.child = child;
+        this.controlStdin = controlStdin;
+        // A child may exit just before a stop command writes to the pipe.
+        // Do not let an EPIPE terminate Desktop itself.
+        child.stdin?.on("error", () => {
+          if (this.child === child && this.stopping && process.platform !== "win32") child.kill("SIGTERM");
+        });
         this.lastError = "";
         child.once("error", (error) => { this.lastError = error.message; if (this.child === child) this.child = undefined; });
         child.once("exit", (code, signal) => {
@@ -137,8 +163,12 @@ export class PortableService {
           } catch { /* Java is still starting. */ }
           await delay(250);
         }
-        if (this.child === child) child.kill();
-        return portableResult(false, this.lastError || "Service 未能在等待时间内就绪。请查看最近日志或检查端口。");
+        const error = this.lastError || "Service 未能在等待时间内就绪。请查看最近日志或检查端口。";
+        if (this.child === child) {
+          const stopResult = await this.stop();
+          if (!stopResult.ok) return portableResult(false, error + " " + stopResult.message);
+        }
+        return portableResult(false, error);
       } finally { await log.close(); }
     } catch (error) {
       return portableResult(false, "便携式启动失败：" + (error instanceof Error ? error.message : String(error)));
@@ -148,7 +178,27 @@ export class PortableService {
   async stop(): Promise<Result> {
     const child = this.child;
     if (!child) return portableResult(true, "便携式 Service 未运行。");
-    if (!child.kill()) return portableResult(false, "无法停止便携式 Service，请查看最近日志。");
+    if (this.stopping) return this.stopping;
+    this.stopping = this.stopChild(child).finally(() => { this.stopping = undefined; });
+    return this.stopping;
+  }
+
+  private async stopChild(child: ChildProcess): Promise<Result> {
+    if (this.controlStdin) {
+      const stdin = child.stdin;
+      if (stdin && !stdin.destroyed && !stdin.writableEnded) {
+        // The child owns the read end and closes Spring on the command or EOF.
+        // In particular, never use ChildProcess.kill() on Windows: it is a forced termination.
+        stdin.end("shutdown\n");
+      } else if (process.platform !== "win32" && !child.kill("SIGTERM")) {
+        return portableResult(false, "无法停止便携式 Service，请查看最近日志。");
+      }
+    } else {
+      // Older external packages remain supported on Unix via a graceful JVM SIGTERM.
+      if (process.platform === "win32" || !child.kill("SIGTERM")) {
+        return portableResult(false, "无法安全停止便携式 Service，请查看最近日志。");
+      }
+    }
     for (let i = 0; i < 160; i++) {
       if (this.child !== child) { this.lastError = ""; return portableResult(true, "便携式 Service 已停止。"); }
       await delay(250);

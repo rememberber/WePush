@@ -1,44 +1,128 @@
 // Exercises the packaged Electron app, its real IPC bridge, and its bundled local backend.
-import { _electron, expect } from "@playwright/test";
+import { _electron, expect as baseExpect } from "@playwright/test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createConnection } from "node:net";
 
+const expect = baseExpect.configure({ timeout: 15_000 });
+
 const executablePath = process.argv[2];
 if (!executablePath) throw new Error("Pass a packaged Desktop executable with a bundled backend");
-const occupied = await new Promise((done) => {
-  const socket = createConnection({ host: "127.0.0.1", port: 18990 });
-  socket.once("connect", () => { socket.destroy(); done(true); });
-  socket.once("error", () => done(false));
-  socket.setTimeout(1000, () => { socket.destroy(); done(true); });
-});
-assert.equal(occupied, false, "Port 18990 must be unused for this isolated test");
+// Fail closed: never connect to or stop a developer's real Service or Agent.
+const servicePorts = [18990, 19090];
+function portOccupied(port) {
+  return new Promise((done) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    const finish = (occupied) => { socket.destroy(); done(occupied); };
+    socket.once("connect", () => finish(true));
+    socket.once("error", (error) => finish(error.code !== "ECONNREFUSED"));
+    socket.setTimeout(1000, () => finish(true));
+  });
+}
+async function portsFree() {
+  return !(await Promise.all(servicePorts.map(portOccupied))).some(Boolean);
+}
+assert.ok(await portsFree(), "Ports 18990 and 19090 must be unused for this isolated test");
+
 const profile = await mkdtemp(join(tmpdir(), "wepush-desktop-e2e-"));
-const desktop = await _electron.launch({ executablePath: resolve(executablePath),
-  args: ["--user-data-dir=" + profile], timeout: 30_000 });
-try {
-  const actual = await desktop.evaluate(({ app }) => app.getPath("userData"));
-  const { realpath } = await import("node:fs/promises");
-  assert.equal(await realpath(actual), await realpath(profile), "Refusing to test outside the disposable user-data directory");
-  const page = await desktop.firstWindow();
+const downloads = join(profile, "qa-downloads");
+await mkdir(downloads);
+const environment = { ...process.env };
+// CI may run the short renderer-only smoke first; that mode exits on page load.
+delete environment.WEPUSH_DESKTOP_SMOKE_TEST;
+let desktop;
+let page;
+let disposableProfileConfirmed = false;
+let success = false;
+const nav = (name) => page.getByRole("navigation", { name: "主导航" })
+  .getByRole("button", { name: name === "运行中心" ? /^运行中心(?: \d+)?$/ : name, exact: true });
+const status = () => page.evaluate(() => window.wepushDesktop.service.status());
+
+async function launchDesktop() {
+  assert.ok(await portsFree(), "Refusing to restart with occupied backend ports");
+  desktop = await _electron.launch({
+    executablePath: resolve(executablePath), env: environment,
+    args: ["--user-data-dir=" + profile, ...(process.platform === "linux" && process.env.CI ? ["--no-sandbox"] : [])],
+    timeout: 60_000,
+  });
+  const actual = await desktop.evaluate(({ app }) => ({
+    userData: app.getPath("userData"), packaged: app.isPackaged, resources: process.resourcesPath,
+  }));
+  assert.equal(await realpath(actual.userData), await realpath(profile), "Refusing to test outside the disposable user-data directory");
+  disposableProfileConfirmed = true;
+  assert.equal(actual.packaged, true, "This smoke test must exercise the packaged native app");
+  page = await desktop.firstWindow({ timeout: 60_000 });
   page.on("pageerror", (error) => console.error("Renderer error:", error));
-  const nav = (name) => page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name, exact: true });
-  await expect(page.getByRole("button", { name: "启动便携式后端" })).toBeEnabled({ timeout: 20_000 });
-  console.log("First launch: bundled backend detected");
-  await page.getByRole("button", { name: "启动便携式后端" }).click();
-  await expect(page.getByText("Service 已连接", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await page.waitForLoadState("domcontentloaded");
+  await expect.poll(() => page.evaluate(() => Boolean(window.wepushDesktop?.service?.status)), { timeout: 30_000 }).toBe(true);
+  const initial = await status();
+  assert.ok(!initial.installed, "Refusing to test when a system Service is installed");
+  assert.ok(initial.portable?.available && !initial.portable?.owned, "Bundled Service should be available but not running at launch");
+  assert.equal(await realpath(initial.portable.root), await realpath(join(actual.resources, "backend")),
+    "Refusing to test an external backend rather than the packaged backend");
+  await expect(page.getByText("Service 未连接", { exact: true })).toBeVisible({ timeout: 30_000 });
+}
+
+async function startPortable() {
+  await nav("总览").click();
+  const button = page.getByRole("button", { name: "启动便携式后端" });
+  await expect(button).toBeEnabled({ timeout: 45_000 });
+  await button.click();
+  await expect(page.getByText("Service 已连接", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => {
+    const state = await status();
+    return Boolean(!state.installed && state.portable?.owned && state.portable?.running);
+  }, { timeout: 20_000 }).toBe(true);
   console.log("Portable backend ready");
+}
+
+async function assertStopped() {
+  await expect.poll(portsFree, { timeout: 20_000, message: "HTTP and gRPC ports must be released" }).toBe(true);
+}
+
+async function closeDesktop() {
+  await desktop.close();
+  desktop = undefined;
+  page = undefined;
+  disposableProfileConfirmed = false;
+  await assertStopped();
+}
+
+async function assertPersisted() {
+  for (const [section, label] of [
+    ["账号", "Portable QA HTTP"], ["消息", "Portable QA message"], ["受众", "Portable QA audience"],
+    ["任务与调度", "Portable QA job"],
+  ]) {
+    await nav(section).click();
+    const list = section === "任务与调度" ? page.getByRole("article") : page;
+    await expect(list.getByText(label, { exact: true })).toBeVisible();
+  }
+  await nav("运行中心").click();
+  const run = page.getByRole("button", { name: /Dry Run.*SUCCEEDED/ });
+  await expect(run).toBeVisible();
+  await run.click();
+  await expect(page.locator(".run-detail-heading")).toContainText("Portable QA job");
+  await expect(page.getByText("qa-1", { exact: true })).toBeVisible();
+  await expect(page.getByText("qa-2", { exact: true })).toBeVisible();
+  await expect(page.getByText("READY", { exact: true })).toBeVisible();
+  console.log("Account, message, audience, job, completed Dry Run and exported artifact persist");
+}
+
+try {
+  await launchDesktop();
+  console.log("First launch: bundled backend detected (" + process.platform + ")");
+  await startPortable();
   const webRoot = "http://127.0.0.1:18990";
-  const webIndex = await fetch(webRoot);
+  const webIndex = await fetch(webRoot, { signal: AbortSignal.timeout(10_000) });
   assert.ok(webIndex.ok, "Portable Service must host the bundled Web UI");
   assert.match(await webIndex.text(), /favicon\.ico/);
   for (const [path, classic] of [
     ["/brand/wepush-logo.png", "../../../../src/main/resources/icon/logo-128.png"],
     ["/favicon.ico", "../../../../icons/web/favicon.ico"],
   ]) {
-    const response = await fetch(webRoot + path);
+    const response = await fetch(webRoot + path, { signal: AbortSignal.timeout(10_000) });
     assert.ok(response.ok, path);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL("../" + classic, import.meta.url)));
   }
@@ -79,12 +163,29 @@ try {
   await expect(page.getByRole("button", { name: "保存任务" })).toBeEnabled();
   await page.getByRole("button", { name: "保存任务" }).click();
   await page.getByRole("button", { name: "Dry Run", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Dry Run.*SUCCEEDED/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /Dry Run.*SUCCEEDED/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("DRY RUN", { exact: true })).toBeVisible();
+  await expect(page.getByText("LIVE RUN", { exact: true })).toHaveCount(0);
   await expect(page.getByText("qa-1", { exact: true })).toBeVisible();
   await expect(page.getByText("qa-2", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "导出 CSV" }).click();
   await expect(page.getByText("READY", { exact: true })).toBeVisible();
-  console.log("Dry Run: 2 succeeded; export ready");
+  // Exercise the actual Electron download path (the native save chooser is directed
+  // to a disposable file rather than the user's Downloads directory).
+  const csvPath = join(downloads, "results.csv");
+  await desktop.evaluate(({ session }, target) => {
+    session.defaultSession.once("will-download", (_event, item) => item.setSavePath(target));
+  }, csvPath);
+  await page.getByRole("button", { name: "下载", exact: true }).click();
+  await expect.poll(async () => {
+    try {
+      const rows = (await readFile(csvPath, "utf8")).trim().split(/\r?\n/);
+      return rows.length === 3 && rows[0].startsWith("item_id,state,attempts") &&
+        rows.some((row) => row.startsWith('"qa-1","SUCCEEDED",')) &&
+        rows.some((row) => row.startsWith('"qa-2","SUCCEEDED",'));
+    } catch { return false; }
+  }, { timeout: 30_000, message: "Downloaded CSV must contain exactly the two successful Dry Run rows" }).toBe(true);
+  console.log("Dry Run: 2 succeeded; exported and downloaded actual CSV");
   // Stop the owned backend while keeping the results page open to test SSE shutdown and stale status.
   const started = performance.now();
   const result = await page.evaluate(() => window.wepushDesktop.service.stop());
@@ -92,9 +193,48 @@ try {
   console.log("Shutdown ms:", Math.round(performance.now() - started));
   assert.ok(performance.now() - started < 20_000, "Shutdown was blocked by SSE");
   await expect(page.getByText("Service 未连接", { exact: true })).toBeVisible({ timeout: 12_000 });
-  console.log("Disconnected indicator refreshed");
+  await assertStopped();
+  let log = await readFile(join(profile, "portable-service", "service.log"), "utf8");
+  assert.equal(log.split("Portable stdin control: graceful shutdown complete").length - 1, 1,
+    "Explicit child stop must close the Spring context gracefully");
+  console.log("Disconnected indicator refreshed, graceful stop and both backend ports released");
+
+  // Close and relaunch the actual app with the same isolated profile, then start
+  // the portable backend again and verify the complete workflow persisted.
+  await closeDesktop();
+  await launchDesktop();
+  await startPortable();
+  await assertPersisted();
+
+  // Unlike the first explicit stop, this closes the app while its Service is
+  // running, exercising the actual before-quit lifecycle and child cleanup.
+  await closeDesktop();
+  log = await readFile(join(profile, "portable-service", "service.log"), "utf8");
+  assert.equal(log.split("Portable stdin control: graceful shutdown complete").length - 1, 2,
+    "App exit must gracefully close its owned child before completion");
+  success = true;
   console.log("Native Electron, IPC and portable Service smoke passed; no real delivery");
 } finally {
-  await desktop.close();
-  console.log("Disposable test profile:", profile);
+  try {
+    if (desktop) {
+      if (disposableProfileConfirmed && page && !page.isClosed()) {
+        // Only stop the intended, owned portable child, never a system Service.
+        const current = await status().catch(() => undefined);
+        if (!current?.installed && current?.portable?.owned) {
+          const result = await page.evaluate(() => window.wepushDesktop.service.stop()).catch(() => undefined);
+          if (!result?.ok) console.error("Portable cleanup:", result?.message ?? "IPC unavailable");
+        }
+      }
+      await closeDesktop();
+    }
+  } finally {
+    if (success && await portsFree()) {
+      await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+      console.log("Disposable profile removed");
+    } else {
+      console.error("Disposable test profile retained for diagnostics:", profile);
+      const log = await readFile(join(profile, "portable-service", "service.log"), "utf8").catch(() => "");
+      if (log) console.error("Portable Service log tail:\n" + log.split(/\r?\n/).slice(-50).join("\n"));
+    }
+  }
 }

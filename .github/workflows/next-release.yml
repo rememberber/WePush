@@ -144,6 +144,7 @@ jobs:
           grep -Eq '^wepush-next-[^/]+/sdk/provider-standard-[^/]+\.jar$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-x64\.exe$' <<< "$tar_listing"
           grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-NOTICE\.txt$' <<< "$tar_listing"
+          grep -Eq '^wepush-next-[^/]+/portable-control-stdin\.version$' <<< "$tar_listing"
           unzip -t "wepush-next-${{ steps.metadata.outputs.version }}.zip"
       - name: Stage distribution assets
         env:

@@ -98,8 +98,12 @@ if (backendRoot) {
   // A release must contain both the local service and a platform-native Java runtime.
   await access(join(backendRoot, serviceJar));
   await access(join(backendRoot, java));
+  const portableControlMarker = "portable-control-stdin.version";
+  if ((await readFile(join(backendRoot, portableControlMarker), "utf8")).trim() !== "1")
+    throw new Error("Bundled backend lacks the supported graceful portable shutdown protocol");
   await mkdir(join(bundled, "lib"), { recursive: true });
   await cp(join(backendRoot, serviceJar), join(bundled, serviceJar));
+  await cp(join(backendRoot, portableControlMarker), join(bundled, portableControlMarker));
   await cp(join(backendRoot, "runtime"), join(bundled, "runtime"), { recursive: true, verbatimSymlinks: true });
   console.log("Bundled portable backend and Java runtime");
 }

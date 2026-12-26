@@ -21,6 +21,7 @@ runs:
         root=$(find "$PWD/portable-staging" -mindepth 1 -maxdepth 1 -type d -name 'wepush-next-*' -print -quit)
         test -f "$root/lib/wepush-next-service.jar"
         test -x "$root/runtime/bin/java"
+        test "$(tr -d '[:space:]' < "$root/portable-control-stdin.version")" = 1
         echo "WEPUSH_DESKTOP_BACKEND_ROOT=$root" >> "$GITHUB_ENV"
     - name: Extract portable backend (Windows)
       if: runner.os == 'Windows'
@@ -32,4 +33,6 @@ runs:
         Expand-Archive $archive.FullName portable-staging
         $root = Get-ChildItem portable-staging -Directory | Where-Object { $_.Name -like 'wepush-next-*' } | Select-Object -First 1
         if (-not $root -or -not (Test-Path "$($root.FullName)/lib/wepush-next-service.jar") -or -not (Test-Path "$($root.FullName)/runtime/bin/java.exe")) { throw 'Portable backend incomplete' }
+        $controlMarker = Join-Path $root.FullName 'portable-control-stdin.version'
+        if (-not (Test-Path $controlMarker) -or (Get-Content $controlMarker -Raw).Trim() -ne '1') { throw 'Portable shutdown control marker missing or invalid' }
         "WEPUSH_DESKTOP_BACKEND_ROOT=$($root.FullName)" >> $env:GITHUB_ENV
