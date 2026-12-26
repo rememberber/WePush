@@ -51,6 +51,12 @@ if (os==="macos") {
 const archive=join(out,stem+(os==="linux"?".tar.gz":".zip"));
 await rm(archive,{force:true});
 if(os==="macos")await exec("/usr/bin/zip",["-q","-r",archive,stem],{cwd:out,timeout:180000});
-else if(os==="windows")await exec("tar.exe",["-a","-c","-f",archive,"-C",out,stem],{timeout:180000});
+else if(os==="windows") {
+  // Git for Windows can shadow Microsoft's bsdtar with GNU tar, which treats
+  // D:\... as a remote host and cannot produce ZIP. Use the OS ZIP-capable
+  // executable and a relative archive path in the known output directory.
+  const systemTar=join(process.env.SystemRoot || "C:\\Windows","System32","tar.exe");
+  await exec(systemTar,["-a","-c","-f",stem+".zip",stem],{cwd:out,timeout:180000});
+}
 else await exec("tar",["-czf",archive,"-C",out,stem],{timeout:180000});
 console.log("Packaged "+archive+" "+(await stat(archive)).size+" bytes");
