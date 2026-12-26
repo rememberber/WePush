@@ -3,8 +3,8 @@ packages:
   - packages/*
 
 # pnpm 11 ignores legacy onlyBuiltDependencies and fails the install when a
-# dependency build script is not listed here. Electron's postinstall downloads
-# the native runtime copied into the Desktop bundle. esbuild's postinstall
+# dependency build script is not listed here. Electron's pinned runtime is
+# installed explicitly by the Desktop packaging/CI steps. esbuild's postinstall
 # installs the platform binary used by Vite.
 allowBuilds:
   electron: true
@@ -20,5 +20,20 @@ catalog:
   react-dom: 19.2.8
   tailwindcss: 4.3.3
   typescript: 6.0.3
-  vite: 8.1.5
-  vitest: 4.1.11
+  vite: 8.1.7
+  vitest: 4.1.12
+
+# Patched transitive dependencies tracked by GitHub/npm advisories. Restrict
+# overrides to vulnerable ranges where possible to allow future safe upgrades.
+overrides:
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'proxy-addr@>=2.0.0 <2.0.8': 2.0.8
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.6
+  'hono@>=4.0.0 <4.13.26': 4.13.26
+  'qs@>=6.7.0 <6.16.1': 6.16.1
+  'undici@>=7.0.0 <7.30.1': 7.30.1
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'ip-address@>=10.0.0 <10.7.4': 10.7.4
+  'body-parser@>=2.0.0 <2.4.0': 2.4.0
+  'source-map-js@>=1.0.0 <1.2.2': 1.2.2
