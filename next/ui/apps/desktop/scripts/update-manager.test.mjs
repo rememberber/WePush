@@ -123,10 +123,16 @@ test("external replacement helper swaps directories, preserves profile, and roll
         await exec(windows ? "powershell.exe" : "/bin/sh", windows ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...params] : [script, ...params],
           { timeout: 45_000 });
       } catch (error) { assert.fail(String(error) + "\n" + await readFile(log, "utf8").catch(() => "")); }
+      const reported = await readFile(result, "utf8");
+      const helperLog = await readFile(log, "utf8").catch(() => "");
+      assert.match(reported, succeed ? /已升级/ : /已恢复/, helperLog);
       assert.equal(await readFile(join(target, "version"), "utf8"), succeed ? "new" : "old");
       assert.equal(await readFile(join(profile, "data"), "utf8"), "do-not-overwrite");
-      assert.match(await readFile(result, "utf8"), succeed ? /已升级/ : /已恢复/);
       if (succeed) assert.equal(await readFile(join(backup, "version"), "utf8"), "old");
     }
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    // The helper deliberately relaunches the restored executable asynchronously.
+    // Windows may still hold its executable/directory open when the helper exits.
+    await rm(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
+  }
 });
