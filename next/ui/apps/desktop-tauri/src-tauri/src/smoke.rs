@@ -2,21 +2,13 @@
 //! It never connects to an already-running Service or performs a live send.
 use crate::{DesktopState, VERSION};
 use serde_json::{json, Value};
-use std::{
-    net::{SocketAddr, TcpStream},
-    path::Path,
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 use tauri::{AppHandle, Manager};
 
 fn free_ports() -> bool {
-    [18990, 19090].iter().all(|p| {
-        TcpStream::connect_timeout(
-            &SocketAddr::from(([127, 0, 0, 1], *p)),
-            Duration::from_millis(250),
-        )
-        .is_err()
-    })
+    [18990, 19090]
+        .iter()
+        .all(|p| !crate::portable::port_occupied(*p))
 }
 async fn request(
     client: &reqwest::Client,

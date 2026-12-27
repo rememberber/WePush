@@ -58,7 +58,101 @@ fn scrub(cmd: &mut Command) {
         }
     }
 }
-async fn occupied(port: u16) -> bool {
+/// Windows can retransmit an empty loopback SYN beyond a 500ms probe timeout.
+/// Use the OS TCP listener table (including IPv6/wildcard listeners) rather
+/// than treating such a timeout as proof that a process owns the port.
+/// No process IDs are used, no processes are signalled, and only port numbers
+/// are read from a bounded OS snapshot. If queries fail, fall back fail-closed.
+#[cfg(windows)]
+fn windows_listener(port: u16) -> Option<bool> {
+    use std::mem::{offset_of, size_of};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID,
+        TCP_TABLE_OWNER_PID_LISTENER,
+    };
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+    fn table(af: u32, row_bytes: usize, port_bytes: usize, port: u16) -> Option<bool> {
+        const INSUFFICIENT_BUFFER: u32 = 122;
+        const MAX_BYTES: u32 = 16 * 1024 * 1024;
+        let mut needed = 0u32;
+        // SAFETY: null output is the documented size query; needed is writable.
+        let status = unsafe {
+            GetExtendedTcpTable(
+                std::ptr::null_mut(),
+                &mut needed,
+                0,
+                af,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if status != 0 && status != INSUFFICIENT_BUFFER {
+            return None;
+        }
+        let stride = row_bytes / size_of::<u32>();
+        let col = port_bytes / size_of::<u32>();
+        if stride == 0 || col >= stride {
+            return None;
+        }
+        for _ in 0..4 {
+            if !(4..=MAX_BYTES).contains(&needed) {
+                return None;
+            }
+            // Aligned u32 storage covers the DWORD count and DWORD row data.
+            let mut words = vec![0u32; needed.div_ceil(4) as usize];
+            let mut bytes = (words.len() * 4) as u32;
+            // SAFETY: contiguous aligned writable buffer, capacity given in bytes.
+            let status = unsafe {
+                GetExtendedTcpTable(
+                    words.as_mut_ptr().cast(),
+                    &mut bytes,
+                    0,
+                    af,
+                    TCP_TABLE_OWNER_PID_LISTENER,
+                    0,
+                )
+            };
+            if status == INSUFFICIENT_BUFFER {
+                needed = bytes;
+                continue;
+            }
+            if status != 0 {
+                return None;
+            }
+            let count = words[0] as usize;
+            let limit = count.checked_mul(stride)?.checked_add(1)?;
+            if limit > words.len() || limit.checked_mul(4)? > bytes as usize {
+                return None;
+            }
+            return Some(
+                (0..count).any(|i| u16::from_be(words[1 + i * stride + col] as u16) == port),
+            );
+        }
+        None
+    }
+    let ipv4 = table(
+        AF_INET as u32,
+        size_of::<MIB_TCPROW_OWNER_PID>(),
+        offset_of!(MIB_TCPROW_OWNER_PID, dwLocalPort),
+        port,
+    );
+    let ipv6 = table(
+        AF_INET6 as u32,
+        size_of::<MIB_TCP6ROW_OWNER_PID>(),
+        offset_of!(MIB_TCP6ROW_OWNER_PID, dwLocalPort),
+        port,
+    );
+    match (ipv4, ipv6) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+pub(crate) fn port_occupied(port: u16) -> bool {
+    #[cfg(windows)]
+    if let Some(listening) = windows_listener(port) {
+        return listening;
+    }
     // Avoid bind-based false conflicts from TIME_WAIT after a clean restart.
     // Any error except connection refused fails closed.
     let target = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -67,6 +161,10 @@ async fn occupied(port: u16) -> bool {
         Err(e) => e.kind() != std::io::ErrorKind::ConnectionRefused,
     }
 }
+async fn occupied(port: u16) -> bool {
+    port_occupied(port)
+}
+
 struct State {
     child: Option<Child>,
     phase: &'static str,
@@ -859,6 +957,19 @@ mod tests {
     #[tokio::test]
     async fn detects_bound_ports_without_signalling() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        assert!(occupied(listener.local_addr().unwrap().port()).await);
+        let port = listener.local_addr().unwrap().port();
+        assert!(occupied(port).await);
+        drop(listener);
+        // A released port must not be reported occupied solely due to TCP retry
+        // timing, particularly on Windows where a refusal can exceed 500ms.
+        assert!(!occupied(port).await);
+        #[cfg(windows)]
+        {
+            let wildcard = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
+            let port = wildcard.local_addr().unwrap().port();
+            assert_eq!(windows_listener(port), Some(true));
+            drop(wildcard);
+            assert_eq!(windows_listener(port), Some(false));
+        }
     }
 }
