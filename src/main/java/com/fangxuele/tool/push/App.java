@@ -93,6 +93,11 @@ public class App {
 
             UiThreadUtil.runOffUi(() -> {
                 UpgradeUtil.smoothUpgrade();
+                if (System.getenv("WEPUSH_CLASSIC_UPDATE_STAGE") != null &&
+                        (sqlSession == null || !UiConsts.APP_VERSION.equals(config.getBeforeVersion()))) {
+                    log.error("Classic update data migration did not complete; readiness not acknowledged");
+                    System.exit(1);
+                }
                 UiThreadUtil.runOnUi(() -> {
                     Init.initGlobalFont();
                     mainFrame.setContentPane(MainWindow.getInstance().getMainPanel());
@@ -101,6 +106,13 @@ public class App {
                     Init.initOthers();
                     mainFrame.addListeners();
                     mainFrame.remove(loadingPanel);
+                    try {
+                        com.fangxuele.tool.push.update.ClassicRestartUpdate.markReady();
+                    } catch (Exception error) {
+                        log.error("Classic update readiness not acknowledged", error);
+                        if (System.getenv("WEPUSH_CLASSIC_UPDATE_STAGE") != null) System.exit(1);
+                    }
+                    Init.startUpdateChecks();
                     Init.fontSizeGuide();
                     Init.initTray();
 

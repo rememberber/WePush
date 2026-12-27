@@ -327,7 +327,7 @@ public class SettingDialog extends JDialog {
         autoCheckUpdateCheckBox.setText("自动检查更新");
         panel4.add(autoCheckUpdateCheckBox, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         autoDownloadUpdateCheckBox = new JCheckBox();
-        autoDownloadUpdateCheckBox.setText("自动静默下载新版");
+        autoDownloadUpdateCheckBox.setText("自动静默下载并验证新版");
         panel4.add(autoDownloadUpdateCheckBox, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         useTrayCheckBox = new JCheckBox();
         useTrayCheckBox.setText("显示系统托盘图标");

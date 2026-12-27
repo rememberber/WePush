@@ -189,11 +189,21 @@ public class Init {
         PeopleEditForm.init(null);
         TaskForm.init();
 
-        // 检查新版版
-        if (App.config.isAutoCheckUpdate()) {
-            ScheduledThreadPoolExecutor threadPoolExecutor = new ScheduledThreadPoolExecutor(1);
-            threadPoolExecutor.scheduleAtFixedRate(() -> UpgradeUtil.checkUpdate(true), 0, 24, TimeUnit.HOURS);
-        }
+    }
+
+    /** Start only after the real main window is ready; cleanup is independent of network settings. */
+    public static void startUpdateChecks() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "classic-update-scheduler"); t.setDaemon(true); return t;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            var manager = com.fangxuele.tool.push.util.UpdateDownloadManager.getInstance();
+            if (manager.getStatus() != com.fangxuele.tool.push.util.UpdateDownloadManager.Status.INSTALLING
+                    && manager.getStatus() != com.fangxuele.tool.push.util.UpdateDownloadManager.Status.DOWNLOADING) {
+                com.fangxuele.tool.push.update.ClassicRestartUpdate.cleanup();
+                if (App.config.isAutoCheckUpdate()) UpgradeUtil.checkUpdate(true);
+            }
+        }, 0, 24, TimeUnit.HOURS);
     }
 
     /**

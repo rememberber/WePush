@@ -47,7 +47,6 @@ public class UpdateDialog extends JDialog {
     private JProgressBar progressBarDownload;
     private JButton buttonDownloadFromWeb;
     private JLabel statusLabel;
-    private File downLoadFile;
 
     public UpdateDialog() {
         super(App.mainFrame, "下载新版");
@@ -82,92 +81,33 @@ public class UpdateDialog extends JDialog {
         // call onCancel() on ESCAPE
         contentPane.registerKeyboardAction(e -> onCancel(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
         buttonDownloadFromWeb.addActionListener(e -> {
-            Desktop desktop = Desktop.getDesktop();
-            try {
-                desktop.browse(new URI("https://github.com/rememberber/WePush/releases"));
-            } catch (IOException | URISyntaxException ex) {
-                ex.printStackTrace();
-            }
+            UpdateDownloadManager.getInstance().openReleasePage();
         });
     }
 
+    private final java.util.function.Consumer<UpdateDownloadManager> updateListener = this::refreshUpdate;
+
     public void downLoad(String newVersion) {
-        buttonOK.setEnabled(false);
-        ThreadUtil.execute(
-                () -> {
-                    String fileUrl;
-                    String downloadLinkInfo = HttpUtil.get(UiConsts.DOWNLOAD_LINK_INFO_URL);
-                    if (StringUtils.isEmpty(downloadLinkInfo) || downloadLinkInfo.contains("404: Not Found")) {
-                        UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame,
-                                "获取下载链接失败，请关注 GitHub Release！", "网络错误",
-                                JOptionPane.INFORMATION_MESSAGE));
-                        return;
-                    } else {
-                        DocumentContext parse = JsonPath.parse(downloadLinkInfo);
-                        fileUrl = DownloadLinkSelector.select(parse);
-                    }
-
-                    if (StringUtils.isBlank(fileUrl)) {
-                        UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame,
-                                "未找到适合当前系统的下载链接，请关注 GitHub Release！", "网络错误",
-                                JOptionPane.INFORMATION_MESSAGE));
-                        return;
-                    }
-
-                    String fileName = FileUtil.getName(fileUrl);
-                    try {
-                        URL url = new URL(fileUrl);
-                        HttpURLConnection urlConnection = (HttpURLConnection) url.openConnection();
-                        int fileLength = urlConnection.getContentLength();
-                        UiThreadUtil.runOnUi(() -> progressBarDownload.setMaximum(Math.max(fileLength, 0)));
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                    }
-
-                    File tempDir = new File(FileUtil.getTmpDirPath() + "WePush");
-                    if (!tempDir.exists()) {
-                        tempDir.mkdirs();
-                    }
-                    FileUtil.clean(tempDir);
-                    downLoadFile = FileUtil.file(tempDir + File.separator + fileName);
-                    HttpUtil.downloadFile(fileUrl, FileUtil.touch(downLoadFile), new StreamProgress() {
-
-                        @Override
-                        public void start() {
-                            UiThreadUtil.runOnUi(() -> statusLabel.setText("开始下载……"));
-                        }
-
-                        @Override
-                        public void progress(long progressSize) {
-                            UiThreadUtil.runOnUi(() -> {
-                                progressBarDownload.setValue((int) Math.min(Integer.MAX_VALUE, progressSize));
-                                statusLabel.setText("已下载：" + FileUtil.readableFileSize(progressSize));
-                            });
-                        }
-
-                        @Override
-                        public void finish() {
-                            UiThreadUtil.runOnUi(() -> {
-                                statusLabel.setText("下载完成！");
-                                buttonOK.setEnabled(true);
-                            });
-                        }
-                    });
-                }
-        );
+        UpdateDownloadManager manager = UpdateDownloadManager.getInstance();
+        manager.addListener(updateListener);
+        manager.startSilentDownload(newVersion, null);
     }
 
-    private void onOK() {
-        try {
-            UpdateDownloadManager.openPackageAndExit(downLoadFile);
-        } catch (Exception e) {
-            e.printStackTrace();
-            JOptionPane.showMessageDialog(this, e.getMessage(), "失败", JOptionPane.ERROR_MESSAGE);
-        }
+    private void refreshUpdate(UpdateDownloadManager manager) {
+        progressBarDownload.setMaximum(100);
+        progressBarDownload.setValue(manager.getPercent());
+        progressBarDownload.setStringPainted(true);
+        statusLabel.setText(manager.getStatus() == UpdateDownloadManager.Status.DOWNLOADING ? "正在下载并验证签名…" : manager.getMessage());
+        boolean manual = manager.getStatus() == UpdateDownloadManager.Status.MANUAL || manager.getStatus() == UpdateDownloadManager.Status.ERROR;
+        buttonOK.setText(manual ? "打开官方发行页" : "重启并安装");
+        buttonOK.setEnabled(manual || manager.getStatus() == UpdateDownloadManager.Status.READY);
     }
 
-    private void onCancel() {
-        dispose();
+    private void onOK() { UpdateDownloadManager.getInstance().installAndExit(); }
+    private void onCancel() { dispose(); }
+    @Override public void dispose() {
+        UpdateDownloadManager.getInstance().removeListener(updateListener);
+        super.dispose();
     }
 
     {
@@ -196,7 +136,7 @@ public class UpdateDialog extends JDialog {
         panel2.setLayout(new GridLayoutManager(1, 3, new Insets(0, 0, 0, 0), -1, -1));
         panel1.add(panel2, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, null, null, null, 0, false));
         buttonOK = new JButton();
-        buttonOK.setText("立即安装");
+        buttonOK.setText("重启并安装");
         panel2.add(buttonOK, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         buttonCancel = new JButton();
         buttonCancel.setText("取消");

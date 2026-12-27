@@ -170,6 +170,7 @@ public class TaskRunThread extends Thread {
 
     @Override
     public void run() {
+        if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) return;
         try {
             runTask();
         } finally {
@@ -181,6 +182,7 @@ public class TaskRunThread extends Thread {
                     logWriter.close();
                 } catch (IOException e) { logger.error(e); }
             }
+            com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();
         }
     }
 

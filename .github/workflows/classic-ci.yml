@@ -5,12 +5,26 @@ on:
     paths:
       - 'src/**'
       - 'pom.xml'
+      - 'scripts/package_classic_update.py'
+      - 'scripts/sign_classic_update.mjs'
+      - 'scripts/test_classic_update_package.py'
+      - 'scripts/generate_download_links.py'
+      - 'scripts/test_manage_releases.py'
+      - 'scripts/test_generate_download_links.py'
+      - '.github/workflows/build-installers.yml'
       - '.github/workflows/classic-ci.yml'
   push:
     branches: [develop, master]
     paths:
       - 'src/**'
       - 'pom.xml'
+      - 'scripts/package_classic_update.py'
+      - 'scripts/sign_classic_update.mjs'
+      - 'scripts/test_classic_update_package.py'
+      - 'scripts/generate_download_links.py'
+      - 'scripts/test_manage_releases.py'
+      - 'scripts/test_generate_download_links.py'
+      - '.github/workflows/build-installers.yml'
       - '.github/workflows/classic-ci.yml'
   workflow_dispatch:
 
@@ -31,5 +45,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test Classic release update archive tooling
+        run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
       - name: Test Classic and local AI bridge
         run: mvn -B -ntp test -Djava.awt.headless=true

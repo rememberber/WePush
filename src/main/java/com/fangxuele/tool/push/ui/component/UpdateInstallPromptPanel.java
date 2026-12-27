@@ -75,10 +75,10 @@ public class UpdateInstallPromptPanel extends JPanel {
     }
 
     private void refresh(UpdateDownloadManager manager) {
-        boolean ready = manager.getStatus() == UpdateDownloadManager.Status.READY
-                && manager.getVersion() != null
-                && manager.getDownloadedFile() != null
-                && manager.getDownloadedFile().exists();
+        boolean ready = manager.getVersion() != null && (manager.getStatus() == UpdateDownloadManager.Status.READY
+                || manager.getStatus() == UpdateDownloadManager.Status.INSTALLING
+                || manager.getStatus() == UpdateDownloadManager.Status.MANUAL);
+        installing = manager.getStatus() == UpdateDownloadManager.Status.INSTALLING;
         setVisible(ready);
         if (!ready) {
             hideNotesPopupNow();
@@ -97,10 +97,11 @@ public class UpdateInstallPromptPanel extends JPanel {
     }
 
     private void applyTexts() {
-        titleLabel.setText("安装新版本");
+        var status = UpdateDownloadManager.getInstance().getStatus();
+        titleLabel.setText(status == UpdateDownloadManager.Status.MANUAL ? "手动更新" : status == UpdateDownloadManager.Status.INSTALLING ? "正在准备重启" : "重启安装新版本");
         String version = UpdateDownloadManager.getInstance().getVersion();
         if (version != null) {
-            versionLabel.setText(version + " 已就绪");
+            versionLabel.setText(version + (status == UpdateDownloadManager.Status.MANUAL ? " 可下载" : status == UpdateDownloadManager.Status.INSTALLING ? " 准备中" : " 已验证"));
         }
         actionButton.setToolTipText(null);
     }
@@ -273,7 +274,9 @@ public class UpdateInstallPromptPanel extends JPanel {
         actionButton.setEnabled(false);
         hideNotesPopupNow();
         try {
-            UpdateDownloadManager.getInstance().installAndExit();
+            var manager = UpdateDownloadManager.getInstance();
+            manager.installAndExit();
+            if(manager.getStatus() != UpdateDownloadManager.Status.INSTALLING) { installing = false; actionButton.setEnabled(true); }
         } catch (Exception e) {
             log.error("打开更新安装包失败", e);
             installing = false;

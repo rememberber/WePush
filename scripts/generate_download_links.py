@@ -52,7 +52,7 @@ def release_asset_url(repo: str, tag: str, file_name: str) -> str:
 def list_assets(assets_dir: Path) -> list[Path]:
     if not assets_dir.exists():
         return []
-    return sorted(path for path in assets_dir.rglob("*") if path.is_file())
+    return sorted(path for path in assets_dir.rglob("*") if path.is_file() and "-classic-update-" not in path.name)
 
 
 def find_installer(assets: Iterable[Path], version: str, target_label: str, suffixes: tuple[str, ...]) -> Path | None:

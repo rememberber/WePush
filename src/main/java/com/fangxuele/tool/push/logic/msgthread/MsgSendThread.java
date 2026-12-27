@@ -32,6 +32,7 @@ public class MsgSendThread extends BaseMsgThread {
 
     @Override
     public void run() {
+        if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) { taskRunThread.finishedThreadCount.incrementAndGet(); return; }
         try {
             // 初始化当前线程
             initCurrentThread();
@@ -87,6 +88,7 @@ public class MsgSendThread extends BaseMsgThread {
         } finally {
             // 线程结束，处理完毕的线程数+1
             taskRunThread.finishedThreadCount.incrementAndGet();
+            com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();
         }
     }
 

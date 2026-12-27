@@ -6,7 +6,7 @@
 
     <groupId>com.fangxuele.tool</groupId>
     <artifactId>WePush</artifactId>
-    <version>5.1.4</version>
+    <version>5.1.5</version>
     <packaging>jar</packaging>
 
     <name>WePush</name>
@@ -634,7 +634,9 @@
                     <!-- OkHttp 5 / okio 多平台构件会导致 jdeps 解析失败，统一打包完整 JRE -->
                     <customizedJre>false</customizedJre>
                     <jdkPath>${packaging.jdkPath}</jdkPath>
-                    <mainClass>com.fangxuele.tool.push.App</mainClass>
+                    <mainClass>com.fangxuele.tool.push.update.ClassicBootstrap</mainClass>
+                    <!-- Preserve the existing Classic bundle identity after introducing a bootstrap entry point. -->
+                    <macConfig><appId>com.fangxuele.tool.push.App</appId></macConfig>
                     <generateInstaller>true</generateInstaller>
                     <additionalModules>jdk.crypto.ec,jdk.charsets,jdk.httpserver</additionalModules>
                 </configuration>

@@ -186,6 +186,12 @@ public class InfinityTaskRunThread extends Thread {
 
     @Override
     public void run() {
+        if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) return;
+        try { runTask(); }
+        finally { running = false; com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask(); }
+    }
+
+    private void runTask() {
         // 准备推送
         this.tTask = taskMapper.selectByPrimaryKey(taskId);
 

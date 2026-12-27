@@ -37,6 +37,11 @@ public class MsgInfinitySendThread extends Thread {
 
     @Override
     public void run() {
+        if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) {
+            infinityTaskRunThread.activeThreadConcurrentLinkedQueue.remove(workerName);
+            infinityTaskRunThread.threadStatusMap.put(workerName, false);
+            return;
+        }
         try {
             int batchSize = Math.max(1, iMsgSender.recommendedBatchSize());
             while (infinityTaskRunThread.running
@@ -73,6 +78,7 @@ public class MsgInfinitySendThread extends Thread {
         } finally {
             infinityTaskRunThread.activeThreadConcurrentLinkedQueue.remove(workerName);
             infinityTaskRunThread.threadStatusMap.put(workerName, false);
+            com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();
         }
     }
 

@@ -74,7 +74,7 @@ public class UpgradeUtil {
      * @param initCheck true 表示启动后自动检查（已是最新时不打扰）；false 表示用户手动检查（始终给出结果反馈）
      */
     public static void checkUpdate(boolean initCheck) {
-        if (!initCheck && !MANUAL_CHECKING.compareAndSet(false, true)) {
+        if (!MANUAL_CHECKING.compareAndSet(false, true)) {
             return;
         }
         ThreadUtil.execute(() -> {
@@ -86,9 +86,7 @@ public class UpgradeUtil {
                     showMessage("检查超时，请关注 GitHub Release！", "网络错误");
                 }
             } finally {
-                if (!initCheck) {
-                    MANUAL_CHECKING.set(false);
-                }
+                MANUAL_CHECKING.set(false);
             }
         });
     }
@@ -127,7 +125,7 @@ public class UpgradeUtil {
             return;
         }
 
-        if (!versionChanges.isEmpty()) {
+        if (!versionChanges.isEmpty() && com.fangxuele.tool.push.update.ClassicUpdateTrust.compare(newVersion, currentVersion) > 0) {
             // 启动时自动检查且开启静默下载：后台下载安装包，就绪后在主界面底部提示安装
             if (initCheck && App.config.isAutoDownloadUpdate()) {
                 UpdateDownloadManager.getInstance().startSilentDownload(
@@ -153,15 +151,19 @@ public class UpgradeUtil {
                 JOptionPane.showMessageDialog(App.mainFrame, message, title, JOptionPane.INFORMATION_MESSAGE));
     }
 
+    private static String escapeHtml(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
     static String buildVersionChangesHtml(List<VersionSummary.Version> versionChanges, String title) {
         StringBuilder versionLogBuilder = new StringBuilder();
         if (StringUtils.isNotBlank(title)) {
-            versionLogBuilder.append("<h1>").append(title).append("</h1>");
+            versionLogBuilder.append("<h1>").append(escapeHtml(title)).append("</h1>");
         }
         for (VersionSummary.Version version : versionChanges) {
-            versionLogBuilder.append("<h2>").append(version.getVersion()).append("</h2>");
-            versionLogBuilder.append("<b>").append(version.getTitle()).append("</b><br/>");
-            versionLogBuilder.append("<p>").append(version.getLog().replaceAll("\\n", "</p><p>")).append("</p>");
+            versionLogBuilder.append("<h2>").append(escapeHtml(version.getVersion())).append("</h2>");
+            versionLogBuilder.append("<b>").append(escapeHtml(version.getTitle())).append("</b><br/>");
+            versionLogBuilder.append("<p>").append(escapeHtml(version.getLog()).replaceAll("\\n", "</p><p>")).append("</p>");
         }
         return versionLogBuilder.toString();
     }

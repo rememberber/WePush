@@ -24,7 +24,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate-release:
@@ -62,7 +62,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Test release tooling
-        run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets
+        run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
 
   package-mac-apple-silicon:
     needs: validate-release
@@ -106,6 +106,14 @@ jobs:
           --source-dir target/mac-apple-silicon
           --output-dir dist/mac-apple-silicon
           --target-label mac-apple-silicon
+
+      - name: Build and verify signed-channel Classic update archive
+        if: github.event_name == 'push'
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/mac-apple-silicon
+          --output-dir dist/mac-apple-silicon
+          --platform mac-apple-silicon
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -160,6 +168,14 @@ jobs:
           --output-dir dist/windows-x64
           --target-label windows-x64
 
+      - name: Build and verify signed-channel Classic update archive
+        if: github.event_name == 'push'
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/windows-x64
+          --output-dir dist/windows-x64
+          --platform windows-x64
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -211,6 +227,14 @@ jobs:
           --source-dir target/linux-x64
           --output-dir dist/linux-x64
           --target-label linux-x64
+
+      - name: Build and verify signed-channel Classic update archive
+        if: github.event_name == 'push'
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/linux-x64
+          --output-dir dist/linux-x64
+          --platform linux-x64
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -265,6 +289,14 @@ jobs:
           --output-dir dist/mac-intel
           --target-label mac-intel
 
+      - name: Build and verify signed-channel Classic update archive
+        if: github.event_name == 'push'
+        run: >-
+          python -u scripts/package_classic_update.py
+          --source-dir target/mac-intel
+          --output-dir dist/mac-intel
+          --platform mac-intel
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -276,6 +308,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
       - validate-release
@@ -322,18 +358,38 @@ jobs:
             exit 1
           fi
 
-      - name: Publish release assets
-        uses: softprops/action-gh-release@v3
+      - uses: actions/setup-node@v4
         with:
-          name: ${{ needs.validate-release.outputs.title }}
-          body_path: release-notes/java.md
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: true
-          files: release-upload/**/*
+          node-version: '24'
+      - name: Sign complete Classic update manifest
+        env:
+          WEPUSH_PLUGIN_SIGNING_KEY_ID: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_ID }}
+          WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64 }}
+        shell: bash
+        run: node scripts/sign_classic_update.mjs release-upload "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+
+      - name: Attest Classic update artifacts
+        uses: actions/attest@v4
+        with:
+          subject-path: release-upload/*
+          push-to-registry: false
+
+      - name: Publish verified Classic release without replacing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TITLE: ${{ needs.validate-release.outputs.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(find release-upload -type f -print0)
+          test "${#files[@]}" -gt 0
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "$RELEASE_TITLE" --notes-file release-notes/java.md "${files[@]}"
 
   release-manual-assets:
     name: Append assets to existing GitHub Release
+    permissions:
+      contents: write
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && (needs.package-mac-apple-silicon.result == 'success' || needs.package-mac-intel.result == 'success' || needs.package-windows-x64.result == 'success' || needs.package-linux-x64.result == 'success') }}
     needs:
       - validate-release
@@ -358,7 +414,7 @@ jobs:
             dest="release-upload/${rel}"
             mkdir -p "$(dirname "$dest")"
             cp "$file" "$dest"
-          done < <(find release-assets -type f ! -name '*.jar' -print0)
+          done < <(find release-assets -type f ! -name '*.jar' ! -name '*-classic-update-*.zip' ! -name 'classic-update-manifest.txt*' -print0)
           find release-upload -type f -print
           if [ -z "$(find release-upload -type f -print -quit)" ]; then
             echo "No release assets found after excluding .jar files" >&2
@@ -374,6 +430,8 @@ jobs:
 
   publish-download-links:
     name: Update download_links.json on master
+    permissions:
+      contents: write
     if: >-
       ${{
         always() && (
