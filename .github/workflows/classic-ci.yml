@@ -51,4 +51,4 @@ jobs:
       - name: Test Classic release update archive tooling
         run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
       - name: Test Classic and local AI bridge
-        run: mvn -B -ntp test -Djava.awt.headless=true
+        run: mvn -B -ntp test "-Djava.awt.headless=true"
