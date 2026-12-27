@@ -31,6 +31,16 @@ class ClassicPackageTest(unittest.TestCase):
             p=Path(d);(p/'WePush-5.1.5-classic-update-mac-apple-silicon.zip').touch();(p/'WePush-5.1.5-mac-apple-silicon.dmg').touch()
             links=build_links(p,'v5.1.5');self.assertTrue(links['macSilicon'].endswith('.dmg'))
             (p/'WePush-5.1.5-mac-apple-silicon.dmg').unlink();self.assertEqual(build_links(p,'v5.1.5'),{})
+    def test_ota_packaging_keeps_versioned_jar_separate(self):
+        from xml.etree import ElementTree as ET
+        root = ET.parse(Path(__file__).resolve().parents[1] / "pom.xml").getroot()
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        for profile_id, config in (("windows-x64", "winConfig"), ("linux-x64", "linuxConfig")):
+            with self.subTest(profile=profile_id):
+                profiles = [p for p in root.findall("m:profiles/m:profile", ns) if p.findtext("m:id", namespaces=ns) == profile_id]
+                self.assertEqual(len(profiles), 1)
+                self.assertEqual(profiles[0].findtext(f".//m:configuration/m:{config}/m:wrapJar", namespaces=ns), "false")
+
     def test_unique_native_image(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);app=root/'WePush'/'WePush.app';app.mkdir(parents=True);self.assertEqual(find_root(root,'mac-apple-silicon'),app)

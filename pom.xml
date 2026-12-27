@@ -542,6 +542,8 @@
                                 <configuration>
                                     <platform>windows</platform>
                                     <createZipball>true</createZipball>
+                                    <!-- The updater verifies the exact-version JAR and extracts its helper before replacing the app. -->
+                                    <winConfig><wrapJar>false</wrapJar></winConfig>
                                     <additionalResources>
                                         <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
@@ -576,6 +578,8 @@
                                 <configuration>
                                     <platform>linux</platform>
                                     <createTarball>true</createTarball>
+                                    <!-- Keep the launcher separate from the exact-version application JAR. -->
+                                    <linuxConfig><wrapJar>false</wrapJar></linuxConfig>
                                     <additionalResources>
                                         <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>

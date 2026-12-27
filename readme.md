@@ -18,7 +18,7 @@ WePush 采用 Classic 与 Next 双轨发展。两条产品线彼此独立，允�
 
 | 产品线 | 当前定位 | 适合场景 | 入口 |
 | --- | --- | --- | --- |
-| WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 下载](https://gitee.com/zhoubochina/WePush/releases) |
+| WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 5.1.5 下载](https://github.com/rememberber/WePush/releases/tag/v5.1.5) |
 | WePush Next | `1.7.3` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.7.3 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.7.3) |
 
 当前源码的 Classic 与 Next 均要求 JDK 25+ 构建；不含运行时的发行包及 Java SDK 要求 Java 25+。完整安装包内置 Java 25 运行时。
@@ -233,7 +233,7 @@ Windows • Linux • macOS
 
 ### 安装文件下载
 
-[WePush Classic 下载地址](https://gitee.com/zhoubochina/WePush/releases)
+[WePush Classic 5.1.5 官方 GitHub 下载](https://github.com/rememberber/WePush/releases/tag/v5.1.5) · [Gitee 历史版本镜像](https://gitee.com/zhoubochina/WePush/releases)
 
 ### 使用到的一些小技术点
 + Java  

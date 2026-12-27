@@ -68,7 +68,7 @@ jobs:
     needs: validate-release
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'mac-apple-silicon'
     name: macOS Apple Silicon
-    runs-on: macos-14
+    runs-on: macos-latest
 
     steps:
       - name: Checkout
@@ -249,8 +249,8 @@ jobs:
     needs: validate-release
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'mac-intel'
     name: macOS Intel
-    runs-on: macos-14
-    # Prefer macos Intel runners when available; fall back to apple silicon host for packaging profile only when needed.
+    runs-on: macos-latest
+    # Package the x64 runtime from the pinned repository-local JDK on the current macOS host.
 
     steps:
       - name: Checkout
