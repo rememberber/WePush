@@ -253,8 +253,12 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           shopt -s nullglob
-          archives=(next/ui/apps/desktop-tauri/release/*.zip next/ui/apps/desktop-tauri/release/*.tar.gz)
-          test "${#archives[@]}" -eq 2
+          archives=(next/ui/apps/desktop-tauri/release/*.zip next/ui/apps/desktop-tauri/release/*.tar.gz next/ui/apps/desktop-tauri/release/*.dmg)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "${#archives[@]}" -eq 4
+          else
+            test "${#archives[@]}" -eq 2
+          fi
           cp "${archives[@]}" release-assets/
       - uses: actions/upload-artifact@v4
         with:
@@ -400,23 +404,23 @@ jobs:
             "wepush-next-$version-linux-x64.tar.gz" "wepush-next-$version-macos-arm64.zip"
             "wepush-next-$version-windows-x64.zip" "wepush-next-$version-sbom.cdx.json"
             "wepush-next-desktop-tauri-$version-linux-x64.tar.gz" "wepush-next-desktop-tauri-$version-macos-arm64.zip"
-            "wepush-next-desktop-tauri-$version-windows-x64.zip"
+            "wepush-next-desktop-tauri-$version-windows-x64.zip" "wepush-next-desktop-tauri-$version-macos-arm64.dmg"
             "wepush-next-desktop-tauri-lite-$version-linux-x64.tar.gz" "wepush-next-desktop-tauri-lite-$version-macos-arm64.zip"
-            "wepush-next-desktop-tauri-lite-$version-windows-x64.zip" "wepush-next-java-sdk-$version.zip"
+            "wepush-next-desktop-tauri-lite-$version-windows-x64.zip" "wepush-next-desktop-tauri-lite-$version-macos-arm64.dmg" "wepush-next-java-sdk-$version.zip"
             "wepush-provider-trusted-key-$version.env" "wepush-provider-trusted-key-$version.env.sha256"
           )
           for protocol in cmpp smgp sgip smpp; do
             expected+=("wepush-provider-$protocol-$version.zip" "wepush-provider-$protocol-$version.zip.sha256")
           done
-          test "${#expected[@]}" -eq 28
-          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 28
+          test "${#expected[@]}" -eq 30
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 30
           for file in "${expected[@]}"; do
             if [[ ! -f "$file" || -L "$file" || ! -s "$file" ]]; then
               echo "Missing or unsafe official asset: $file" >&2
               exit 1
             fi
           done
-          test "$(wc -l < SHA256SUMS)" -eq 25
+          test "$(wc -l < SHA256SUMS)" -eq 27
           sha256sum --check SHA256SUMS
       - name: Attest official release assets
         uses: actions/attest@v4

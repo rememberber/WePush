@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createMacDmg } from "./macos-dmg.mjs";
 
 const exec=promisify(execFile);
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
@@ -60,3 +61,11 @@ else if(os==="windows") {
 }
 else await exec("tar",["-czf",archive,"-C",out,stem],{timeout:180000});
 console.log("Packaged "+archive+" "+(await stat(archive)).size+" bytes");
+
+// The same signed app is available in two formats: DMG for manual installation,
+// ZIP for the existing authenticated updater. Other platforms are unchanged.
+if (os === "macos") {
+  const dmg = join(out, stem + ".dmg");
+  await createMacDmg({app: join(wrapper, "WePush Next.app"), dmg, version: marker.version, edition: marker.edition});
+  console.log("Packaged " + dmg + " " + (await stat(dmg)).size + " bytes");
+}

@@ -2,7 +2,7 @@
 
 ## 1.6.0 起的发行约定
 
-1.7.0 及之后的稳定版本均提供 `SHA256SUMS`、`release-metadata.json` 和二进制 64 字节 Ed25519 `release-metadata.json.sig`。校验清单覆盖所有原有发行附件；签名元数据绑定固定仓库、完整发行标签、Git commit、Key ID 和清单 SHA-256。签名覆盖固定域分隔前缀及元数据原始字节，不允许替代清单或跨版本重放。Release job 生成并自检上述文件，再使用 GitHub Artifact Attestations 对发行附件作构建来源证明。原有 23 项附件在 P3 增加为 25 项；1.7.0 用 6 个 Tauri Full/Lite 资产替换 3 个 Electron 资产，合计 28 项（25 项 SHA256SUMS 记录）；正式工作流仍为 9 jobs。容器镜像继续由原有 GHCR workflow 独立发布；本签名覆盖 Release 附件而非容器镜像的标签。
+1.7.0 及之后的稳定版本均提供 `SHA256SUMS`、`release-metadata.json` 和二进制 64 字节 Ed25519 `release-metadata.json.sig`。校验清单覆盖所有原有发行附件；签名元数据绑定固定仓库、完整发行标签、Git commit、Key ID 和清单 SHA-256。签名覆盖固定域分隔前缀及元数据原始字节，不允许替代清单或跨版本重放。Release job 生成并自检上述文件，再使用 GitHub Artifact Attestations 对发行附件作构建来源证明。原有 23 项附件在 P3 增加为 25 项；1.7.0 用 6 个 Tauri Full/Lite 资产替换 3 个 Electron 资产，合计 28 项（25 项 SHA256SUMS 记录）；正式工作流仍为 9 jobs。 1.7.2 增加 macOS Full/Lite DMG 两个手动安装资产（共 30 个附件、27 条 SHA256SUMS），两者也进入相同 Ed25519 签名和构建来源证明；OTA 资产选择仍仅匹配 ZIP，不升级到 DMG。容器镜像继续由原有 GHCR workflow 独立发布；本签名覆盖 Release 附件而非容器镜像的标签。
 
 **签名不等于 OS 商业签名或公证。** Windows Authenticode、macOS Developer ID 与 Notarization 仍不在本次范围。
 

@@ -6,15 +6,15 @@
 
 | 版型 | 功能 | 发行文件 |
 | --- | --- | --- |
-| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.1-<os>-<arch>` |
-| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.1-<os>-<arch>` |
+| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.2-<os>-<arch>` |
+| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.2-<os>-<arch>` |
 
-发行包含 macOS arm64 ZIP、Windows x64 ZIP 和 Linux x64 TAR.GZ。Windows 需系统 WebView2 Runtime，Linux 需 WebKitGTK 4.1（例如 Ubuntu 的 `libwebkit2gtk-4.1-0`）与 GTK 3；macOS 使用系统 WKWebView。Full 不另装 Java，Lite 选择精简后端时需要本机 Java 25+。两版只有安装 AI MCP/Skill 时才需要 Node.js 24+，一般发送业务不依赖 Node。
+发行包含 macOS arm64 ZIP、Windows x64 ZIP 和 Linux x64 TAR.GZ。自 1.7.2 起，macOS Apple Silicon 另外提供 Full/Lite DMG（推荐首次手动安装）：校验发行签名和文件 SHA-256，双击 DMG，将其中 **WePush Next.app** 拖到 **Applications**，推出镜像后从应用程序启动。ZIP 保留用于原生签名自动更新，也可手动解压安装。DMG 是安装载体，不等于 Apple 开发者签名或公证；未公证的 App 仍遵循系统安全提示，不需要关闭 Gatekeeper。Windows 需系统 WebView2 Runtime，Linux 需 WebKitGTK 4.1（例如 Ubuntu 的 `libwebkit2gtk-4.1-0`）与 GTK 3；macOS 使用系统 WKWebView。Full 不另装 Java，Lite 选择精简后端时需要本机 Java 25+。两版只有安装 AI MCP/Skill 时才需要 Node.js 24+，一般发送业务不依赖 Node。
 
 ## 从 Electron 迁移
 
 1. 在旧 Electron 客户端停止其便携后端，进入设置的便携数据维护，生成完整校验备份。备份包含主密钥与业务数据，仅存放在可信私有目录。不要复制正在运行的数据库，也不要导入原始 profile。
-2. 从同一可信 GitHub Release 下载正确系统和版型，校验固定信任锚签名、SHA256SUMS 与包摘要。macOS 首次解压并移到本机可写目录；Windows/Linux 解压完整目录，不单独移动二进制。未用商业签名/公证，系统可能显示安全提示；遵循系统提示和组织安全策略。不要关闭 SIP、Gatekeeper 或系统安全功能。
+2. 从同一可信 GitHub Release 下载正确系统和版型，校验固定信任锚签名、SHA256SUMS 与包摘要。macOS 推荐打开 DMG 后拖入 Applications（ZIP 也可解压移到本机可写目录）；Windows/Linux 解压完整目录，不单独移动二进制。未用商业签名/公证，系统可能显示安全提示；遵循系统提示和组织安全策略。不要关闭 SIP、Gatekeeper 或系统安全功能。
 3. 先保留 Electron 应用。Tauri 的应用标识和数据目录独立（macOS 通常为 `~/Library/Application Support/com.fangxuele.wepush.next.tauri`）。打开新客户端，在设置选择恢复刚才生成的官方校验备份；旧 Electron 文件不会改动，当前 Tauri 数据如存在也会先保留恢复副本。
 4. 重新输入 API Token，登录后确认 Workspace、账号、模板、任务、历史与调度。Token 不跨壳自动复制。按需重新选择启动偏好、签名更新偏好及 AI 接入。
 5. 只开启一个便携后端。用模拟测试核对结果，确认无重复调度或端口冲突后，再决定是否移除原 Electron 客户端。若需回退到 1.5.0，使用原 1.5.0 数据备份，不能直接打开已经执行 V18 迁移的新版数据库。
@@ -52,4 +52,4 @@ pnpm --filter @wepush-next/desktop-tauri package
 
 源代码在 `next/ui/apps/desktop-tauri`，包输出在该目录下的 `release`。原生 smoke 使用系统临时目录和固定合成受众，不访问已安装 profile 或发送真实推送；若本机端口 18990/19090 已占用，拒绝启动。Linux 通过 xvfb-run 运行。CI 中保留 Electron 回归和新增 Tauri 双版型原生验证。
 
-本机 Apple Silicon 候选验收：Full 198 MiB（ZIP 154 MiB），Lite 13 MiB（ZIP 4.8 MiB）；原已安装 Electron 约 469 MiB。真实 WKWebView 启动 Full/Lite 均通过；Full 真实 WebView 到 Service 的 CSP/CORS/IPC 探针、内置后端 Dry Run 两条、停止释放端口、重启数据恢复、再次停止均通过。Rust 单测 21 项（含真实 Electron 离线备份导出/恢复互通）与实际 Full/Lite ZIP 原生更新器解包、身份及系统签名校验 1 项通过；UI 单测 42 项、浏览器 E2E 28 项通过，pnpm audit 无已知漏洞。Windows/Linux 原生验证由发布门禁执行，以 GitHub Actions 记录为准；尚无正式签名的下一版本供真实跨版本 OTA 安装验证，真实厂商送达或长稳 P3 演练需要单独记录。
+本机 Apple Silicon 候选验收：Full 198 MiB（ZIP 154 MiB），Lite 13 MiB（ZIP 4.8 MiB）；原已安装 Electron 约 469 MiB。真实 WKWebView 启动 Full/Lite 均通过；Full 真实 WebView 到 Service 的 CSP/CORS/IPC 探针、内置后端 Dry Run 两条、停止释放端口、重启数据恢复、再次停止均通过。Rust 单测 21 项（含真实 Electron 离线备份导出/恢复互通）与实际 Full/Lite ZIP 原生更新器解包、身份及系统签名校验 1 项通过；UI 单测 42 项、浏览器 E2E 28 项通过，pnpm audit 无已知漏洞。Windows/Linux 原生验证由发布门禁执行，以 GitHub Actions 记录为准；跨版本 OTA 安装结果按实际测试记录确认，真实厂商送达或长稳 P3 演练需要单独记录。
