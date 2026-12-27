@@ -20,18 +20,13 @@ public class WxKefuPriorMsgSender implements IMsgSender {
 
     @Override
     public SendResult send(String[] msgData) {
-        SendResult sendResult = new SendResult();
-
-        SendResult kefuMsgSendResult = wxKefuMsgSender.send(msgData);
-        if (!kefuMsgSendResult.isSuccess()) {
-            SendResult mpMsgSendResult = wxMpTemplateMsgSender.send(msgData);
-            if (!mpMsgSendResult.isSuccess()) {
-                return mpMsgSendResult;
-            }
+        SendResult first = wxKefuMsgSender.send(msgData);
+        if (first != null && first.getOutcome() == SendResult.Outcome.REJECTED) {
+            // Fallback is allowed only on an explicit provider rejection. A timeout may already
+            // have delivered the customer-service message; sending a template would duplicate it.
+            return wxMpTemplateMsgSender.send(msgData);
         }
-
-        sendResult.setSuccess(true);
-        return sendResult;
+        return first;
     }
 
     @Override

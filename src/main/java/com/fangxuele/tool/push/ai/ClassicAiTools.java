@@ -14,13 +14,13 @@ public final class ClassicAiTools {
         add("list_tasks", "分页列出 Classic 已保存的任务。", true, pageProps(), "");
         add("get_task", "查看任务、消息模板、账号名称和人群概览，不返回账号凭据。", true, taskProps(), "taskId");
         add("prepare_run", "准备正式发送：返回任务预览及有效期 10 分钟的确认令牌，不发送消息。", true, taskProps(), "taskId");
-        add("dry_run", "空跑已保存的手动固定线程任务，复用 Classic 渠道校验，不投递消息。用 UUID 防止重复启动。", false,
+        add("dry_run", "空跑已保存的手动固定线程任务，执行本地渲染校验，不发起渠道认证或投递。用 UUID 防止重复启动。", false,
                 runProps(false), "taskId,idempotencyKey");
         add("send_run", "真实发送：先 prepare_run，确保用户授权覆盖预览内容和人群，再传入确认令牌及 userConfirmed=true。相同 UUID 重试不重复发送。", false,
                 runProps(true), "taskId,idempotencyKey,confirmationToken,userConfirmed");
         JsonObject run = props();
         run.add("runId", AiJson.object("type", "string", "format", "uuid"));
-        add("get_run", "查询运行进度。UNKNOWN 表示上次进程退出后结果不明，禁止自动换 UUID 重发。", true, run, "runId");
+        add("get_run", "查询运行进度及空跑、受理、失败和未知统计。受理不等于送达；UNKNOWN 表示提交结果不明，禁止自动换 UUID 重发。", true, run, "runId");
         JsonObject history = pageProps();
         history.add("taskId", taskProps().get("taskId"));
         add("list_history", "分页查询指定任务的 Classic 历史记录。", true, history, "taskId");

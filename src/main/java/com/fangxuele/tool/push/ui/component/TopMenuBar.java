@@ -45,6 +45,7 @@ public class TopMenuBar extends JMenuBar {
 
     private static String[] themeNames = {
             "系统默认",
+            "跟随系统（自动）",
             "Flat Light",
             "Flat Dark",
             "Flat IntelliJ",
@@ -101,6 +102,7 @@ public class TopMenuBar extends JMenuBar {
 
     public void init() {
         TopMenuBar topMenuBar = getInstance();
+        topMenuBar.removeAll();
         // ---------应用
         JMenu appMenu = new JMenu();
         appMenu.setText("应用");
@@ -112,6 +114,9 @@ public class TopMenuBar extends JMenuBar {
         JMenuItem aiMenuItem = new JMenuItem("AI 助手接入");
         aiMenuItem.addActionListener(e -> new com.fangxuele.tool.push.ui.dialog.ClassicAiDialog().setVisible(true));
         appMenu.add(aiMenuItem);
+        JMenuItem maintenanceMenuItem = new JMenuItem("数据保护与维护");
+        maintenanceMenuItem.addActionListener(e -> new com.fangxuele.tool.push.ui.dialog.ClassicMaintenanceDialog().setVisible(true));
+        appMenu.add(maintenanceMenuItem);
         // 退出
         JMenuItem exitMenuItem = new JMenuItem();
         exitMenuItem.setText("退出");
@@ -393,6 +398,7 @@ public class TopMenuBar extends JMenuBar {
             App.config.save();
 
             Init.initTheme();
+            Init.initGlobalFont();
             SwingUtilities.updateComponentTreeUI(App.mainFrame);
             SwingUtilities.updateComponentTreeUI(MainWindow.getInstance().getTabbedPane());
 
@@ -445,7 +451,7 @@ public class TopMenuBar extends JMenuBar {
     }
 
     private void exitActionPerformed() {
-        Init.shutdown();
+        Init.requestShutdown();
     }
 
     private void settingActionPerformed() {

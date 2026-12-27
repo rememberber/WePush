@@ -18,7 +18,7 @@ WePush 采用 Classic 与 Next 双轨发展。两条产品线彼此独立，允�
 
 | 产品线 | 当前定位 | 适合场景 | 入口 |
 | --- | --- | --- | --- |
-| WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 5.1.5 下载](https://github.com/rememberber/WePush/releases/tag/v5.1.5) |
+| WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 5.4.0 下载](https://github.com/rememberber/WePush/releases/tag/v5.4.0) |
 | WePush Next | `1.7.3` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.7.3 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.7.3) |
 
 当前源码的 Classic 与 Next 均要求 JDK 25+ 构建；不含运行时的发行包及 Java SDK 要求 Java 25+。完整安装包内置 Java 25 运行时。
@@ -169,6 +169,8 @@ Tauri 主界面正常加载后以及持续运行每 24 小时，自动回收过�
 
 Classic 是现有稳定客户端，继续在仓库原有目录中独立维护和演进。
 
+Classic 5.4.0：保留原 WePush 首页，新增独立工作台，优化五步推送体验、任务与导入安全、响应式布局和本地维护能力。升级前请阅读 [产品使用与迁移说明](docs/classic-product-guide.md)。
+
 Classic 5.1.5 同步升级主要 Java 依赖、传递依赖及构建插件至核验过的稳定版本，并替换历史邮件、文件编码检测和 GUI 运行时依赖。数据库及渠道兼容边界见 [Classic 依赖升级说明](docs/classic-dependency-upgrade.md)。
 
 Classic 5.1.5 起提供**重启自动更新**：签名与 SHA-256 校验、独立助手原子替换、失败回滚及旧文件静默清理。首先从旧版手动安装 5.1.5；后续 macOS 官方可写应用、Windows/Linux 官方用户目录便携版均可在新版就绪后点击「重启安装新版本」。系统安装器管理的版本仍使用官方安装包手动升级，不绕过权限。更新不会自动进行实际推送，不覆盖业务数据。详见[Classic 自动更新与发布约定](RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)。
@@ -233,7 +235,7 @@ Windows • Linux • macOS
 
 ### 安装文件下载
 
-[WePush Classic 5.1.5 官方 GitHub 下载](https://github.com/rememberber/WePush/releases/tag/v5.1.5) · [Gitee 历史版本镜像](https://gitee.com/zhoubochina/WePush/releases)
+[WePush Classic 5.4.0 官方 GitHub 下载](https://github.com/rememberber/WePush/releases/tag/v5.4.0) · [Gitee 历史版本镜像](https://gitee.com/zhoubochina/WePush/releases)
 
 ### 使用到的一些小技术点
 + Java  

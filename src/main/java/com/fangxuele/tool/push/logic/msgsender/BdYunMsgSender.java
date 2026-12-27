@@ -83,7 +83,7 @@ public class BdYunMsgSender implements IMsgSender {
             Map<String, String> params = bdYunMsgMaker.makeMsg(msgData);
             String phoneNumber = msgData[0];
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 JSONObject requestJson = new JSONObject();
@@ -124,6 +124,7 @@ public class BdYunMsgSender implements IMsgSender {
                         .header("Authorization", authorization)
                         .post(RequestBody.create(payload, MediaType.get("application/json; charset=utf-8")))
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 String responseBody = response.body();
                 JSONObject result = StringUtils.isBlank(responseBody) ? null : JSON.parseObject(responseBody);
@@ -132,15 +133,12 @@ public class BdYunMsgSender implements IMsgSender {
                 if (response.isSuccessful() && result != null && result.getBooleanValue("success")) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(result != null && result.containsKey("success") && !result.getBooleanValue("success"));
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

@@ -28,7 +28,7 @@ public class WxCpAccountForm implements IAccountForm {
     private JTextField corpIdTextField;
     private JTextField appNameTextField;
     private JTextField agentIdTextField;
-    private JTextField secretTextField;
+    private JPasswordField secretTextField;
     private JCheckBox privateDepCheckBox;
     private JTextField baseApiUrlTextField;
     private JLabel baseApiUrlLabel;
@@ -119,6 +119,7 @@ public class WxCpAccountForm implements IAccountForm {
     @Override
     public void clear() {
         UIUtil.clearForm(getInstance());
+        privateDepCheckBox.setSelected(false);
     }
 
     @Override
@@ -181,7 +182,7 @@ public class WxCpAccountForm implements IAccountForm {
         final JLabel label3 = new JLabel();
         label3.setText("Secret");
         panel1.add(label3, new GridConstraints(3, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        secretTextField = new JTextField();
+        secretTextField = new JPasswordField();
         panel1.add(secretTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label4 = new JLabel();
         label4.setText("企业ID");

@@ -8,6 +8,7 @@ import com.fangxuele.tool.push.logic.msgsender.HttpMsgSender;
 import com.fangxuele.tool.push.ui.form.MainWindow;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UndoUtil;
+import com.fangxuele.tool.push.util.UIUtil;
 import com.fangxuele.tool.push.util.ProxyUtil;
 import com.intellij.uiDesigner.core.GridConstraints;
 import com.intellij.uiDesigner.core.GridLayoutManager;
@@ -31,7 +32,7 @@ public class HttpAccountForm implements IAccountForm {
     private JTextField httpProxyHostTextField;
     private JTextField httpProxyPortTextField;
     private JTextField httpProxyUserTextField;
-    private JTextField httpProxyPasswordTextField;
+    private JPasswordField httpProxyPasswordTextField;
 
     private static HttpAccountForm wxMpAccountForm;
 
@@ -110,7 +111,10 @@ public class HttpAccountForm implements IAccountForm {
 
     @Override
     public void clear() {
-
+        UIUtil.clearForm(getInstance());
+        httpUseProxyCheckBox.setSelected(false);
+        httpProxyTypeComboBox.setSelectedItem(ProxyUtil.PROXY_TYPE_HTTP);
+        toggleHttpProxyPanel();
     }
 
     @Override
@@ -203,7 +207,7 @@ public class HttpAccountForm implements IAccountForm {
         httpProxyPanel.add(httpProxyPortTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         httpProxyUserTextField = new JTextField();
         httpProxyPanel.add(httpProxyUserTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        httpProxyPasswordTextField = new JTextField();
+        httpProxyPasswordTextField = new JPasswordField();
         httpProxyPanel.add(httpProxyPasswordTextField, new GridConstraints(4, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

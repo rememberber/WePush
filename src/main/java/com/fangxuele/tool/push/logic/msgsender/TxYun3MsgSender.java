@@ -90,7 +90,7 @@ public class TxYun3MsgSender implements IMsgSender {
             String[] params = txYun3MsgMaker.makeMsg(msgData);
             String telNum = msgData[0];
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 String endpoint = txYun3AccountConfig.getEndPoint();
@@ -145,6 +145,7 @@ public class TxYun3MsgSender implements IMsgSender {
                         .header("X-TC-Region", region)
                         .post(RequestBody.create(payload, MediaType.get(CONTENT_TYPE)))
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 String responseBody = response.body();
                 JSONObject result = StringUtils.isBlank(responseBody) ? null : JSON.parseObject(responseBody);
@@ -152,19 +153,16 @@ public class TxYun3MsgSender implements IMsgSender {
                 JSONArray sendStatusSet = responseObj == null ? null : responseObj.getJSONArray("SendStatusSet");
                 sendResult.setHttpStatus(response.statusCode());
                 sendResult.setRetryAfterMillis(response.retryAfterMillis());
-                if (response.isSuccessful() && sendStatusSet != null && !sendStatusSet.isEmpty()
+                if (response.isSuccessful() && sendStatusSet != null && sendStatusSet.size() == 1
                         && "Ok".equals(sendStatusSet.getJSONObject(0).getString("Code"))) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(responseObj != null && (responseObj.getJSONObject("Error") != null || (sendStatusSet != null && sendStatusSet.size() == 1 && sendStatusSet.getJSONObject(0).containsKey("Code") && !"Ok".equals(sendStatusSet.getJSONObject(0).getString("Code")))));
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

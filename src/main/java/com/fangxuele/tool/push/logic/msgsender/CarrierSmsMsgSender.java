@@ -74,18 +74,20 @@ public class CarrierSmsMsgSender implements IMsgSender {
             }
             String mobile = msgData[0] == null ? "" : msgData[0].trim();
             String content = msgMaker.makeMsg(msgData);
+            BaseMessage request = CarrierSmsRequestFactory.create(accountConfig, mobile, content);
             if (dryRun == 1) {
-                result.setSuccess(true);
+                result.simulated();
                 result.setInfo("模拟发送：" + accountConfig.getProtocol() + " 未建立网络连接");
                 return result;
             }
 
-            BaseMessage request = CarrierSmsRequestFactory.create(accountConfig, mobile, content);
             long startedAt = System.nanoTime();
+            result.markDispatched();
             List<BaseMessage> responses = CarrierSmsSessionRegistry.submit(accountId, accountConfig, request);
             CarrierSmsSubmitResult submitResult = CarrierSmsResponseParser.parse(accountConfig.getProtocol(), responses);
             result.setSuccess(submitResult.success());
-            result.setInfo(submitResult.info());
+            if (submitResult.definitiveRejection()) result.rejected(submitResult.info());
+            else result.setInfo(submitResult.success() ? "运营商网关已受理，未确认送达" : submitResult.info());
             long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L;
             if (submitResult.success()) {
                 log.info("运营商短信网关已受理，protocol={}，accountId={}，fragments={}，elapsedMs={}",
@@ -94,10 +96,9 @@ public class CarrierSmsMsgSender implements IMsgSender {
                 log.error("{}", submitResult.info());
             }
         } catch (Exception e) {
-            result.setSuccess(false);
-            result.setInfo(CarrierSmsErrorTranslator.connectionFailure(accountConfig.getProtocol(), e));
-            log.error("运营商协议短信发送失败，protocol={}, accountId={}", accountConfig.getProtocol(), accountId,
-                    ExceptionUtils.getRootCause(e) == null ? e : ExceptionUtils.getRootCause(e));
+            result.failure(e);
+            if (result.isUnknown()) result.setInfo("网关提交状态未知，核对运营商记录后再处理");
+            log.warn("运营商协议短信提交失败，protocol={}, accountId={}, outcome={}", accountConfig.getProtocol(), accountId, result.getOutcome());
         }
         return result;
     }

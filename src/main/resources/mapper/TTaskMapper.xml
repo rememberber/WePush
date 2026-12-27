@@ -13,6 +13,7 @@
         <result column="period_type" jdbcType="INTEGER" property="periodType"/>
         <result column="period_time" jdbcType="VARCHAR" property="periodTime"/>
         <result column="cron" jdbcType="VARCHAR" property="cron"/>
+        <result column="schedule_enabled" jdbcType="INTEGER" property="scheduleEnabled"/>
         <result column="thread_cnt" jdbcType="INTEGER" property="threadCnt"/>
         <result column="max_thread_cnt" jdbcType="INTEGER" property="maxThreadCnt"/>
         <result column="reimport_people" jdbcType="INTEGER" property="reimportPeople"/>
@@ -27,7 +28,7 @@
     </resultMap>
     <sql id="Base_Column_List">
         id, title, msg_type, account_id, message_id, people_id, task_mode, task_period, period_type,
-        period_time, cron, thread_cnt, max_thread_cnt, reimport_people, result_alert, alert_emails, save_result,
+        period_time, cron, schedule_enabled, thread_cnt, max_thread_cnt, reimport_people, result_alert, alert_emails, save_result,
         interval_push, interval_time,
         remark, create_time, modified_time
     </sql>
@@ -53,7 +54,7 @@
         insert into t_task (id, title, msg_type,
         account_id, message_id, people_id,
         task_mode, task_period, period_type,
-        period_time, cron, thread_cnt, max_thread_cnt,
+        period_time, cron, schedule_enabled, thread_cnt, max_thread_cnt,
         reimport_people, result_alert, alert_emails,
         save_result, interval_push, interval_time,
         remark, create_time,
@@ -61,7 +62,7 @@
         values (#{id,jdbcType=INTEGER}, #{title,jdbcType=VARCHAR}, #{msgType,jdbcType=INTEGER},
         #{accountId,jdbcType=INTEGER}, #{messageId,jdbcType=INTEGER}, #{peopleId,jdbcType=INTEGER},
         #{taskMode,jdbcType=INTEGER}, #{taskPeriod,jdbcType=INTEGER}, #{periodType,jdbcType=INTEGER},
-        #{periodTime,jdbcType=VARCHAR}, #{cron,jdbcType=VARCHAR}, #{threadCnt,jdbcType=INTEGER},
+        #{periodTime,jdbcType=VARCHAR}, #{cron,jdbcType=VARCHAR}, coalesce(#{scheduleEnabled,jdbcType=INTEGER},0), #{threadCnt,jdbcType=INTEGER},
         #{maxThreadCnt,jdbcType=INTEGER},
         #{reimportPeople,jdbcType=INTEGER}, #{resultAlert,jdbcType=INTEGER}, #{alertEmails,jdbcType=VARCHAR},
         #{saveResult,jdbcType=INTEGER},
@@ -105,6 +106,7 @@
             <if test="cron != null">
                 cron,
             </if>
+            <if test="scheduleEnabled != null">schedule_enabled,</if>
             <if test="threadCnt != null">
                 thread_cnt,
             </if>
@@ -173,6 +175,7 @@
             <if test="cron != null">
                 #{cron,jdbcType=VARCHAR},
             </if>
+            <if test="scheduleEnabled != null">#{scheduleEnabled,jdbcType=INTEGER},</if>
             <if test="threadCnt != null">
                 #{threadCnt,jdbcType=INTEGER},
             </if>
@@ -241,6 +244,7 @@
             <if test="cron != null">
                 cron = #{cron,jdbcType=VARCHAR},
             </if>
+            <if test="scheduleEnabled != null">schedule_enabled = #{scheduleEnabled,jdbcType=INTEGER},</if>
             <if test="threadCnt != null">
                 thread_cnt = #{threadCnt,jdbcType=INTEGER},
             </if>
@@ -289,6 +293,7 @@
         period_type = #{periodType,jdbcType=INTEGER},
         period_time = #{periodTime,jdbcType=VARCHAR},
         cron = #{cron,jdbcType=VARCHAR},
+        schedule_enabled = coalesce(#{scheduleEnabled,jdbcType=INTEGER},0),
         thread_cnt = #{threadCnt,jdbcType=INTEGER},
         max_thread_cnt = #{maxThreadCnt,jdbcType=INTEGER},
         reimport_people = #{reimportPeople,jdbcType=INTEGER},

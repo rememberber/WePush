@@ -100,7 +100,15 @@ public class JiguangPushMsgSender implements IMsgSender {
         List<SendResult> results = new ArrayList<>(Collections.nCopies(batch.size(), null));
         if (Integer.valueOf(1).equals(dryRun)) {
             for (int i = 0; i < batch.size(); i++) {
-                results.set(i, successResult("极光推送批量校验通过"));
+                SendResult result = new SendResult();
+                try {
+                    String[] row = batch.get(i);
+                    if (row == null || row.length == 0 || StringUtils.isBlank(row[0]))
+                        throw new IllegalArgumentException("推送目标不能为空");
+                    jiguangPushMsgMaker.makeMsg(row);
+                    result.simulated();
+                } catch (Exception failure) { result.failure(failure); }
+                results.set(i, result);
             }
             return results;
         }
@@ -116,7 +124,7 @@ public class JiguangPushMsgSender implements IMsgSender {
                 groups.computeIfAbsent(key, ignored -> new ArrayList<>())
                         .add(new IndexedAudience(i, msgData[0]));
             } catch (Exception e) {
-                results.set(i, failureResult(e.getMessage()));
+                results.set(i, failureResult("极光推送本地校验失败"));
             }
         }
 
@@ -129,37 +137,37 @@ public class JiguangPushMsgSender implements IMsgSender {
         }
         for (int i = 0; i < results.size(); i++) {
             if (results.get(i) == null) {
-                results.set(i, failureResult("极光推送未返回结果"));
+                SendResult result = new SendResult();
+                result.unknown("极光推送未返回结果，请核对记录勿重发");
+                results.set(i, result);
             }
         }
         return results;
     }
 
     private SendResult sendGroup(PayloadKey payload, List<IndexedAudience> recipients) {
+        SendResult sendResult = new SendResult();
         try {
             List<String> audience = recipients.stream().map(IndexedAudience::audience).toList();
             JSONObject requestJson = buildRequestJson(payload, audience);
             Request request = new Request.Builder().url(PUSH_URL)
                     .header("Authorization", Credentials.basic(
                             jiguangPushAccountConfig.getAppKey(), jiguangPushAccountConfig.getMasterSecret()))
-                    .post(RequestBody.create(requestJson.toJSONString(), JSON_MEDIA_TYPE))
-                    .build();
+                    .post(RequestBody.create(requestJson.toJSONString(), JSON_MEDIA_TYPE)).build();
+            sendResult.markDispatched();
             OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
-            JSONObject result = StringUtils.isBlank(response.body()) ? null : JSON.parseObject(response.body());
-            SendResult sendResult;
-            if (response.statusCode() == 200 && result != null && result.containsKey("msg_id")) {
-                sendResult = successResult(response.body());
-            } else {
-                sendResult = failureResult(response.body());
-                log.error(response.body());
-            }
             sendResult.setHttpStatus(response.statusCode());
             sendResult.setRetryAfterMillis(response.retryAfterMillis());
-            return sendResult;
+            JSONObject result = StringUtils.isBlank(response.body()) ? null : JSON.parseObject(response.body());
+            if (response.statusCode() == 200 && result != null && result.containsKey("msg_id") && result.get("msg_id") != null) {
+                sendResult.setSuccess(true);
+            } else {
+                sendResult.responseFailure(false);
+            }
         } catch (Exception e) {
-            log.error(ExceptionUtils.getStackTrace(e));
-            return failureResult(e.getMessage());
+            sendResult.failure(e);
         }
+        return sendResult;
     }
 
     private JSONObject buildRequestJson(PayloadKey payload, List<String> audience) {
@@ -204,7 +212,7 @@ public class JiguangPushMsgSender implements IMsgSender {
 
     private static SendResult copyResult(SendResult source) {
         SendResult result = new SendResult();
-        result.setSuccess(source.isSuccess());
+        result.setOutcome(source.getOutcome());
         result.setInfo(source.getInfo());
         result.setHttpStatus(source.getHttpStatus());
         result.setRetryAfterMillis(source.getRetryAfterMillis());

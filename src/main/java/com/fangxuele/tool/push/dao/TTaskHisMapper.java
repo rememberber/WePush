@@ -18,4 +18,6 @@ public interface TTaskHisMapper {
     int updateByPrimaryKey(TTaskHis record);
 
     List<TTaskHis> selectByTaskId(Integer taskId);
+
+    int recoverInterrupted();
 }

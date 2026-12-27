@@ -21,8 +21,8 @@ import java.awt.*;
 @Getter
 public class JiguangPushAccountForm implements IAccountForm {
     private JPanel mainPanel;
-    private JTextField appKeyTextField;
-    private JTextField masterSecretTextField;
+    private JPasswordField appKeyTextField;
+    private JPasswordField masterSecretTextField;
 
     private static JiguangPushAccountForm jiguangPushAccountForm;
 
@@ -135,9 +135,9 @@ public class JiguangPushAccountForm implements IAccountForm {
         final JLabel label2 = new JLabel();
         label2.setText("MasterSecret");
         panel1.add(label2, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        appKeyTextField = new JTextField();
+        appKeyTextField = new JPasswordField();
         panel1.add(appKeyTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        masterSecretTextField = new JTextField();
+        masterSecretTextField = new JPasswordField();
         panel1.add(masterSecretTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
     }
 

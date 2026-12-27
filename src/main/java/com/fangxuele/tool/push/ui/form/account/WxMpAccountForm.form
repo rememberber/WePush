@@ -53,7 +53,7 @@
                   <text value="Token"/>
                 </properties>
               </component>
-              <component id="4db80" class="javax.swing.JTextField" binding="tokenTextField">
+              <component id="4db80" class="javax.swing.JPasswordField" binding="tokenTextField">
                 <constraints>
                   <grid row="2" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                     <preferred-size width="150" height="-1"/>
@@ -69,7 +69,7 @@
                   <text value="AppSecret"/>
                 </properties>
               </component>
-              <component id="7c3dd" class="javax.swing.JTextField" binding="appSecretTextField">
+              <component id="7c3dd" class="javax.swing.JPasswordField" binding="appSecretTextField">
                 <constraints>
                   <grid row="1" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                     <preferred-size width="150" height="-1"/>
@@ -85,7 +85,7 @@
                   <text value="AES Key"/>
                 </properties>
               </component>
-              <component id="80449" class="javax.swing.JTextField" binding="aesKeyTextField">
+              <component id="80449" class="javax.swing.JPasswordField" binding="aesKeyTextField">
                 <constraints>
                   <grid row="3" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                     <preferred-size width="150" height="-1"/>
@@ -204,7 +204,7 @@
                       <toolTipText value="选填"/>
                     </properties>
                   </component>
-                  <component id="30b63" class="javax.swing.JTextField" binding="mpProxyPasswordTextField">
+                  <component id="30b63" class="javax.swing.JPasswordField" binding="mpProxyPasswordTextField">
                     <constraints>
                       <grid row="4" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                         <preferred-size width="150" height="-1"/>
@@ -264,7 +264,7 @@
                           <text value="AccessToken"/>
                         </properties>
                       </component>
-                      <component id="b095d" class="javax.swing.JTextField" binding="accessTokenTextField">
+                      <component id="b095d" class="javax.swing.JPasswordField" binding="accessTokenTextField">
                         <constraints>
                           <grid row="0" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                             <preferred-size width="150" height="-1"/>

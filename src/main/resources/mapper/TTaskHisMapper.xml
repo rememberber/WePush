@@ -9,6 +9,9 @@
         <result column="total_cnt" jdbcType="INTEGER" property="totalCnt"/>
         <result column="success_cnt" jdbcType="INTEGER" property="successCnt"/>
         <result column="fail_cnt" jdbcType="INTEGER" property="failCnt"/>
+        <result column="unknown_cnt" jdbcType="INTEGER" property="unknownCnt"/>
+        <result column="unknown_file_path" jdbcType="VARCHAR" property="unknownFilePath"/>
+        <result column="retryable" jdbcType="INTEGER" property="retryable"/>
         <result column="status" jdbcType="INTEGER" property="status"/>
         <result column="dry_run" jdbcType="INTEGER" property="dryRun"/>
         <result column="success_file_path" jdbcType="VARCHAR" property="successFilePath"/>
@@ -21,7 +24,7 @@
         <result column="modified_time" jdbcType="VARCHAR" property="modifiedTime"/>
     </resultMap>
     <sql id="Base_Column_List">
-        id, task_id, start_time, end_time, total_cnt, success_cnt, fail_cnt, status, dry_run,
+        id, task_id, start_time, end_time, total_cnt, success_cnt, fail_cnt, unknown_cnt, unknown_file_path, retryable, status, dry_run,
         success_file_path, fail_file_path, no_send_file_path, log_file_path, task_mode, remark, create_time,
         modified_time
     </sql>
@@ -48,13 +51,13 @@
         </selectKey>
         insert into t_task_his (id, task_id, start_time,
                                 end_time, total_cnt, success_cnt,
-                                fail_cnt, status, dry_run,
+                                fail_cnt, unknown_cnt, unknown_file_path, retryable, status, dry_run,
                                 success_file_path, fail_file_path, no_send_file_path,
                                 log_file_path, task_mode, remark, create_time,
                                 modified_time)
         values (#{id,jdbcType=INTEGER}, #{taskId,jdbcType=INTEGER}, #{startTime,jdbcType=VARCHAR},
                 #{endTime,jdbcType=VARCHAR}, #{totalCnt,jdbcType=INTEGER}, #{successCnt,jdbcType=INTEGER},
-                #{failCnt,jdbcType=INTEGER}, #{status,jdbcType=INTEGER}, #{dryRun,jdbcType=INTEGER},
+                #{failCnt,jdbcType=INTEGER}, coalesce(#{unknownCnt,jdbcType=INTEGER},0), #{unknownFilePath,jdbcType=VARCHAR}, coalesce(#{retryable,jdbcType=INTEGER},0), #{status,jdbcType=INTEGER}, #{dryRun,jdbcType=INTEGER},
                 #{successFilePath,jdbcType=VARCHAR}, #{failFilePath,jdbcType=VARCHAR},
                 #{noSendFilePath,jdbcType=VARCHAR},
                 #{logFilePath,jdbcType=VARCHAR}, #{taskMode,jdbcType=INTEGER}, #{remark,jdbcType=VARCHAR},
@@ -232,6 +235,7 @@
         total_cnt = #{totalCnt,jdbcType=INTEGER},
         success_cnt = #{successCnt,jdbcType=INTEGER},
         fail_cnt = #{failCnt,jdbcType=INTEGER},
+        unknown_cnt = coalesce(#{unknownCnt,jdbcType=INTEGER},0), unknown_file_path = #{unknownFilePath,jdbcType=VARCHAR}, retryable = coalesce(#{retryable,jdbcType=INTEGER},0),
         status = #{status,jdbcType=INTEGER},
         dry_run = #{dryRun,jdbcType=INTEGER},
         success_file_path = #{successFilePath,jdbcType=VARCHAR},
@@ -243,5 +247,10 @@
         create_time = #{createTime,jdbcType=VARCHAR},
         modified_time = #{modifiedTime,jdbcType=VARCHAR}
         where id = #{id,jdbcType=INTEGER}
+    </update>
+    <update id="recoverInterrupted">
+        update t_task_his set status=50, remark='应用退出或中断，发送结果待核对；不会自动补发',
+            end_time=strftime('%Y-%m-%d %H:%M:%S','now','localtime'), success_cnt=coalesce(success_cnt,0), fail_cnt=coalesce(fail_cnt,0), unknown_cnt=max(coalesce(unknown_cnt,0),coalesce(total_cnt,0)-coalesce(success_cnt,0)-coalesce(fail_cnt,0)),retryable=0,
+            modified_time=strftime('%Y-%m-%d %H:%M:%S','now','localtime') where status in (10,20)
     </update>
 </mapper>

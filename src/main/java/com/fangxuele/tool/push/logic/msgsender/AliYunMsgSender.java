@@ -82,7 +82,7 @@ public class AliYunMsgSender implements IMsgSender {
         try {
             Map<String, String> bizParams = aliyunMsgMaker.makeMsg(msgData);
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 // 公共参数+业务参数
@@ -116,6 +116,7 @@ public class AliYunMsgSender implements IMsgSender {
 
                 String url = ENDPOINT + "/?Signature=" + percentEncode(signature) + canonicalizedQueryString;
 
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient,
                         new Request.Builder().url(url).get().build());
                 String responseBody = response.body();
@@ -125,15 +126,12 @@ public class AliYunMsgSender implements IMsgSender {
                 if (response.isSuccessful() && result != null && "OK".equals(result.getString("Code"))) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(result != null && result.containsKey("Code") && !"OK".equals(result.getString("Code")));
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

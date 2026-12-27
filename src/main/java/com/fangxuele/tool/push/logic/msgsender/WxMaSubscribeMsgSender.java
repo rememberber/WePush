@@ -67,15 +67,15 @@ public class WxMaSubscribeMsgSender implements IMsgSender {
             WxMaSubscribeMessage wxMaSubscribeMessage = wxMaSubscribeMsgMaker.makeMsg(msgData);
             wxMaSubscribeMessage.setToUser(openId);
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 wxMaService.getMsgService().sendSubscribeMsg(wxMaSubscribeMessage);
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.wxFailure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 
@@ -115,6 +115,7 @@ public class WxMaSubscribeMsgSender implements IMsgSender {
             }
             OkHttpClient sharedClient = HttpClientRegistry.get(MessageTypeEnum.MA_SUBSCRIBE_CODE, accountId, options);
             WxMaService wxMaService = new SharedClientWxMaService(sharedClient);
+            wxMaService.setMaxRetryTimes(0); // never replay system-busy submissions blindly
             wxMaService.setWxMaConfig(configStorage);
             return wxMaService;
         });

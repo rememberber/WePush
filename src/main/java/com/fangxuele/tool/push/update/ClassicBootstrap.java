@@ -37,6 +37,14 @@ public final class ClassicBootstrap {
                 JOptionPane.showMessageDialog(null,"更新恢复记录无法验证。为保护数据，请先按恢复说明保留并核对备份，或重新安装对应新版。","Classic 更新恢复",JOptionPane.ERROR_MESSAGE);return;
             }catch(Exception e){System.err.println("Cannot read prior Classic update status: "+e);}
         }
+        if(System.getenv("WEPUSH_CLASSIC_UPDATE_STAGE")==null && ClassicUpdateFiles.hasInstanceLock()) {
+            try {
+                com.fangxuele.tool.push.maintenance.ClassicMaintenance.applyPendingRestore(ClassicUpdateFiles.profile());
+            } catch(Exception error) {
+                JOptionPane.showMessageDialog(null, "恢复未完成，Classic 未打开业务数据库。\n请保留维护目录中的待恢复和原数据备份后重试。", "Classic 数据恢复", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+        }
         if(System.getenv("WEPUSH_CLASSIC_UPDATE_STAGE")!=null){
             try{ClassicUpdateFiles.markBooting(ClassicUpdateTrust.version(com.fangxuele.tool.push.ui.UiConsts.APP_VERSION),
                     java.nio.file.Path.of(ClassicBootstrap.class.getProtectionDomain().getCodeSource().getLocation().toURI()),java.nio.file.Path.of(System.getProperty("java.home")));}

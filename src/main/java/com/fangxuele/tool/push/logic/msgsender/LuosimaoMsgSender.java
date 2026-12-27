@@ -73,30 +73,28 @@ public class LuosimaoMsgSender implements IMsgSender {
             String mobile = msgData[0];
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 Request request = new Request.Builder().url(SEND_URL)
                         .header("Authorization", Credentials.basic("api", luosimaoAccountConfig.getApiKey()))
                         .post(new FormBody.Builder().add("mobile", mobile).add("message", message).build())
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 String responseBody = response.body();
                 JSONObject result = JSON.parseObject(responseBody);
                 sendResult.setHttpStatus(response.statusCode());
                 sendResult.setRetryAfterMillis(response.retryAfterMillis());
-                if (response.isSuccessful() && result != null && result.getIntValue("error") == 0) {
+                if (response.isSuccessful() && result != null && result.containsKey("error") && result.getIntValue("error") == 0) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(result != null && result.containsKey("error") && result.getIntValue("error") != 0);
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

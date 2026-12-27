@@ -20,7 +20,8 @@ import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.HikariUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -103,7 +104,9 @@ public class ImportBySQL extends JDialog {
             return;
         }
 
-        ThreadUtil.execute(() -> importFromSql(sql, false, false));
+        String recipient=JOptionPane.showInputDialog(this,"接收人字段：列号（从 1 开始）或 SQL 字段别名","1");
+        if(recipient==null)return;
+        ThreadUtil.execute(() -> runImport(sql,recipient,false));
 
         dispose();
     }
@@ -116,119 +119,70 @@ public class ImportBySQL extends JDialog {
      * 通过SQL导入
      */
     public void importFromSql(String querySql, Boolean clear, Boolean silence) {
-        PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
-        if (!silence) {
-            UiThreadUtil.runOnUi(() -> peopleEditForm.getImportButton().setEnabled(false));
+        String recipient="1";
+        if(Boolean.TRUE.equals(silence)){
+            TPeopleImportConfig cfg=AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
+            if(StringUtils.isNotBlank(cfg.getLastWayConfig()))recipient=JSONUtil.parseObj(cfg.getLastWayConfig()).getStr("recipientColumn","1");
         }
-        JProgressBar progressBar = peopleEditForm.getMemberTabImportProgressBar();
-        JLabel memberCountLabel = peopleEditForm.getMemberTabCountLabel();
-
-        if (StringUtils.isNotEmpty(querySql)) {
-            Connection conn = null;
-            try {
-                if (!silence) {
-                    UiThreadUtil.runOnUi(() -> {
-                        peopleEditForm.getImportButton().setEnabled(false);
-                        peopleEditForm.getImportButton().updateUI();
-                        progressBar.setVisible(true);
-                        progressBar.setIndeterminate(true);
-                    });
-                }
-
-                String now = SqliteUtil.nowDateForSqlite();
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_SQL_CODE));
-                tPeopleImportConfig.setLastSql(querySql);
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                // 表查询
-                int currentImported = 0;
-
-                conn = HikariUtil.getConnection();
-                List<Entity> entityList = SqlExecutor.query(conn, querySql, new EntityListHandler());
-
-                if (clear) {
-                    peopleDataMapper.deleteByPeopleId(peopleId);
-                }
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    for (Entity entity : entityList) {
-                        Set<String> fieldNames = entity.getFieldNames();
-                        String[] msgData = new String[fieldNames.size()];
-                        int i = 0;
-                        for (String fieldName : fieldNames) {
-                            msgData[i] = entity.getStr(fieldName);
-                            i++;
-                        }
-
-                        TPeopleData tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(msgData[0]);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(msgData));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-                        currentImported++;
-                        if (!silence && UiThreadUtil.shouldUpdateImportProgress(currentImported)) {
-                            int count = currentImported;
-                            UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
+        runImport(querySql,recipient,Boolean.TRUE.equals(silence));
+    }
+    private void runImport(String sql,String recipient,boolean silent) {
+        PeopleEditForm form=silent?null:PeopleEditForm.getInstance();
+        if(form!=null)UiThreadUtil.runOnUi(()->{
+            form.getImportButton().setEnabled(false);
+            form.getMemberTabImportProgressBar().setIndeterminate(true);
+            form.getMemberTabImportProgressBar().setVisible(true);
+        });
+        try {
+            validateSelect(sql);
+            String now=SqliteUtil.nowDateForSqlite(), version=UUID.fastUUID().toString(true);
+            TPeopleImportConfig config=new TPeopleImportConfig();
+            config.setPeopleId(peopleId);config.setLastWay(String.valueOf(PeopleImportWayEnum.BY_SQL_CODE));
+            config.setLastSql(sql);config.setLastWayConfig(JSONUtil.createObj().set("recipientColumn",recipient).toString());
+            config.setAppVersion(UiConsts.APP_VERSION);config.setLastDataVersion(version);config.setModifiedTime(now);
+            try(AudienceImportStage stage=new AudienceImportStage(config,silent)){
+                try(Connection conn=HikariUtil.getConnection()){
+                    conn.setReadOnly(true);
+                    try(java.sql.PreparedStatement statement=conn.prepareStatement(sql)){
+                        statement.setQueryTimeout(60);
+                        statement.setFetchSize(1000);
+                        statement.setMaxRows(500001);
+                        try(java.sql.ResultSet rs=statement.executeQuery()){
+                            java.sql.ResultSetMetaData meta=rs.getMetaData();int cols=meta.getColumnCount();
+                            int index=-1;
+                            try{index=Integer.parseInt(recipient.trim());}catch(NumberFormatException e){
+                                for(int i=1;i<=cols;i++)if(meta.getColumnLabel(i).equalsIgnoreCase(recipient.trim())){
+                                    if(index!=-1)throw AudienceImportReport.invalid(-1,"SQL 字段映射","接收人别名存在重复");index=i;
+                                }
+                            }
+                            if(index<=0||index>cols)throw AudienceImportReport.invalid(-1,"SQL 字段映射","未找到接收人字段");
+                            while(rs.next()){
+                                String[] fields=new String[cols];fields[0]=rs.getString(index);int next=1;
+                                for(int i=1;i<=cols;i++)if(i!=index){String field=rs.getString(i);fields[next++]=field==null?"":field;}
+                                stage.add(ImportByFile.dataRow(peopleId,fields,version,now));
+                            }
                         }
                     }
                 }
-
-                if (!silence) {
-                    int finalCount = currentImported;
-                    UiThreadUtil.runOnUi(() -> {
-                        memberCountLabel.setText(String.valueOf(finalCount));
-                        PeopleEditForm.initDataTable(peopleId);
-                        progressBar.setIndeterminate(false);
-                        progressBar.setVisible(false);
-                        JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
-                    });
-
-                    App.config.setMemberSql(querySql);
-                    App.config.save();
-                }
-            } catch (Exception e1) {
-                if (!silence) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + e1.getMessage(), "失败",
-                            JOptionPane.ERROR_MESSAGE));
-                }
-                logger.error(e1);
-            } finally {
-                DbUtil.close(conn);
-                if (!silence) {
-                    UiThreadUtil.runOnUi(() -> {
-                        peopleEditForm.getImportButton().setEnabled(true);
-                        peopleEditForm.getImportButton().updateUI();
-                        progressBar.setMaximum(100);
-                        progressBar.setValue(100);
-                        progressBar.setIndeterminate(false);
-                        progressBar.setVisible(false);
-                        peopleEditForm.getImportButton().setEnabled(true);
-                    });
-                }
+                stage.commit();
             }
+            if(form!=null)UiThreadUtil.runOnUi(()->{
+                PeopleEditForm.refreshIfSelected(peopleId);
+                JOptionPane.showMessageDialog(App.mainFrame,"导入完成！","完成",JOptionPane.INFORMATION_MESSAGE);
+            });
+        }catch(Exception ex){
+            if(silent)throw new IllegalStateException("SQL 自动刷新失败，原人群保持不变",ex);
+            UiThreadUtil.runOnUi(()->AudienceImportReport.showFailure(App.mainFrame,ex));
+        }finally{
+            if(form!=null)UiThreadUtil.runOnUi(()->{
+                form.getImportButton().setEnabled(true);form.getMemberTabImportProgressBar().setVisible(false);form.getMemberTabImportProgressBar().setIndeterminate(false);
+            });
         }
+    }
+    static void validateSelect(String sql) {
+        // JDBC read-only mode is supplemented by a conservative single SELECT allowlist.
+        if(sql==null||!sql.stripLeading().matches("(?is)SELECT\\s+.*")||sql.contains(";")||sql.contains("/*")||sql.contains("--")||sql.matches("(?is).*\\b(INTO|UPDATE|DELETE|INSERT|REPLACE|DROP|ALTER|CREATE|TRUNCATE|CALL|LOCK|EXEC|EXECUTE|GRANT|REVOKE)\\b.*"))
+            throw AudienceImportReport.invalid(-1,"SQL","仅支持单条只读 SELECT，请移除分号、注释和写操作");
     }
 
     {
@@ -279,7 +233,7 @@ public class ImportBySQL extends JDialog {
     }
 
     public void reImport() {
-        TPeopleImportConfig tPeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
+        TPeopleImportConfig tPeopleImportConfig = AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
         importFromSql(tPeopleImportConfig.getLastSql(), true, true);
         dispose();
     }

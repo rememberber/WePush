@@ -22,7 +22,8 @@ import com.fangxuele.tool.push.ui.dialog.importway.config.WxMpImportConfig;
 import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -129,7 +130,7 @@ public class ImportByWxMp extends JDialog {
                             memberImportTagComboBox.addItem(item);
                         }
                     });
-                } catch (WxErrorException e1) {
+                } catch (Exception e1) {
                     UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "刷新失败！\n\n" + e1.getMessage(), "失败",
                             JOptionPane.ERROR_MESSAGE));
                     logger.error(e1);
@@ -159,7 +160,7 @@ public class ImportByWxMp extends JDialog {
                         }
                         getMpUserListByTag(selectedTagId, false, importBasicInfo, importAvatar);
                         UiThreadUtil.runOnUi(() -> {
-                            PeopleEditForm.initDataTable(peopleId);
+                            PeopleEditForm.refreshIfSelected(peopleId);
                             JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成",
                                     JOptionPane.INFORMATION_MESSAGE);
                         });
@@ -167,9 +168,8 @@ public class ImportByWxMp extends JDialog {
                         UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "请先选择需要导入的标签！", "提示",
                                 JOptionPane.INFORMATION_MESSAGE));
                     }
-                } catch (WxErrorException e1) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + e1.getMessage(), "失败",
-                            JOptionPane.ERROR_MESSAGE));
+                } catch (Exception e1) {
+                    UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,e1));
                     logger.error(e1);
                 } finally {
                     UiThreadUtil.runOnUi(() -> {
@@ -200,7 +200,7 @@ public class ImportByWxMp extends JDialog {
                         }
                         getMpUserListByTag(selectedTagId, true, importBasicInfo, importAvatar);
                         UiThreadUtil.runOnUi(() -> {
-                            PeopleEditForm.initDataTable(peopleId);
+                            PeopleEditForm.refreshIfSelected(peopleId);
                             JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成",
                                     JOptionPane.INFORMATION_MESSAGE);
                         });
@@ -208,9 +208,8 @@ public class ImportByWxMp extends JDialog {
                         UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "请先选择需要导入的标签！", "提示",
                                 JOptionPane.INFORMATION_MESSAGE));
                     }
-                } catch (WxErrorException e1) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + e1.getMessage(), "失败",
-                            JOptionPane.ERROR_MESSAGE));
+                } catch (Exception e1) {
+                    UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,e1));
                     logger.error(e1);
                     e1.printStackTrace();
                 } finally {
@@ -258,13 +257,12 @@ public class ImportByWxMp extends JDialog {
         try {
             getMpUserList(importBasicInfo, importAvatar);
             UiThreadUtil.runOnUi(() -> {
-                PeopleEditForm.initDataTable(peopleId);
+                PeopleEditForm.refreshIfSelected(peopleId);
                 progressBar.setVisible(false);
                 JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
             });
-        } catch (WxErrorException e1) {
-            UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + e1.getMessage(), "失败",
-                    JOptionPane.ERROR_MESSAGE));
+        } catch (Exception e1) {
+            UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,e1));
             logger.error(e1);
             e1.printStackTrace();
         } finally {
@@ -280,310 +278,86 @@ public class ImportByWxMp extends JDialog {
      * 拉取公众平台用户列表
      */
     public void getMpUserList(boolean importBasicInfo, boolean importAvatar) throws WxErrorException {
-        PeopleEditForm instance = PeopleEditForm.getInstance();
-        JProgressBar progressBar = instance.getMemberTabImportProgressBar();
-        JLabel memberCountLabel = instance.getMemberTabCountLabel();
+        refreshMp(1,null,importBasicInfo,importAvatar,false);
+    }
 
-        UiThreadUtil.runOnUi(() -> {
-            progressBar.setVisible(true);
-            progressBar.setIndeterminate(true);
-        });
-
-        WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-        if (wxMpService.getWxMpConfigStorage() == null) {
-            return;
-        }
-
-        WxMpUserList wxMpUserList = wxMpService.getUserService().userList(null);
-
-        logger.info("关注该公众账号的总用户数：" + wxMpUserList.getTotal());
-        logger.info("拉取的OPENID个数：" + wxMpUserList.getCount());
-
-        int total = (int) wxMpUserList.getTotal();
-        UiThreadUtil.runOnUi(() -> {
-            progressBar.setIndeterminate(false);
-            progressBar.setMaximum(total);
-        });
-        int importedCount = 0;
-        String now = SqliteUtil.nowDateForSqlite();
-        String dataVersion = UUID.fastUUID().toString(true);
-
-        // 保存导入配置
-        TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-        TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-        tPeopleImportConfig.setPeopleId(peopleId);
-        tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));
-        tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-        tPeopleImportConfig.setLastDataVersion(dataVersion);
-        tPeopleImportConfig.setModifiedTime(now);
-
-        WxMpImportConfig wxMpImportConfig = new WxMpImportConfig();
-        wxMpImportConfig.setUserType(1);
-        tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxMpImportConfig));
-
-        if (beforePeopleImportConfig != null) {
-            tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-            peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-        } else {
-            tPeopleImportConfig.setCreateTime(now);
-            peopleImportConfigMapper.insert(tPeopleImportConfig);
-        }
-
-        if (wxMpUserList.getCount() == 0) {
-            int count = importedCount;
-            UiThreadUtil.runOnUi(() -> {
-                memberCountLabel.setText(String.valueOf(count));
-                progressBar.setValue(count);
-            });
-            return;
-        }
-
-        List<String> openIds = wxMpUserList.getOpenids();
-
-        try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-            for (String openId : openIds) {
-                List<String> varData = getVarDatas(openId, importBasicInfo, importAvatar);
-
-                TPeopleData tPeopleData = new TPeopleData();
-                tPeopleData.setPeopleId(peopleId);
-                tPeopleData.setPin(openId);
-                tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleData.setDataVersion(dataVersion);
-                tPeopleData.setCreateTime(now);
-                tPeopleData.setModifiedTime(now);
-
-                batcher.add(tPeopleData);
-
-                importedCount++;
-                if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
-                    int count = importedCount;
-                    UiThreadUtil.runOnUi(() -> {
-                        memberCountLabel.setText(String.valueOf(count));
-                        progressBar.setValue(count);
-                    });
-                }
+    private void refreshMp(int type,Long tagId,boolean basic,boolean avatar,boolean silent) throws WxErrorException {
+        WxMpService service=WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
+        if(service==null||service.getWxMpConfigStorage()==null)throw new IllegalStateException("公众号账号未配置");
+        String now=SqliteUtil.nowDateForSqlite(),version=UUID.fastUUID().toString(true);
+        TPeopleImportConfig cfg=new TPeopleImportConfig();cfg.setPeopleId(peopleId);
+        cfg.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));cfg.setAppVersion(UiConsts.APP_VERSION);
+        cfg.setLastDataVersion(version);cfg.setModifiedTime(now);
+        WxMpImportConfig mp=new WxMpImportConfig();mp.setUserType(type);mp.setTagId(tagId);mp.setImportBasicInfo(basic);mp.setImportAvatar(avatar);
+        cfg.setLastWayConfig(JSONUtil.toJsonStr(mp));
+        if(type==3)cfg.setRemark(AudienceImportStage.NON_REPLAYABLE);
+        try(AudienceImportStage stage=new AudienceImportStage(cfg,silent)){
+            Set<String> openIds=type==1?listAllOpenIds(service):listTagOpenIds(service,tagId);
+            if(type==3){
+                // Intersect complete tag membership with the persisted audience, never intersect individual pages.
+                Set<String> prior=new HashSet<>();
+                for(TPeopleData row:peopleDataMapper.selectByPeopleId(peopleId))prior.add(row.getPin());
+                openIds.retainAll(prior);
             }
-
-            while (StringUtils.isNotEmpty(wxMpUserList.getNextOpenid())) {
-                wxMpUserList = wxMpService.getUserService().userList(wxMpUserList.getNextOpenid());
-
-                logger.info("拉取的OPENID个数：" + wxMpUserList.getCount());
-
-                if (wxMpUserList.getCount() == 0) {
-                    break;
-                }
-                openIds = wxMpUserList.getOpenids();
-                for (String openId : openIds) {
-                    List<String> varData = getVarDatas(openId, importBasicInfo, importAvatar);
-
-                    TPeopleData tPeopleData = new TPeopleData();
-                    tPeopleData.setPeopleId(peopleId);
-                    tPeopleData.setPin(openId);
-                    tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                    tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                    tPeopleData.setDataVersion(dataVersion);
-                    tPeopleData.setCreateTime(now);
-                    tPeopleData.setModifiedTime(now);
-
-                    batcher.add(tPeopleData);
-
-                    importedCount++;
-                    if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
-                        int count = importedCount;
-                        UiThreadUtil.runOnUi(() -> {
-                            memberCountLabel.setText(String.valueOf(count));
-                            progressBar.setValue(count);
-                        });
-                    }
-                }
+            for(String id:openIds){
+                List<String> vars=getVarDatas(id,basic,avatar);
+                stage.add(ImportByFile.dataRow(peopleId,vars.toArray(new String[0]),version,now));
             }
+            if(type==3)stage.commitReplacementWithPreview();else stage.commit();
         }
-
-        int finalTotal = importedCount;
-        UiThreadUtil.runOnUi(() -> {
-            memberCountLabel.setText(String.valueOf(finalTotal));
-            progressBar.setValue(finalTotal);
-        });
+    }
+    private Set<String> listAllOpenIds(WxMpService service)throws WxErrorException {
+        Set<String> ids=new LinkedHashSet<>(),cursors=new HashSet<>();
+        String cursor=null;long expected=-1;
+        do{
+            WxMpUserList page=service.getUserService().userList(cursor);
+            if(page==null)throw new IllegalStateException("公众号返回无效分页");
+            if(expected<0)expected=page.getTotal();
+            List<String> list=page.getOpenids();
+            if(page.getCount()!=(list==null?0:list.size()))throw new IllegalStateException("公众号分页数量不一致");
+            if(list!=null)for(String id:list)if(!ids.add(id))throw new IllegalStateException("公众号分页重复，无法确认完整名单");
+            if(ids.size()>500000)throw new IllegalStateException("公众号名单超过安全导入上限");
+            cursor=page.getNextOpenid();
+            if(StringUtils.isNotBlank(cursor)&&!cursors.add(cursor))throw new IllegalStateException("公众号重复分页游标");
+        }while(StringUtils.isNotBlank(cursor));
+        if(expected!=ids.size())throw new IllegalStateException("公众号名单数量发生变化，请重试");
+        return ids;
+    }
+    private Set<String> listTagOpenIds(WxMpService service,Long tagId)throws WxErrorException {
+        if(tagId==null)throw new IllegalArgumentException("未选择标签");
+        Set<String> ids=new LinkedHashSet<>(),cursors=new HashSet<>();
+        String cursor="";
+        do{
+            WxTagListUser page=service.getUserTagService().tagListUser(tagId,cursor);
+            if(page==null)throw new IllegalStateException("公众号返回无效标签分页");
+            List<String> list=page.getData()==null?null:page.getData().getOpenidList();
+            if(page.getCount()!=(list==null?0:list.size()))throw new IllegalStateException("公众号标签分页数量不一致");
+            if(list!=null)for(String id:list)if(!ids.add(id))throw new IllegalStateException("公众号标签分页重复");
+            if(ids.size()>500000)throw new IllegalStateException("公众号标签名单超过安全导入上限");
+            cursor=page.getNextOpenid();
+            if(StringUtils.isNotBlank(cursor)&&!cursors.add(cursor))throw new IllegalStateException("公众号重复标签分页游标");
+        }while(StringUtils.isNotBlank(cursor));
+        return ids;
     }
 
     @NotNull
     private List<String> getVarDatas(String openId, boolean importBasicInfo, boolean importAvatar) {
-        boolean needToGetInfoFromWeiXin = importBasicInfo || importAvatar;
-        WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-
-        List<String> varData = Lists.newArrayList();
-        varData.add(openId);
-        if (needToGetInfoFromWeiXin) {
-            WxMpUser wxMpUser = null;
-            TWxMpUser tWxMpUser = tWxMpUserMapper.selectByPrimaryKey(openId);
-            if (tWxMpUser != null) {
-                wxMpUser = new WxMpUser();
-                BeanUtil.copyProperties(tWxMpUser, wxMpUser);
-            } else {
-                if (wxMpService != null) {
-                    try {
-                        wxMpUser = wxMpService.getUserService().userInfo(openId);
-                        if (wxMpUser != null) {
-                            tWxMpUser = new TWxMpUser();
-                            BeanUtil.copyProperties(wxMpUser, tWxMpUser);
-                            tWxMpUserMapper.insertSelective(tWxMpUser);
-                        }
-                    } catch (Exception e) {
-                        logger.error(e);
-                    }
-                }
+        List<String> vars=new ArrayList<>();vars.add(openId);
+        if(!importBasicInfo&&!importAvatar)return vars;
+        try{
+            // Always query the selected account; the legacy global cache is not account-scoped.
+            WxMpUser user=WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId()).getUserService().userInfo(openId);
+            if(user==null)throw new IllegalStateException("公众号用户信息为空");
+            if(importAvatar)vars.add(user.getHeadImgUrl()==null?"":user.getHeadImgUrl());
+            if(importBasicInfo){
+                vars.add(user.getNickname()==null?"":user.getNickname());vars.add("");vars.add("");
+                vars.add(user.getSubscribeTime()==null?"":DateFormatUtils.format(user.getSubscribeTime()*1000,"yyyy-MM-dd HH:mm:ss"));
             }
-
-            if (wxMpUser != null) {
-                if (importAvatar) {
-                    varData.add(wxMpUser.getHeadImgUrl());
-                }
-                if (importBasicInfo) {
-                    varData.add(wxMpUser.getNickname());
-                    varData.add("");
-                    varData.add("");
-                    varData.add(DateFormatUtils.format(wxMpUser.getSubscribeTime() * 1000, "yyyy-MM-dd HH:mm:ss"));
-                }
-            } else {
-                if (importAvatar) {
-                    varData.add("");
-                }
-                if (importBasicInfo) {
-                    varData.add("");
-                    varData.add("");
-                    varData.add("");
-                    varData.add("");
-                }
-            }
-        }
-        return varData;
+            return vars;
+        }catch(Exception ex){throw new IllegalStateException("公众号用户资料获取失败，未修改原人群",ex);}
     }
-
-    /**
-     * 按标签拉取公众平台用户列表
-     *
-     * @param tagId
-     * @param retain 是否取交集
-     * @throws WxErrorException
-     */
-    public void getMpUserListByTag(Long tagId, boolean retain,
-                                   boolean importBasicInfo, boolean importAvatar) throws WxErrorException {
-        PeopleEditForm instance = PeopleEditForm.getInstance();
-        JProgressBar progressBar = instance.getMemberTabImportProgressBar();
-
-        UiThreadUtil.runOnUi(() -> {
-            progressBar.setVisible(true);
-            progressBar.setIndeterminate(true);
-        });
-
-        WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-        if (wxMpService.getWxMpConfigStorage() == null) {
-            return;
-        }
-
-        WxTagListUser wxTagListUser = wxMpService.getUserTagService().tagListUser(tagId, "");
-
-        logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-        if (wxTagListUser.getCount() == 0) {
-            return;
-        }
-
-        String now = SqliteUtil.nowDateForSqlite();
-        String dataVersion = UUID.fastUUID().toString(true);
-
-        // 保存导入配置
-        TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-        TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-        tPeopleImportConfig.setPeopleId(peopleId);
-        tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));
-        tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-        tPeopleImportConfig.setLastDataVersion(dataVersion);
-        tPeopleImportConfig.setModifiedTime(now);
-
-        WxMpImportConfig wxMpImportConfig = new WxMpImportConfig();
-        wxMpImportConfig.setTagId(tagId);
-        wxMpImportConfig.setUserType(retain ? 3 : 2);
-        tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxMpImportConfig));
-
-        if (beforePeopleImportConfig != null) {
-            tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-            peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-        } else {
-            tPeopleImportConfig.setCreateTime(now);
-            peopleImportConfigMapper.insert(tPeopleImportConfig);
-        }
-
-        List<String> openIds = wxTagListUser.getData().getOpenidList();
-
-        if (tagUserSet == null) {
-            tagUserSet = Collections.synchronizedSet(new HashSet<>());
-            tagUserSet.addAll(openIds);
-        }
-
-        if (retain) {
-            // 取交集
-            tagUserSet.retainAll(openIds);
-        } else {
-            // 无重复并集
-            openIds.removeAll(tagUserSet);
-            tagUserSet.addAll(openIds);
-        }
-
-        while (StringUtils.isNotEmpty(wxTagListUser.getNextOpenid())) {
-            wxTagListUser = wxMpService.getUserTagService().tagListUser(tagId, wxTagListUser.getNextOpenid());
-
-            logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-            if (wxTagListUser.getCount() == 0) {
-                break;
-            }
-            openIds = wxTagListUser.getData().getOpenidList();
-
-            if (retain) {
-                // 取交集
-                tagUserSet.retainAll(openIds);
-            } else {
-                // 无重复并集
-                openIds.removeAll(tagUserSet);
-                tagUserSet.addAll(openIds);
-            }
-        }
-
-        int importedCount = 0;
-        JLabel memberCountLabel = instance.getMemberTabCountLabel();
-        try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-            for (String openId : tagUserSet) {
-                List<String> varData = getVarDatas(openId, importBasicInfo, importAvatar);
-
-                TPeopleData tPeopleData = new TPeopleData();
-                tPeopleData.setPeopleId(peopleId);
-                tPeopleData.setPin(openId);
-                tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleData.setDataVersion(dataVersion);
-                tPeopleData.setCreateTime(now);
-                tPeopleData.setModifiedTime(now);
-
-                batcher.add(tPeopleData);
-                importedCount++;
-                if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
-                    int count = importedCount;
-                    UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                }
-            }
-        }
-
-        int finalCount = importedCount;
-        UiThreadUtil.runOnUi(() -> {
-            memberCountLabel.setText(String.valueOf(finalCount));
-            progressBar.setIndeterminate(false);
-            progressBar.setValue(progressBar.getMaximum());
-        });
-
+    public void getMpUserListByTag(Long tagId,boolean retain,boolean basic,boolean avatar)throws WxErrorException{
+        refreshMp(retain?3:2,tagId,basic,avatar,false);
     }
 
     {
@@ -693,276 +467,11 @@ public class ImportByWxMp extends JDialog {
     }
 
     public void reImport() {
-        TPeopleImportConfig peopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-        String lastWayConfig = peopleImportConfig.getLastWayConfig();
-        WxMpImportConfig wxMpImportConfigBefore = JSONUtil.toBean(lastWayConfig, WxMpImportConfig.class);
-        if (wxMpImportConfigBefore == null) {
-            return;
-        }
-
+        TPeopleImportConfig cfg=AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
+        WxMpImportConfig mp=WxMpImportConfig.fromReplayMetadata(cfg.getLastWayConfig());
         try {
-            //  1:全部，2：标签取并集，3:标签取交集
-            if (wxMpImportConfigBefore.getUserType() == 1) {
-                WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-                if (wxMpService.getWxMpConfigStorage() == null) {
-                    return;
-                }
-
-                WxMpUserList wxMpUserList = wxMpService.getUserService().userList(null);
-
-                logger.info("关注该公众账号的总用户数：" + wxMpUserList.getTotal());
-                logger.info("拉取的OPENID个数：" + wxMpUserList.getCount());
-
-                int importedCount = 0;
-                String now = SqliteUtil.nowDateForSqlite();
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                WxMpImportConfig wxMpImportConfig = new WxMpImportConfig();
-                wxMpImportConfig.setUserType(1);
-                tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxMpImportConfig));
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                if (wxMpUserList.getCount() == 0) {
-                    return;
-                }
-
-                List<String> openIds = wxMpUserList.getOpenids();
-
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    for (String openId : openIds) {
-                        List<String> varData = getVarDatas(openId, false, false);
-
-                        TPeopleData tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(openId);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-
-                        importedCount++;
-                    }
-
-                    while (StringUtils.isNotEmpty(wxMpUserList.getNextOpenid())) {
-                        wxMpUserList = wxMpService.getUserService().userList(wxMpUserList.getNextOpenid());
-
-                        logger.info("拉取的OPENID个数：" + wxMpUserList.getCount());
-
-                        if (wxMpUserList.getCount() == 0) {
-                            break;
-                        }
-                        openIds = wxMpUserList.getOpenids();
-                        for (String openId : openIds) {
-                            List<String> varData = getVarDatas(openId, false, false);
-
-                            TPeopleData tPeopleData = new TPeopleData();
-                            tPeopleData.setPeopleId(peopleId);
-                            tPeopleData.setPin(openId);
-                            tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                            tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                            tPeopleData.setDataVersion(dataVersion);
-                            tPeopleData.setCreateTime(now);
-                            tPeopleData.setModifiedTime(now);
-
-                            batcher.add(tPeopleData);
-
-                            importedCount++;
-                        }
-                    }
-                }
-            } else if (wxMpImportConfigBefore.getUserType() == 2) {
-                WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-                if (wxMpService.getWxMpConfigStorage() == null) {
-                    return;
-                }
-
-                WxTagListUser wxTagListUser = wxMpService.getUserTagService().tagListUser(wxMpImportConfigBefore.getTagId(), "");
-
-                logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-                if (wxTagListUser.getCount() == 0) {
-                    return;
-                }
-
-                String now = SqliteUtil.nowDateForSqlite();
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                WxMpImportConfig wxMpImportConfig = new WxMpImportConfig();
-                wxMpImportConfig.setTagId(wxMpImportConfigBefore.getTagId());
-                wxMpImportConfig.setUserType(2);
-                tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxMpImportConfig));
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                List<String> openIds = wxTagListUser.getData().getOpenidList();
-
-                if (tagUserSet == null) {
-                    tagUserSet = Collections.synchronizedSet(new HashSet<>());
-                    tagUserSet.addAll(openIds);
-                }
-
-                // 无重复并集
-                openIds.removeAll(tagUserSet);
-                tagUserSet.addAll(openIds);
-
-                while (StringUtils.isNotEmpty(wxTagListUser.getNextOpenid())) {
-                    wxTagListUser = wxMpService.getUserTagService().tagListUser(wxMpImportConfigBefore.getTagId(), wxTagListUser.getNextOpenid());
-
-                    logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-                    if (wxTagListUser.getCount() == 0) {
-                        break;
-                    }
-                    openIds = wxTagListUser.getData().getOpenidList();
-
-                    // 无重复并集
-                    openIds.removeAll(tagUserSet);
-                    tagUserSet.addAll(openIds);
-                }
-
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    for (String openId : tagUserSet) {
-                        List<String> varData = getVarDatas(openId, false, false);
-
-                        TPeopleData tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(openId);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-                    }
-                }
-            } else if (wxMpImportConfigBefore.getUserType() == 3) {
-                WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService(tPeople.getAccountId());
-                if (wxMpService.getWxMpConfigStorage() == null) {
-                    return;
-                }
-
-                WxTagListUser wxTagListUser = wxMpService.getUserTagService().tagListUser(wxMpImportConfigBefore.getTagId(), "");
-
-                logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-                if (wxTagListUser.getCount() == 0) {
-                    return;
-                }
-
-                String now = SqliteUtil.nowDateForSqlite();
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_WX_MP_CODE));
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                WxMpImportConfig wxMpImportConfig = new WxMpImportConfig();
-                wxMpImportConfig.setTagId(wxMpImportConfigBefore.getTagId());
-                wxMpImportConfig.setUserType(3);
-                tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxMpImportConfig));
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                List<String> openIds = wxTagListUser.getData().getOpenidList();
-
-                if (tagUserSet == null) {
-                    tagUserSet = Collections.synchronizedSet(new HashSet<>());
-                    tagUserSet.addAll(openIds);
-                }
-
-                // 取交集
-                tagUserSet.retainAll(openIds);
-
-                while (StringUtils.isNotEmpty(wxTagListUser.getNextOpenid())) {
-                    wxTagListUser = wxMpService.getUserTagService().tagListUser(wxMpImportConfigBefore.getTagId(), wxTagListUser.getNextOpenid());
-
-                    logger.info("拉取的OPENID个数：" + wxTagListUser.getCount());
-
-                    if (wxTagListUser.getCount() == 0) {
-                        break;
-                    }
-                    openIds = wxTagListUser.getData().getOpenidList();
-
-                    // 取交集
-                    tagUserSet.retainAll(openIds);
-                }
-
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    for (String openId : tagUserSet) {
-                        List<String> varData = getVarDatas(openId, false, false);
-
-                        TPeopleData tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(openId);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(varData));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.error(e);
-        }
-
-        dispose();
+            refreshMp(mp.getUserType(),mp.getTagId(),mp.isImportBasicInfo(),mp.isImportAvatar(),true);
+        }catch(Exception ex){throw new IllegalStateException("公众号人群刷新失败，已取消本次执行",ex);}
+        finally{dispose();}
     }
 }

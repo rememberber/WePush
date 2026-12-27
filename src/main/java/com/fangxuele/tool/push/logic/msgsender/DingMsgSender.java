@@ -47,10 +47,10 @@ public class DingMsgSender implements IMsgSender {
      */
     private static final String WORK_MSG_URL = "https://oapi.dingtalk.com/topapi/message/corpconversation/asyncsend_v2";
 
-    private TimedCache<String, String> accessTokenTimedCache;
     private DingMsgMaker dingMsgMaker;
 
-    private static final Map<Integer, TimedCache<String, String>> timedCacheMap = new ConcurrentHashMap<>();
+    private record TokenKey(int accountId, String fingerprint) {}
+    private static final Map<TokenKey, TimedCache<String, String>> timedCacheMap = new ConcurrentHashMap<>();
 
     private static TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
     private static TMsgMapper msgMapper = MybatisUtil.getSqlSession().getMapper(TMsgMapper.class);
@@ -69,7 +69,6 @@ public class DingMsgSender implements IMsgSender {
     public DingMsgSender(Integer msgId, Integer dryRun) {
         TMsg tMsg = msgMapper.selectByPrimaryKey(msgId);
         dingMsgMaker = new DingMsgMaker(tMsg);
-        accessTokenTimedCache = getAccessTokenTimedCache(tMsg.getAccountId());
         this.dryRun = dryRun;
 
         tAccount = accountMapper.selectByPrimaryKey(tMsg.getAccountId());
@@ -81,7 +80,7 @@ public class DingMsgSender implements IMsgSender {
     }
 
     public static void removeAccount(Integer account1Id) {
-        timedCacheMap.remove(account1Id);
+        timedCacheMap.keySet().removeIf(k -> k.accountId() == account1Id);
         HttpClientRegistry.invalidate(MessageTypeEnum.DING_CODE, account1Id);
         ProviderTrafficController.invalidate(MessageTypeEnum.DING_CODE, account1Id);
     }
@@ -104,7 +103,7 @@ public class DingMsgSender implements IMsgSender {
             TMsgDing dingMsg = dingMsgMaker.makeMsg(msgData);
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 JSONObject requestJson = new JSONObject();
@@ -113,23 +112,21 @@ public class DingMsgSender implements IMsgSender {
                 requestJson.put("to_all_user", false);
                 requestJson.put("msg", buildWorkMsg(dingMsg));
 
-                String accessToken = getAccessTokenTimedCache(tAccount.getId()).get("accessToken");
+                String accessToken = getAccessTokenTimedCache(tAccount.getId(), dingAccountConfig, httpClient).get("accessToken");
+                sendResult.markDispatched();
                 DingTalkApiUtil.JsonResponse apiResponse = DingTalkApiUtil.postJsonResponse(
                         httpClient, WORK_MSG_URL + "?access_token=" + accessToken, requestJson);
                 sendResult.setHttpStatus(apiResponse.statusCode());
                 sendResult.setRetryAfterMillis(apiResponse.retryAfterMillis());
                 JSONObject response = apiResponse.body();
-                if (response.getIntValue("errcode") != 0) {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(response.getString("errmsg"));
-                    log.error(response.getString("errmsg"));
+                if (apiResponse.statusCode() < 200 || apiResponse.statusCode() >= 300 || !response.containsKey("errcode") || response.getIntValue("errcode") != 0) {
+                    sendResult.responseFailure(response.containsKey("errcode") && response.getIntValue("errcode") != 0);
                     return sendResult;
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("钉钉提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 
@@ -182,25 +179,23 @@ public class DingMsgSender implements IMsgSender {
             }
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 DingTalkApiUtil.JsonResponse apiResponse = DingTalkApiUtil.postJsonResponse(
                         httpClient, tMsgDing.getWebHook(), requestJson);
                 sendResult.setHttpStatus(apiResponse.statusCode());
                 sendResult.setRetryAfterMillis(apiResponse.retryAfterMillis());
                 JSONObject response = apiResponse.body();
-                if (response.getIntValue("errcode") != 0) {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(response.getString("errmsg"));
-                    log.error(response.getString("errmsg"));
+                if (apiResponse.statusCode() < 200 || apiResponse.statusCode() >= 300 || !response.containsKey("errcode") || response.getIntValue("errcode") != 0) {
+                    sendResult.responseFailure(response.containsKey("errcode") && response.getIntValue("errcode") != 0);
                     return sendResult;
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(e.toString());
+            sendResult.failure(e);
+            log.warn("钉钉提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 
@@ -250,30 +245,35 @@ public class DingMsgSender implements IMsgSender {
     }
 
     public static TimedCache<String, String> getAccessTokenTimedCache(Integer accountId) {
-        return timedCacheMap.compute(accountId, (ignored, cached) -> {
-            if (cached != null && cached.get("accessToken") != null) {
-                return cached;
-            }
-            TAccount tAccount = accountMapper.selectByPrimaryKey(accountId);
-            String accountConfig = tAccount.getAccountConfig();
-            DingAccountConfig dingAccountConfig = JSON.parseObject(accountConfig, DingAccountConfig.class);
+        TAccount account = accountMapper.selectByPrimaryKey(accountId);
+        if (account == null) throw new IllegalArgumentException("钉钉账号不存在");
+        DingAccountConfig config = JSON.parseObject(account.getAccountConfig(), DingAccountConfig.class);
+        return getAccessTokenTimedCache(accountId, config, HttpClientRegistry.get(MessageTypeEnum.DING_CODE, accountId));
+    }
 
+    private static TimedCache<String, String> getAccessTokenTimedCache(
+            Integer accountId, DingAccountConfig config, OkHttpClient httpClient) {
+        // Fingerprint only, never store credentials in cache key or log. Prepared senders keep their
+        // exact config when the UI edits a different revision of the same account.
+        TokenKey key = new TokenKey(accountId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(
+                config.getAppKey() + "\u0000" + config.getAppSecret()));
+        return timedCacheMap.compute(key, (ignored, cached) -> {
+            if (cached != null && cached.get("accessToken") != null) return cached;
             try {
-                String url = GET_TOKEN_URL + "?appkey=" + URLEncoder.encode(dingAccountConfig.getAppKey(), "UTF-8")
-                        + "&appsecret=" + URLEncoder.encode(dingAccountConfig.getAppSecret(), "UTF-8");
-                OkHttpClient httpClient = HttpClientRegistry.get(MessageTypeEnum.DING_CODE, accountId);
+                String url = GET_TOKEN_URL + "?appkey=" + URLEncoder.encode(config.getAppKey(), "UTF-8")
+                        + "&appsecret=" + URLEncoder.encode(config.getAppSecret(), "UTF-8");
                 JSONObject response = DingTalkApiUtil.get(httpClient, url);
-                if (response.getIntValue("errcode") != 0) {
-                    log.error("获取钉钉accessToken失败：{}", response.getString("errmsg"));
-                    throw new RuntimeException("获取钉钉accessToken失败：" + response.getString("errmsg"));
+                if (!response.containsKey("errcode") || response.getIntValue("errcode") != 0
+                        || StringUtils.isBlank(response.getString("access_token"))) {
+                    throw new IllegalStateException("钉钉拒绝认证");
                 }
-                TimedCache<String, String> accessTokenTimedCache = CacheUtil.newTimedCache((response.getLongValue("expires_in") - 60) * 1000);
+                TimedCache<String, String> accessTokenTimedCache = CacheUtil.newTimedCache(
+                        Math.max(1, response.getLongValue("expires_in") - 60) * 1000);
                 accessTokenTimedCache.put("accessToken", response.getString("access_token"));
-
                 return accessTokenTimedCache;
             } catch (Exception e) {
-                log.error(ExceptionUtils.getStackTrace(e));
-                throw new RuntimeException(e);
+                log.warn("钉钉认证失败（{}）", e.getClass().getSimpleName());
+                throw new IllegalStateException("钉钉认证失败");
             }
         });
     }

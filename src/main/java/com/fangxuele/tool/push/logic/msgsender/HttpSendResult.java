@@ -14,7 +14,6 @@ import lombok.ToString;
  */
 @Getter
 @Setter
-@ToString
 public class HttpSendResult extends SendResult {
     private String headers;
 

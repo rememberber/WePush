@@ -41,7 +41,7 @@ public class NewPeopleDialog extends JDialog {
     private JTextField peopleNameTextField;
     private JButton saveButton;
     private JComboBox accountComboBox;
-    private static Map<String, Integer> accountMap;
+    private Map<String, Integer> accountMap;
 
     private Log logger = LogFactory.get();
     private static TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
@@ -70,7 +70,7 @@ public class NewPeopleDialog extends JDialog {
         // 保存按钮事件
         saveButton.addActionListener(e -> {
             try {
-                String peopleName = peopleNameTextField.getText();
+                String peopleName = peopleNameTextField.getText().trim();
                 if (StringUtils.isBlank(peopleName)) {
                     JOptionPane.showMessageDialog(this, "请填写人群名称！", "提示",
                             JOptionPane.INFORMATION_MESSAGE);
@@ -88,6 +88,10 @@ public class NewPeopleDialog extends JDialog {
                     return;
                 }
 
+                TAccount account=accountMapper.selectByPrimaryKey(selectedAccountId);
+                if(account==null||!java.util.Objects.equals(account.getMsgType(),msgType)){
+                    JOptionPane.showMessageDialog(this,"所选账号已经变化，请重新选择");return;
+                }
                 // 校验是否有同名人群
                 TPeople tPeople = peopleMapper.selectByMsgTypeAndAccountIdAndName(String.valueOf(msgType), selectedAccountId, peopleName);
                 if (tPeople != null) {
@@ -107,7 +111,10 @@ public class NewPeopleDialog extends JDialog {
 
                 peopleMapper.insert(tPeopleToSave);
 
-                PeopleManageForm.initPeopleList();
+                if(App.config.getMsgType()==msgType){
+                    PeopleManageForm.getInstance().getAccountComboBox().setSelectedItem(selectedAccountName);
+                    PeopleManageForm.initPeopleList();
+                }
 
                 dispose();
             } catch (Exception e1) {
@@ -139,6 +146,8 @@ public class NewPeopleDialog extends JDialog {
             accountComboBox.addItem(accountName);
             accountMap.put(accountName, accountId);
         }
+        Object selected=PeopleManageForm.getInstance().getAccountComboBox().getSelectedItem();
+        if(selected!=null&&accountMap.containsKey(selected)) accountComboBox.setSelectedItem(selected);
     }
 
     private void onCancel() {

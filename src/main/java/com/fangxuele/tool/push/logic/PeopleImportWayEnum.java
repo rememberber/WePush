@@ -17,7 +17,7 @@ public enum PeopleImportWayEnum {
     BY_WX_MP(3, "通过微信公众平台导入"),
     BY_WX_CP(4, "通过微信企业通讯录导入"),
     BY_DING(5, "通过钉钉通讯录导入"),
-    BY_NUM(6, "通过数量导入");
+    BY_NUM(6, "通过数量导入"), BY_PASTE(7,"粘贴 CSV / TSV");
 
     private int code;
 
@@ -55,6 +55,9 @@ public enum PeopleImportWayEnum {
                 break;
             case 6:
                 name = BY_NUM.name;
+                break;
+            case 7:
+                name = BY_PASTE.name;
                 break;
             default:
                 name = "";

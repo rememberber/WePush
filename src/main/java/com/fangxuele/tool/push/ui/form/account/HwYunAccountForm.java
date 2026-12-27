@@ -22,11 +22,11 @@ import java.awt.*;
 @Getter
 public class HwYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
-    private JTextField accessUrlTextField;
+    private JPasswordField accessUrlTextField;
     private JTextField senderCodeTextField;
     private JTextField signatureTextField;
-    private JTextField appKeyTextField;
-    private JTextField appSecretTextField;
+    private JPasswordField appKeyTextField;
+    private JPasswordField appSecretTextField;
 
     private static HwYunAccountForm wxMpAccountForm;
 
@@ -154,15 +154,15 @@ public class HwYunAccountForm implements IAccountForm {
         final JLabel label5 = new JLabel();
         label5.setText("短信签名");
         panel1.add(label5, new GridConstraints(4, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        accessUrlTextField = new JTextField();
+        accessUrlTextField = new JPasswordField();
         panel1.add(accessUrlTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         senderCodeTextField = new JTextField();
         panel1.add(senderCodeTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         signatureTextField = new JTextField();
         panel1.add(signatureTextField, new GridConstraints(4, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        appKeyTextField = new JTextField();
+        appKeyTextField = new JPasswordField();
         panel1.add(appKeyTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        appSecretTextField = new JTextField();
+        appSecretTextField = new JPasswordField();
         panel1.add(appSecretTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

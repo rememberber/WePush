@@ -53,6 +53,7 @@ public class SettingDialog extends JDialog {
     private JButton settingTestDbLinkButton;
     private JButton settingDbInfoSaveButton;
     private JComboBox<String> dbTypeComboBox;
+    private final JComboBox<String> dbTlsMode = new JComboBox<>(new String[]{"验证 TLS 证书（推荐）","旧版兼容（不验证 TLS）"});
 
     private static final Log logger = LogFactory.get();
 
@@ -109,6 +110,7 @@ public class SettingDialog extends JDialog {
 
         // 数据库类型
         dbTypeComboBox.setSelectedItem(App.config.getDbType());
+        dbTlsMode.setSelectedIndex(App.config.isDbTlsVerified()?0:1);
 
         saveMailButton.setIcon(new FlatSVGIcon("icon/save.svg"));
         settingDbInfoSaveButton.setIcon(new FlatSVGIcon("icon/save.svg"));
@@ -153,7 +155,9 @@ public class SettingDialog extends JDialog {
         // 设置-常规-最大线程数
         maxThreadsSaveButton.addActionListener(e -> {
             try {
-                App.config.setMaxThreads(Integer.valueOf(maxThreadsTextField.getText()));
+                int maxThreads=Integer.parseInt(maxThreadsTextField.getText().trim());
+                if(maxThreads<1||maxThreads>1000)throw new IllegalArgumentException("请输入 1–1000 之间的线程数");
+                App.config.setMaxThreads(maxThreads);
                 App.config.save();
 //                PushListener.refreshPushInfo();
 
@@ -168,14 +172,11 @@ public class SettingDialog extends JDialog {
 
         // E-Mail测试
         testMailButton.addActionListener(e -> {
-            App.config.setMailHost(mailHostTextField.getText());
-            App.config.setMailPort(mailPortTextField.getText());
-            App.config.setMailFrom(mailFromTextField.getText());
-            App.config.setMailUser(mailUserTextField.getText());
-            App.config.setMailPassword(new String(mailPasswordField.getPassword()));
-            App.config.setMailUseStartTLS(mailStartTLSCheckBox.isSelected());
-            App.config.setMailUseSSL(mailSSLCheckBox.isSelected());
-
+            if (!validateMailPort() || mailHostTextField.getText().isBlank() || mailFromTextField.getText().isBlank()) {
+                JOptionPane.showMessageDialog(this,"请填写 SMTP 地址、有效端口和发件邮箱。","测试前检查",JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            // Testing must not change the saved notification account.
             EmailAccountConfig emailAccountConfig = new EmailAccountConfig();
             emailAccountConfig.setMailHost(mailHostTextField.getText());
             emailAccountConfig.setMailPort(mailPortTextField.getText());
@@ -192,6 +193,7 @@ public class SettingDialog extends JDialog {
 
         // E-Mail保存
         saveMailButton.addActionListener(e -> {
+            if(!validateMailPort()) {JOptionPane.showMessageDialog(this,"SMTP 端口应为 1–65535。");return;}
             try {
                 App.config.setMailHost(mailHostTextField.getText());
                 App.config.setMailPort(mailPortTextField.getText());
@@ -217,6 +219,7 @@ public class SettingDialog extends JDialog {
             String dbUrl = mysqlUrlTextField.getText();
             String dbUser = mysqlUserTextField.getText();
             String dbPassword = new String(mysqlPasswordField.getPassword());
+            boolean verifyTls=dbTlsMode.getSelectedIndex()==0;
             if (StringUtils.isBlank(dbUrl)) {
                 mysqlUrlTextField.grabFocus();
                 return;
@@ -234,8 +237,11 @@ public class SettingDialog extends JDialog {
                 HikariDataSource hikariDataSource = null;
                 try {
                     hikariDataSource = new HikariDataSource();
-                    HikariUtil.configureDataSource(hikariDataSource, dbType, dbUrl, dbUser, dbPassword);
-                    boolean connected = hikariDataSource.getConnection() != null;
+                    HikariUtil.configureDataSource(hikariDataSource, dbType, dbUrl, dbUser, dbPassword, verifyTls);
+                    hikariDataSource.setConnectionTimeout(10000);
+                    hikariDataSource.setValidationTimeout(5000);
+                    boolean connected;
+                    try (var connection=hikariDataSource.getConnection()) {connected=connection.isValid(5);}
                     UiThreadUtil.runOnUi(() -> {
                         if (connected) {
                             JOptionPane.showMessageDialog(this, "连接成功！", "成功",
@@ -246,9 +252,9 @@ public class SettingDialog extends JDialog {
                         }
                     });
                 } catch (Exception e1) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(this, "连接失败！\n\n" + e1.getMessage(), "失败",
+                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(this, "连接失败。请核对数据库地址、账号、TLS 证书及网络。", "失败",
                             JOptionPane.ERROR_MESSAGE));
-                    logger.error(e1);
+                    logger.error("外部数据库测试失败："+e1.getClass().getSimpleName());
                 } finally {
                     if (hikariDataSource != null) {
                         try {
@@ -264,16 +270,17 @@ public class SettingDialog extends JDialog {
 
         // 数据库-保存
         settingDbInfoSaveButton.addActionListener(e -> {
+            if(dbTlsMode.getSelectedIndex()==1 && !mysqlUrlTextField.getText().isBlank() &&
+                    JOptionPane.showConfirmDialog(this,"兼容模式不会验证数据库 TLS 证书，也可能使用明文连接。仅用于可信本地/私网，仍保存？","数据库安全提醒",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION) return;
             try {
+                boolean verifyTls=dbTlsMode.getSelectedIndex()==0;
                 App.config.setDbType((String) dbTypeComboBox.getSelectedItem());
                 App.config.setMysqlUrl(mysqlUrlTextField.getText());
                 App.config.setMysqlUser(mysqlUserTextField.getText());
                 App.config.setMysqlPassword(new String(mysqlPasswordField.getPassword()));
+                App.config.setDbTlsVerified(verifyTls);
                 App.config.save();
-
-                if (HikariUtil.getHikariDataSource() != null) {
-                    HikariUtil.getHikariDataSource().close();
-                }
+                HikariUtil.reset();
 
                 JOptionPane.showMessageDialog(this, "保存成功！", "成功",
                         JOptionPane.INFORMATION_MESSAGE);
@@ -284,7 +291,61 @@ public class SettingDialog extends JDialog {
             }
         });
 
+        buildSettingsTabs();
     }
+
+    private boolean validateMailPort() {
+        try {int port=Integer.parseInt(mailPortTextField.getText().trim());return port>0&&port<=65535;}
+        catch(NumberFormatException error){return false;}
+    }
+
+    private void buildSettingsTabs() {
+        // Reuse the generated fields and listeners; only the shell changes.
+        contentPane.removeAll();
+        contentPane.setLayout(new BorderLayout());
+        if(SystemUtil.isMacOs()&&SystemInfo.isMacFullWindowContentSupported)
+            contentPane.setBorder(BorderFactory.createEmptyBorder(28,0,0,0));
+        JTabbedPane tabs=new JTabbedPane();
+        JPanel general=section(),mail=section(),database=section();
+        int row=0;
+        full(general,row++,autoCheckUpdateCheckBox);full(general,row++,autoDownloadUpdateCheckBox);
+        full(general,row++,useTrayCheckBox);full(general,row++,closeToTrayCheckBox);full(general,row++,defaultMaxWindowCheckBox);
+        JPanel limit=new JPanel(new FlowLayout(FlowLayout.LEADING,8,0)); maxThreadsTextField.setColumns(8);limit.add(maxThreadsTextField);limit.add(maxThreadsSaveButton);field(general,row++,"最大并发线程数",limit);
+        JButton maintenance=new JButton("数据备份、恢复与诊断…");
+        maintenance.addActionListener(e->new ClassicMaintenanceDialog().setVisible(true));full(general,row++,maintenance);
+        fill(general,row);
+        row=0;
+        full(mail,row++,new JLabel("仅用于任务结果邮件通知。测试会真实发送一封邮件。"));
+        field(mail,row++,"SMTP 服务器",mailHostTextField);field(mail,row++,"端口",mailPortTextField);
+        field(mail,row++,"发件邮箱",mailFromTextField);field(mail,row++,"用户名",mailUserTextField);field(mail,row++,"密码",mailPasswordField);
+        full(mail,row++,mailStartTLSCheckBox);full(mail,row++,mailSSLCheckBox);
+        testMailButton.setText("发送测试邮件…");saveMailButton.setText("保存邮件配置");
+        JPanel mailActions=new JPanel(new FlowLayout(FlowLayout.TRAILING));mailActions.add(testMailButton);mailActions.add(saveMailButton);full(mail,row++,mailActions);fill(mail,row);
+        row=0;
+        full(database,row++,new JLabel("外部数据库用于人群数据查询；不会替代本地 SQLite。"));
+        field(database,row++,"数据库类型",dbTypeComboBox);field(database,row++,"连接地址",mysqlUrlTextField);
+        field(database,row++,"用户名",mysqlUserTextField);field(database,row++,"密码",mysqlPasswordField);field(database,row++,"安全连接",dbTlsMode);
+        JTextArea security=new JTextArea("新连接建议验证 TLS。已有连接保留原兼容方式，可在确认服务端证书受信任后切换。");
+        security.setEditable(false);security.setOpaque(false);security.setLineWrap(true);security.setWrapStyleWord(true);security.setRows(2);
+        full(database,row++,security);
+        settingTestDbLinkButton.setText("测试连接");settingDbInfoSaveButton.setText("保存数据库配置");
+        JPanel dbActions=new JPanel(new FlowLayout(FlowLayout.TRAILING));dbActions.add(settingTestDbLinkButton);dbActions.add(settingDbInfoSaveButton);full(database,row++,dbActions);fill(database,row);
+        tabs.addTab("常规",scroll(general));tabs.addTab("邮件通知",scroll(mail));tabs.addTab("外部数据库",scroll(database));
+        contentPane.add(tabs,BorderLayout.CENTER);
+        setMinimumSize(new Dimension(440,320));
+    }
+
+    private static JPanel section(){JPanel p=new JPanel(new GridBagLayout());p.setBorder(BorderFactory.createEmptyBorder(16,16,16,16));return p;}
+    private static void field(JPanel p,int row,String label,JComponent component){
+        GridBagConstraints x=new GridBagConstraints();x.gridx=0;x.gridy=row;x.anchor=GridBagConstraints.LINE_START;x.insets=new Insets(4,0,4,10);
+        JLabel caption=new JLabel(label);caption.setLabelFor(component);p.add(caption,x);
+        x.gridx=1;x.weightx=1;x.fill=GridBagConstraints.HORIZONTAL;x.insets=new Insets(4,0,4,0);p.add(component,x);
+    }
+    private static void full(JPanel p,int row,JComponent component){
+        GridBagConstraints x=new GridBagConstraints();x.gridx=0;x.gridy=row;x.gridwidth=2;x.weightx=1;x.fill=GridBagConstraints.HORIZONTAL;x.anchor=GridBagConstraints.LINE_START;x.insets=new Insets(4,0,4,0);p.add(component,x);
+    }
+    private static void fill(JPanel p,int row){GridBagConstraints x=new GridBagConstraints();x.gridx=0;x.gridy=row;x.weighty=1;x.gridwidth=2;p.add(Box.createGlue(),x);}
+    private static JScrollPane scroll(JPanel p){JScrollPane s=new JScrollPane(p);s.setBorder(null);s.getVerticalScrollBar().setUnitIncrement(18);return s;}
 
     {
 // GUI initializer generated by IntelliJ IDEA GUI Designer

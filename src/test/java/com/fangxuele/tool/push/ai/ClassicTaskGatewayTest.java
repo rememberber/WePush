@@ -60,10 +60,17 @@ public class ClassicTaskGatewayTest {
 
             JsonObject dry = AiJson.object("taskId", 1, "idempotencyKey", UUID.randomUUID().toString());
             service.call("wepush_classic_dry_run", dry);
+            assertTrue(com.fangxuele.tool.push.logic.TaskExecutionGuard.isActive(1));
+            JsonObject second = AiJson.object("taskId", 1, "idempotencyKey", UUID.randomUUID().toString());
+            assertThrows(IllegalStateException.class, () -> service.call("wepush_classic_dry_run", second));
             queue.removeFirst().run();
+            assertFalse(com.fangxuele.tool.push.logic.TaskExecutionGuard.isActive(1));
             JsonObject dryResult = service.call("wepush_classic_get_run", AiJson.object("runId", dry.get("idempotencyKey"))).getAsJsonObject();
             assertEquals("FINISHED", dryResult.get("state").getAsString());
             assertEquals(2, dryResult.getAsJsonObject("result").get("successCount").getAsInt());
+            assertEquals(0, dryResult.getAsJsonObject("result").get("unknownCount").getAsInt());
+            assertEquals(2, dryResult.getAsJsonObject("result").get("simulatedCount").getAsInt());
+            assertFalse(dryResult.getAsJsonObject("result").get("deliveryVerified").getAsBoolean());
             assertTrue("dry run must not deliver", deliveries.isEmpty());
 
             String token = ClassicAiServiceTest.preview(service);

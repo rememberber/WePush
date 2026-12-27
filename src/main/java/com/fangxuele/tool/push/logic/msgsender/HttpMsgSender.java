@@ -143,20 +143,21 @@ public class HttpMsgSender implements IMsgSender {
             Request request = requestBuilder.build();
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(okHttpClient, request);
                 sendResult.setHttpStatus(response.statusCode());
                 sendResult.setRetryAfterMillis(response.retryAfterMillis());
                 if (!response.isSuccessful()) {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(response.body());
+                    sendResult.responseFailure(false);
+                    sendResult.setBody(response.body());
                     return sendResult;
                 }
 
                 String responseBody = response.body();
-                sendResult.setInfo(responseBody);
+                sendResult.setInfo("HTTP 请求已受理（HTTP " + response.statusCode() + "），不代表业务消息实际送达");
                 sendResult.setBody(responseBody);
 
                 sendResult.setHeaders(response.headers().toString());
@@ -173,9 +174,8 @@ public class HttpMsgSender implements IMsgSender {
                 return sendResult;
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("HTTP 提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
     }

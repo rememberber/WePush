@@ -22,7 +22,8 @@ import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.DingTalkApiUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -63,307 +64,113 @@ public class ImportByDing extends JDialog {
     /**
      * 企业号部门名称->部门ID
      */
-    private static Map<String, Long> wxCpDeptNameToIdMap = Maps.newHashMap();
+    private Map<String, Long> wxCpDeptNameToIdMap = Maps.newHashMap();
 
     /**
      * 企业号部门ID>部门名称
      */
-    private static Map<Long, String> wxCpIdToDeptNameMap = Maps.newHashMap();
+    private Map<Long, String> wxCpIdToDeptNameMap = Maps.newHashMap();
 
     public ImportByDing(Integer peopleId) {
-        super(App.mainFrame, "通过钉钉通讯录导入");
-        setContentPane(contentPane);
-        setModal(true);
-        ComponentUtil.setPreferSizeAndLocateToCenter(this, 0.3, 0.2);
-        getRootPane().setDefaultButton(dingImportAllButton);
-
-        this.peopleId = peopleId;
-        tPeople = peopleMapper.selectByPrimaryKey(peopleId);
-
+        super(App.mainFrame,"通过钉钉通讯录导入");
+        setContentPane(contentPane);setModal(true);
+        ComponentUtil.setPreferSizeAndLocateToCenter(this,0.3,0.2);
+        this.peopleId=peopleId;tPeople=peopleMapper.selectByPrimaryKey(peopleId);
+        if(tPeople==null)throw new IllegalStateException("人群已删除");
         dingDeptsImportButton.setIcon(new FlatSVGIcon("icon/import.svg"));
         dingImportAllButton.setIcon(new FlatSVGIcon("icon/import.svg"));
         dingDeptsRefreshButton.setIcon(new FlatSVGIcon("icon/refresh.svg"));
-
-        // 钉钉-按部门导入-刷新
-        dingDeptsRefreshButton.addActionListener(e -> ThreadUtil.execute(() -> {
-            try {
-                // 获取部门列表
-                String accessToken = DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
-                JSONObject response = DingTalkApiUtil.get("https://oapi.dingtalk.com/department/list?access_token=" + accessToken);
-                if (response.getIntValue("errcode") != 0) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "刷新失败！\n\n" + response.getString("errmsg"), "失败",
-                            JOptionPane.ERROR_MESSAGE));
-                    return;
-                }
-                JSONArray departmentList = response.getJSONArray("department");
-                List<String> deptNames = new ArrayList<>();
-                for (int i = 0; i < departmentList.size(); i++) {
-                    JSONObject department = departmentList.getJSONObject(i);
-                    deptNames.add(department.getString("name"));
-                    wxCpDeptNameToIdMap.put(department.getString("name"), department.getLong("id"));
-                    wxCpIdToDeptNameMap.put(department.getLong("id"), department.getString("name"));
-                }
-                UiThreadUtil.runOnUi(() -> {
-                    dingDeptsComboBox.removeAllItems();
-                    for (String deptName : deptNames) {
-                        dingDeptsComboBox.addItem(deptName);
-                    }
-                });
-            } catch (Exception ex) {
-                UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "刷新失败！\n\n" + ex, "失败",
-                        JOptionPane.ERROR_MESSAGE));
-                logger.error(ExceptionUtils.getStackTrace(ex));
-            }
-        }));
-
-        // 钉钉-按部门导入-导入
-        dingDeptsImportButton.addActionListener(e -> {
-            ThreadUtil.execute(() -> {
-                PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
-                JProgressBar progressBar = peopleEditForm.getMemberTabImportProgressBar();
-                JLabel memberCountLabel = peopleEditForm.getMemberTabCountLabel();
-
-                if (dingDeptsComboBox.getSelectedItem() == null) {
-                    return;
-                }
-                try {
-                    UiThreadUtil.runOnUi(() -> {
-                        progressBar.setVisible(true);
-                        progressBar.setIndeterminate(true);
+        dingDeptsRefreshButton.addActionListener(e->{
+            dingDeptsRefreshButton.setEnabled(false);
+            UiThreadUtil.runOffUi(()->{
+                try{
+                    Map<String,Long> labels=departments(token());
+                    UiThreadUtil.runOnUi(()->{
+                        wxCpDeptNameToIdMap=labels;dingDeptsComboBox.removeAllItems();labels.keySet().forEach(dingDeptsComboBox::addItem);
                     });
-                    int importedCount = 0;
-                    String now = SqliteUtil.nowDateForSqlite();
-
-                    String dataVersion = UUID.fastUUID().toString(true);
-
-                    // 获取部门id
-                    Long deptId = wxCpDeptNameToIdMap.get(dingDeptsComboBox.getSelectedItem());
-
-                    // 保存导入配置
-                    TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                    TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                    tPeopleImportConfig.setPeopleId(peopleId);
-                    tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_DING_CODE));
-                    tPeopleImportConfig.setLastDataVersion(dataVersion);
-                    tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                    tPeopleImportConfig.setModifiedTime(now);
-
-                    DingImportConfig dingImportConfig = new DingImportConfig();
-                    dingImportConfig.setUserType(2);
-                    dingImportConfig.setDeptId(deptId);
-                    tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(dingImportConfig));
-
-                    if (beforePeopleImportConfig != null) {
-                        tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                        peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                    } else {
-                        tPeopleImportConfig.setCreateTime(now);
-                        peopleImportConfigMapper.insert(tPeopleImportConfig);
-                    }
-
-                    // 获取用户
-                    String accessToken = DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
-
-                    long offset = 0;
-                    try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                        while (true) {
-                            JSONObject response = DingTalkApiUtil.get("https://oapi.dingtalk.com/user/simplelist?access_token=" + accessToken
-                                    + "&department_id=" + deptId + "&offset=" + offset + "&size=100");
-                            if (response.getIntValue("errcode") != 0) {
-                                final String errMsg = response.getString("errmsg");
-                                if (response.getIntValue("errcode") == 60011) {
-                                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + errMsg + "\n\n进入开发者后台，在小程序或者微应用详情的「接口权限」模块，点击申请对应的通讯录接口读写权限", "失败",
-                                            JOptionPane.ERROR_MESSAGE));
-                                } else {
-                                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + errMsg, "失败", JOptionPane.ERROR_MESSAGE));
-                                }
-
-                                logger.error(response.getString("errmsg"));
-                                return;
-                            }
-                            JSONArray userlist = response.getJSONArray("userlist");
-                            if (userlist == null || userlist.isEmpty()) {
-                                break;
-                            }
-                            for (int i = 0; i < userlist.size(); i++) {
-                                JSONObject dingUser = userlist.getJSONObject(i);
-                                String[] dataArray = new String[]{dingUser.getString("userid"), dingUser.getString("name")};
-
-                                TPeopleData tPeopleData = new TPeopleData();
-                                tPeopleData.setPeopleId(peopleId);
-                                tPeopleData.setPin(dataArray[0]);
-                                tPeopleData.setVarData(JSONUtil.toJsonStr(dataArray));
-                                tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                                tPeopleData.setDataVersion(dataVersion);
-                                tPeopleData.setCreateTime(now);
-                                tPeopleData.setModifiedTime(now);
-
-                                batcher.add(tPeopleData);
-
-                                importedCount++;
-                                if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
-                                    int count = importedCount;
-                                    UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                                }
-                            }
-                            offset += 100;
-                        }
-                    }
-
-                    int finalCount = importedCount;
-                    UiThreadUtil.runOnUi(() -> {
-                        memberCountLabel.setText(String.valueOf(finalCount));
-                        PeopleEditForm.initDataTable(peopleId);
-                        JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
-                    });
-                } catch (Exception ex) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + ex, "失败",
-                            JOptionPane.ERROR_MESSAGE));
-                    logger.error(ex.toString());
-                } finally {
-                    UiThreadUtil.runOnUi(() -> {
-                        progressBar.setIndeterminate(false);
-                        progressBar.setVisible(false);
-                    });
-                }
-
+                }catch(Exception ex){UiThreadUtil.runOnUi(()->JOptionPane.showMessageDialog(this,"读取部门失败，请检查账号及权限"));}
+                finally{UiThreadUtil.runOnUi(()->dingDeptsRefreshButton.setEnabled(true));}
             });
         });
-
-        // 钉钉-导入全部
-        dingImportAllButton.addActionListener(e -> onOK());
-
-        // call onCancel() when cross is clicked
-        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        addWindowListener(new WindowAdapter() {
-            public void windowClosing(WindowEvent e) {
-                onCancel();
-            }
+        dingDeptsImportButton.addActionListener(e->{
+            Long id=wxCpDeptNameToIdMap.get(dingDeptsComboBox.getSelectedItem());
+            if(id==null){JOptionPane.showMessageDialog(this,"请先刷新并选择部门");return;}
+            UiThreadUtil.runOffUi(()->manualImport(2,id));dispose();
         });
-
-        // call onCancel() on ESCAPE
-        contentPane.registerKeyboardAction(e -> onCancel(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        dingImportAllButton.addActionListener(e->{UiThreadUtil.runOffUi(this::importDingAll);dispose();});
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        contentPane.registerKeyboardAction(e->dispose(),KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE,0),JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
     }
-
-    private void onOK() {
-        ThreadUtil.execute(() -> {
-            importDingAll();
-        });
-        dispose();
+    public void importDingAll(){manualImport(1,null);}
+    private void manualImport(int type,Long deptId){
+        PeopleEditForm form=PeopleEditForm.getInstance();
+        UiThreadUtil.runOnUi(()->{form.getImportButton().setEnabled(false);form.getMemberTabImportProgressBar().setIndeterminate(true);form.getMemberTabImportProgressBar().setVisible(true);});
+        try{
+            refresh(type,deptId,false);
+            UiThreadUtil.runOnUi(()->{PeopleEditForm.refreshIfSelected(peopleId);JOptionPane.showMessageDialog(App.mainFrame,"导入完成！");});
+        }catch(Exception ex){
+            UiThreadUtil.runOnUi(()->AudienceImportReport.showFailure(App.mainFrame,ex));
+        }finally{
+            UiThreadUtil.runOnUi(()->{form.getImportButton().setEnabled(true);form.getMemberTabImportProgressBar().setVisible(false);form.getMemberTabImportProgressBar().setIndeterminate(false);});
+        }
     }
-
-    private void onCancel() {
-        // add your code here if necessary
-        dispose();
+    private String token(){
+        String token=DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
+        if(token==null||token.isBlank())throw new IllegalStateException("钉钉账号无法获取访问令牌");
+        return java.net.URLEncoder.encode(token,java.nio.charset.StandardCharsets.UTF_8);
     }
-
-
-    /**
-     * 导入钉钉通讯录全员
-     */
-    public void importDingAll() {
-        PeopleEditForm instance = PeopleEditForm.getInstance();
-        JProgressBar progressBar = instance.getMemberTabImportProgressBar();
-        JLabel memberCountLabel = instance.getMemberTabCountLabel();
-
-        try {
-            UiThreadUtil.runOnUi(() -> {
-                progressBar.setVisible(true);
-                progressBar.setIndeterminate(true);
-            });
-            int importedCount = 0;
-
-            String now = SqliteUtil.nowDateForSqlite();
-            String dataVersion = UUID.fastUUID().toString(true);
-
-            // 保存导入配置
-            TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-            TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-            tPeopleImportConfig.setPeopleId(peopleId);
-            tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_DING_CODE));
-            tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-            tPeopleImportConfig.setLastDataVersion(dataVersion);
-            tPeopleImportConfig.setModifiedTime(now);
-
-            DingImportConfig dingImportConfig = new DingImportConfig();
-            dingImportConfig.setUserType(1);
-            tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(dingImportConfig));
-
-            if (beforePeopleImportConfig != null) {
-                tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-            } else {
-                tPeopleImportConfig.setCreateTime(now);
-                peopleImportConfigMapper.insert(tPeopleImportConfig);
-            }
-
-            // 最小部门id为1
-            // 获取用户
-            String accessToken = DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
-
-            long offset = 0;
-            try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                while (true) {
-                    JSONObject response = DingTalkApiUtil.get("https://oapi.dingtalk.com/user/simplelist?access_token=" + accessToken
-                            + "&department_id=1&offset=" + offset + "&size=100");
-                    if (response.getIntValue("errcode") != 0) {
-                        final String errMsg = response.getString("errmsg");
-                        if (response.getIntValue("errcode") == 60011) {
-                            UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + errMsg + "\n\n进入开发者后台，在小程序或者微应用详情的「接口权限」模块，点击申请对应的通讯录接口读写权限", "失败",
-                                    JOptionPane.ERROR_MESSAGE));
-                        } else {
-                            UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + errMsg, "失败", JOptionPane.ERROR_MESSAGE));
-                        }
-
-                        logger.error(response.getString("errmsg"));
-                        return;
-                    }
-                    JSONArray userlist = response.getJSONArray("userlist");
-                    if (userlist == null || userlist.isEmpty()) {
+    private JSONObject request(String url){
+        JSONObject result;
+        try{result=DingTalkApiUtil.get(url);}catch(java.io.IOException ex){throw new IllegalStateException("钉钉通讯录网络请求失败");}
+        if(result==null||!result.containsKey("errcode")||result.getIntValue("errcode")!=0)
+            throw new IllegalStateException("钉钉通讯录请求失败，请检查账号及读取权限");
+        return result;
+    }
+    private Map<String,Long> departments(String token){
+        JSONObject response=request("https://oapi.dingtalk.com/department/list?access_token="+token);
+        JSONArray list=response.getJSONArray("department");
+        if(list==null)throw new IllegalStateException("钉钉部门列表响应无效");
+        Map<String,Long> result=new java.util.LinkedHashMap<>();
+        result.put("根部门 [1]",1L);
+        for(int i=0;i<list.size();i++){
+            JSONObject dept=list.getJSONObject(i);Long id=dept.getLong("id");
+            if(id==null||id<1)throw new IllegalStateException("钉钉返回无效部门编号");
+            result.put(dept.getString("name")+" ["+id+"]",id);
+        }
+        return result;
+    }
+    private void refresh(int type,Long deptId,boolean silent){
+        if(type!=1&&(type!=2||deptId==null||deptId<1))throw new IllegalArgumentException("钉钉来源配置无效");
+        String now=SqliteUtil.nowDateForSqlite(),version=UUID.fastUUID().toString(true);
+        TPeopleImportConfig cfg=new TPeopleImportConfig();cfg.setPeopleId(peopleId);
+        cfg.setLastWay(String.valueOf(PeopleImportWayEnum.BY_DING_CODE));cfg.setAppVersion(UiConsts.APP_VERSION);
+        cfg.setLastDataVersion(version);cfg.setModifiedTime(now);
+        DingImportConfig settings=new DingImportConfig();settings.setUserType(type);settings.setDeptId(deptId);
+        cfg.setLastWayConfig(JSONUtil.toJsonStr(settings));
+        try(AudienceImportStage stage=new AudienceImportStage(cfg,silent)){
+            String token=token();
+            java.util.Set<Long> ids=type==1?new java.util.LinkedHashSet<>(departments(token).values()):java.util.Set.of(deptId);
+            for(Long dept:ids){
+                java.util.Set<String> seen=new java.util.HashSet<>();
+                for(long offset=0;;offset+=100){
+                    if(offset>500000)throw new IllegalStateException("钉钉名单超过导入上限");
+                    JSONObject response=request("https://oapi.dingtalk.com/user/simplelist?access_token="+token+"&department_id="+dept+"&offset="+offset+"&size=100");
+                    JSONArray users=response.getJSONArray("userlist");
+                    if(users==null)throw new IllegalStateException("钉钉分页名单无效");
+                    Boolean more=response.getBoolean("hasMore");if(more==null)more=response.getBoolean("has_more");
+                    if(users.isEmpty()){
+                        if(Boolean.TRUE.equals(more))throw new IllegalStateException("钉钉分页不完整");
                         break;
                     }
-                    for (int i = 0; i < userlist.size(); i++) {
-                        JSONObject dingUser = userlist.getJSONObject(i);
-                        String[] dataArray = new String[]{dingUser.getString("userid"), dingUser.getString("name")};
-
-                        TPeopleData tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(dataArray[0]);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(dataArray));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-
-                        importedCount++;
-                        if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
-                            int count = importedCount;
-                            UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                        }
+                    for(int i=0;i<users.size();i++){
+                        JSONObject user=users.getJSONObject(i);String id=user.getString("userid");
+                        if(!seen.add(id))throw new IllegalStateException("钉钉部门分页重复，无法确认完整名单");
+                        stage.add(ImportByFile.dataRow(peopleId,new String[]{id,user.getString("name")},version,now));
                     }
-                    offset += 100;
+                    if(Boolean.FALSE.equals(more))break;
                 }
             }
-
-            int finalCount = importedCount;
-            UiThreadUtil.runOnUi(() -> {
-                memberCountLabel.setText(String.valueOf(finalCount));
-                PeopleEditForm.initDataTable(peopleId);
-                JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
-            });
-        } catch (Exception ex) {
-            UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + ex, "失败",
-                    JOptionPane.ERROR_MESSAGE));
-            logger.error(ExceptionUtils.getStackTrace(ex));
-        } finally {
-            UiThreadUtil.runOnUi(() -> {
-                progressBar.setIndeterminate(false);
-                progressBar.setVisible(false);
-            });
+            stage.commit();
         }
     }
 
@@ -444,171 +251,14 @@ public class ImportByDing extends JDialog {
         return contentPane;
     }
 
-    public void reImport() {
-        TPeopleImportConfig peopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-        String lastWayConfig = peopleImportConfig.getLastWayConfig();
-        DingImportConfig dingImportConfigBefore = JSONUtil.toBean(lastWayConfig, DingImportConfig.class);
-        if (dingImportConfigBefore == null) {
-            return;
-        }
-
-        try {
-            if (dingImportConfigBefore.getUserType() == 1) {
-                int importedCount = 0;
-
-                String now = SqliteUtil.nowDateForSqlite();
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_DING_CODE));
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                DingImportConfig dingImportConfig = new DingImportConfig();
-                dingImportConfig.setUserType(1);
-                tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(dingImportConfig));
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                // 最小部门id为1
-                // 获取用户
-                String accessToken = DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
-
-                long offset = 0;
-
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    while (true) {
-                        JSONObject response = DingTalkApiUtil.get("https://oapi.dingtalk.com/user/simplelist?access_token=" + accessToken
-                                + "&department_id=1&offset=" + offset + "&size=100");
-                        if (response.getIntValue("errcode") != 0) {
-                            if (response.getIntValue("errcode") == 60011) {
-                                JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + response.getString("errmsg") + "\n\n进入开发者后台，在小程序或者微应用详情的「接口权限」模块，点击申请对应的通讯录接口读写权限", "失败",
-                                        JOptionPane.ERROR_MESSAGE);
-                            } else {
-                                JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + response.getString("errmsg"), "失败", JOptionPane.ERROR_MESSAGE);
-                            }
-
-                            logger.error(response.getString("errmsg"));
-                            return;
-                        }
-                        JSONArray userlist = response.getJSONArray("userlist");
-                        if (userlist == null || userlist.isEmpty()) {
-                            break;
-                        }
-                        for (int i = 0; i < userlist.size(); i++) {
-                            JSONObject dingUser = userlist.getJSONObject(i);
-                            String[] dataArray = new String[]{dingUser.getString("userid"), dingUser.getString("name")};
-
-                            TPeopleData tPeopleData = new TPeopleData();
-                            tPeopleData.setPeopleId(peopleId);
-                            tPeopleData.setPin(dataArray[0]);
-                            tPeopleData.setVarData(JSONUtil.toJsonStr(dataArray));
-                            tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                            tPeopleData.setDataVersion(dataVersion);
-                            tPeopleData.setCreateTime(now);
-                            tPeopleData.setModifiedTime(now);
-
-                            batcher.add(tPeopleData);
-
-                            importedCount++;
-                        }
-                        offset += 100;
-                    }
-                }
-            } else if (dingImportConfigBefore.getUserType() == 2) {
-                int importedCount = 0;
-                String now = SqliteUtil.nowDateForSqlite();
-
-                String dataVersion = UUID.fastUUID().toString(true);
-
-                // 获取部门id
-                Long deptId = dingImportConfigBefore.getDeptId();
-
-                // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-                TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-                tPeopleImportConfig.setPeopleId(peopleId);
-                tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_DING_CODE));
-                tPeopleImportConfig.setLastDataVersion(dataVersion);
-                tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-                tPeopleImportConfig.setModifiedTime(now);
-
-                DingImportConfig dingImportConfig = new DingImportConfig();
-                dingImportConfig.setUserType(2);
-                dingImportConfig.setDeptId(deptId);
-                tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(dingImportConfig));
-
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
-                // 获取用户
-                String accessToken = DingMsgSender.getAccessTokenTimedCache(tPeople.getAccountId()).get("accessToken");
-
-                long offset = 0;
-
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    while (true) {
-                        JSONObject response = DingTalkApiUtil.get("https://oapi.dingtalk.com/user/simplelist?access_token=" + accessToken
-                                + "&department_id=" + deptId + "&offset=" + offset + "&size=100");
-                        if (response.getIntValue("errcode") != 0) {
-                            if (response.getIntValue("errcode") == 60011) {
-                                JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + response.getString("errmsg") + "\n\n进入开发者后台，在小程序或者微应用详情的「接口权限」模块，点击申请对应的通讯录接口读写权限", "失败",
-                                        JOptionPane.ERROR_MESSAGE);
-                            } else {
-                                JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + response.getString("errmsg"), "失败", JOptionPane.ERROR_MESSAGE);
-                            }
-
-                            logger.error(response.getString("errmsg"));
-                            return;
-                        }
-                        JSONArray userlist = response.getJSONArray("userlist");
-                        if (userlist == null || userlist.isEmpty()) {
-                            break;
-                        }
-                        for (int i = 0; i < userlist.size(); i++) {
-                            JSONObject dingUser = userlist.getJSONObject(i);
-                            String[] dataArray = new String[]{dingUser.getString("userid"), dingUser.getString("name")};
-
-                            TPeopleData tPeopleData = new TPeopleData();
-                            tPeopleData.setPeopleId(peopleId);
-                            tPeopleData.setPin(dataArray[0]);
-                            tPeopleData.setVarData(JSONUtil.toJsonStr(dataArray));
-                            tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                            tPeopleData.setDataVersion(dataVersion);
-                            tPeopleData.setCreateTime(now);
-                            tPeopleData.setModifiedTime(now);
-
-                            batcher.add(tPeopleData);
-
-                            importedCount++;
-                        }
-                        offset += 100;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.error(ExceptionUtils.getStackTrace(e));
-        }
+    public void reImport(){
+        TPeopleImportConfig cfg=AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
+        DingImportConfig settings=JSONUtil.toBean(cfg.getLastWayConfig(),DingImportConfig.class);
+        if(settings==null||settings.getUserType()==null)throw new IllegalStateException("钉钉刷新配置无效");
+        if(settings.getUserType()==1&&!"WEPUSH_REPLAYABLE".equals(cfg.getRemark()))
+            throw new IllegalStateException("旧版钉钉全员来源仅包含根部门，请先预览并确认完整通讯录导入，再启用自动刷新");
+        try{refresh(settings.getUserType(),settings.getDeptId(),true);}
+        catch(Exception ex){throw new IllegalStateException("钉钉人群刷新失败，已取消本次执行",ex);}
+        finally{dispose();}
     }
 }

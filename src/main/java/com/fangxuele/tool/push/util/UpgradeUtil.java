@@ -222,7 +222,14 @@ public class UpgradeUtil {
                     }
                 }
             }
-            upgrade(i);
+            try {
+                // Schema changes and legacy schedule intent are committed atomically.
+                if (i == 17) MybatisUtil.migrateScheduleEnabled();
+                upgrade(i);
+            } catch (SQLException | RuntimeException error) {
+                log.error("升级数据库失败，保留旧版本标记", error);
+                return;
+            }
             log.info("更新版本索引{}结束", i);
         }
 

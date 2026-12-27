@@ -82,4 +82,31 @@ public class HttpClientRegistryTest {
             server.stop(0);
         }
     }
+
+    @Test public void accountEditRetiresClientWithoutCancellingCapturedInFlightRequest() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var resume = new java.util.concurrent.CountDownLatch(1);
+        HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/",exchange->{
+            entered.countDown();
+            try { resume.await(3,java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            byte[] response="ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200,response.length);exchange.getResponseBody().write(response);exchange.close();
+        });
+        server.start();
+        try (var executor=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var old=HttpClientRegistry.get(MESSAGE_TYPE,ACCOUNT_ID);
+            var request=new Request.Builder().url("http://127.0.0.1:"+server.getAddress().getPort()).build();
+            var future=executor.submit(()->OkHttpRequestUtil.execute(old,request));
+            assertTrue(entered.await(3,java.util.concurrent.TimeUnit.SECONDS));
+            HttpClientRegistry.invalidate(MESSAGE_TYPE,ACCOUNT_ID);
+            assertNotSame(old,HttpClientRegistry.get(MESSAGE_TYPE,ACCOUNT_ID));
+            resume.countDown();
+            assertEquals(200,future.get(3,java.util.concurrent.TimeUnit.SECONDS).statusCode());
+            // Already-prepared tasks may still use the captured client after editing an account.
+            assertEquals(200,OkHttpRequestUtil.execute(old,request).statusCode());
+        } finally { resume.countDown(); server.stop(0); }
+    }
+
 }

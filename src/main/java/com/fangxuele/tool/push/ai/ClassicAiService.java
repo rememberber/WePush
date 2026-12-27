@@ -19,9 +19,10 @@ final class ClassicAiService {
 
     record Snapshot(String fingerprint, JsonObject preview) { }
 
-    interface Operation {
+    interface Operation extends AutoCloseable {
         void run();
         JsonObject progress();
+        @Override default void close() { }
     }
 
     private record Confirmation(int taskId, String fingerprint, long expiresAt) { }
@@ -106,13 +107,14 @@ final class ClassicAiService {
                 "dryRun", dryRun, "state", "STARTING", "createdAt", clock.instant().toString());
         // Never start a delivery unless its request is already durable. Recovered STARTING/RUNNING
         // records are UNKNOWN, never silently replayed, even if the process died before delivery.
-        AiJson.write(file, record.toString());
-        if (!dryRun) confirmations.remove(token);
-        active.put(runId, operation);
         try {
+            AiJson.write(file, record.toString());
+            if (!dryRun) confirmations.remove(token);
+            active.put(runId, operation);
             executor.execute(() -> finish(runId, record, operation));
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException | Error e) {
             active.remove(runId);
+            operation.close();
             throw e;
         }
         return getRun(runId);
@@ -127,16 +129,33 @@ final class ClassicAiService {
         }
         synchronized (this) {
             try {
+                JsonObject progress = operation.progress();
+                if ("FINISHED".equals(state)) state = terminalState(progress);
                 record.addProperty("state", state);
                 record.addProperty("finishedAt", clock.instant().toString());
-                record.add("result", operation.progress());
+                record.add("result", progress);
                 AiJson.write(requests.resolve(runId + ".json"), record.toString());
             } catch (Exception ignored) {
                 // Original durable record remains; the next query conservatively reports UNKNOWN.
             } finally {
                 active.remove(runId);
+                operation.close();
             }
         }
+    }
+
+    private static String terminalState(JsonObject progress) {
+        if (progress.has("unknownCount") && !progress.get("unknownCount").isJsonNull()
+                && progress.get("unknownCount").getAsInt() > 0) return "UNKNOWN";
+        if (progress.has("status") && !progress.get("status").isJsonNull()) {
+            return switch (progress.get("status").getAsInt()) {
+                case 30 -> "FINISHED";
+                case 40 -> "STOPPED";
+                case 60 -> "FAILED";
+                default -> "UNKNOWN";
+            };
+        }
+        return "FINISHED";
     }
 
     private JsonObject getRun(String runId) throws IOException {
@@ -152,7 +171,10 @@ final class ClassicAiService {
             result.addProperty("state", "UNKNOWN");
         }
         if (result.get("state").getAsString().equals("UNKNOWN")) {
-            result.addProperty("notice", "进程退出或执行异常导致结果不明。请核对 Classic 历史及渠道结果，禁止自动换 UUID 重发。");
+            result.addProperty("notice", "进程退出、运行中断或供应商提交结果不明。请核对 Classic 历史及渠道结果，禁止自动换 UUID 重发。");
+        }
+        if ("FINISHED".equals(result.get("state").getAsString())) {
+            result.addProperty("notice", "运行结束仅表明空跑完成或供应商受理统计，非实际送达证明；请查看失败与未知数量。");
         }
         return result;
     }

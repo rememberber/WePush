@@ -23,7 +23,7 @@ public class TxYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField signTextField;
     private JTextField appIdTextField;
-    private JTextField appKeyTextField;
+    private JPasswordField appKeyTextField;
 
     private static TxYunAccountForm wxMpAccountForm;
 
@@ -145,7 +145,7 @@ public class TxYunAccountForm implements IAccountForm {
         panel1.add(signTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         appIdTextField = new JTextField();
         panel1.add(appIdTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        appKeyTextField = new JTextField();
+        appKeyTextField = new JPasswordField();
         panel1.add(appKeyTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

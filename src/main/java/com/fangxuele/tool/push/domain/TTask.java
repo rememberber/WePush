@@ -19,6 +19,11 @@ public class TTask {
 
     private Integer periodType;
 
+    private Integer scheduleEnabled = 0;
+
+    public Integer getScheduleEnabled() { return scheduleEnabled; }
+    public void setScheduleEnabled(Integer scheduleEnabled) { this.scheduleEnabled = scheduleEnabled; }
+
     private String periodTime;
 
     private String cron;

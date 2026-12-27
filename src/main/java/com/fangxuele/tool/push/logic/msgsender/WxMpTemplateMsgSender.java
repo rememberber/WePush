@@ -60,15 +60,15 @@ public class WxMpTemplateMsgSender implements IMsgSender {
             wxMessageTemplate.setToUser(openId);
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 wxMpService.getTemplateMsgService().sendTemplateMsg(wxMessageTemplate);
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.wxFailure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 
@@ -116,6 +116,7 @@ public class WxMpTemplateMsgSender implements IMsgSender {
             }
             WxMpService wxMpService = new WeWxMpServiceImpl(wxMpAccountConfig,
                     HttpClientRegistry.get(MessageTypeEnum.MP_TEMPLATE_CODE, accountId, options));
+            wxMpService.setMaxRetryTimes(0); // never replay system-busy submissions blindly
             wxMpService.setWxMpConfigStorage(wxMpConfigStorage);
             return wxMpService;
         });

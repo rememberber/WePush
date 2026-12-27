@@ -18,7 +18,9 @@ import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.FileCharSetUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
+import com.fangxuele.tool.push.util.AudienceFileSource;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -80,7 +82,7 @@ public class ImportByFile extends JDialog {
                 fileChooser = new JFileChooser();
             }
 
-            FileFilter filter = new FileNameExtensionFilter("*.txt,*.csv,*.xlsx,*.xls", "txt", "csv", "TXT", "CSV", "xlsx", "xls");
+            FileFilter filter = new FileNameExtensionFilter("TXT / CSV / TSV / Excel", "txt", "csv", "tsv", "xlsx", "xls");
             fileChooser.setFileFilter(filter);
 
             int approve = fileChooser.showOpenDialog(App.mainFrame);
@@ -113,7 +115,10 @@ public class ImportByFile extends JDialog {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        ThreadUtil.execute(() -> importFromFile(filePath, false, false));
+        AudienceFileSource.Options options = chooseOptions(new File(filePath));
+        if (options == null) return;
+        ThreadUtil.execute(() -> runImport(filePath, options, false));
+
         dispose();
     }
 
@@ -125,212 +130,66 @@ public class ImportByFile extends JDialog {
      * 通过文件导入
      */
     public void importFromFile(String filePath, Boolean clear, Boolean silence) {
-        PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
-        if (!silence) {
-            UiThreadUtil.runOnUi(() -> peopleEditForm.getImportButton().setEnabled(false));
-        }
-        JPanel memberPanel = peopleEditForm.getMainPanel();
-        JProgressBar progressBar = peopleEditForm.getMemberTabImportProgressBar();
-        JLabel memberCountLabel = peopleEditForm.getMemberTabCountLabel();
-
-        File file = new File(filePath);
-        if (!file.exists()) {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> {
-                    JOptionPane.showMessageDialog(memberPanel, filePath + "\n该文件不存在！", "文件不存在",
-                            JOptionPane.ERROR_MESSAGE);
-                    peopleEditForm.getImportButton().setEnabled(true);
-                });
-            } else {
-                logger.warn("该文件不存在");
+        AudienceFileSource.Options options = AudienceFileSource.legacy(new File(filePath));
+        if (Boolean.TRUE.equals(silence)) {
+            TPeopleImportConfig config = AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
+            if (StringUtils.isNotBlank(config.getLastWayConfig())) {
+                var saved=JSONUtil.parseObj(config.getLastWayConfig());
+                options=new AudienceFileSource.Options(saved.getBool("header",false), saved.getStr("recipientColumn","1"),saved.getStr("encoding","自动"));
             }
-            return;
         }
-        CSVReader reader = null;
-        FileReader fileReader;
+        runImport(filePath, options, Boolean.TRUE.equals(silence));
+    }
 
-        int currentImported = 0;
-        Long totalCount = peopleDataMapper.countByPeopleId(peopleId);
-        if (totalCount != null) {
-            currentImported = Math.toIntExact(totalCount);
-        }
+    private AudienceFileSource.Options chooseOptions(File file) {
+        JCheckBox header=new JCheckBox("首行是表头（不作为接收人）",AudienceFileSource.legacy(file).header());
+        JTextField recipient=new JTextField("1",15);
+        JComboBox<String> charset=new JComboBox<>(new String[]{"自动","UTF-8","GB18030","UTF-16","UTF-16LE","UTF-16BE"});
+        JPanel fields=new JPanel(new GridLayout(0,1,4,4));
+        fields.add(header);fields.add(new JLabel("接收人字段：列号（从 1 开始）或准确表头名称"));fields.add(recipient);
+        fields.add(new JLabel("文本编码（Excel 无需选择）"));fields.add(charset);
+        if(JOptionPane.showConfirmDialog(this,fields,"导入字段设置",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return null;
+        return new AudienceFileSource.Options(header.isSelected(),recipient.getText(),(String)charset.getSelectedItem());
+    }
 
+    private void runImport(String filePath, AudienceFileSource.Options options, boolean silence) {
+        PeopleEditForm form = silence ? null : PeopleEditForm.getInstance();
+        if (form != null) UiThreadUtil.runOnUi(() -> {
+            form.getImportButton().setEnabled(false);
+            form.getMemberTabImportProgressBar().setVisible(true);
+            form.getMemberTabImportProgressBar().setIndeterminate(true);
+        });
         try {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> {
-                    progressBar.setVisible(true);
-                    progressBar.setIndeterminate(true);
-                });
+            String now=SqliteUtil.nowDateForSqlite(), version=UUID.fastUUID().toString(true);
+            TPeopleImportConfig cfg=new TPeopleImportConfig();
+            cfg.setPeopleId(peopleId);cfg.setLastWay(String.valueOf(PeopleImportWayEnum.BY_FILE_CODE));
+            cfg.setLastFilePath(filePath);cfg.setAppVersion(UiConsts.APP_VERSION);
+            cfg.setLastDataVersion(version);cfg.setModifiedTime(now);
+            cfg.setLastWayConfig(JSONUtil.createObj().set("header",options.header()).set("recipientColumn",options.recipientColumn()).set("encoding",options.encoding()).toString());
+            try (AudienceImportStage stage=new AudienceImportStage(cfg,silence)) {
+                AudienceFileSource.read(new File(filePath),options, values -> stage.add(dataRow(peopleId,values,version,now)));
+                stage.commit();
             }
-            String fileNameLowerCase = file.getName().toLowerCase();
-            TPeopleData tPeopleData;
-            String now = SqliteUtil.nowDateForSqlite();
-            String dataVersion = UUID.fastUUID().toString(true);
-
-            // 保存导入配置
-            TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-
-            TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-            tPeopleImportConfig.setPeopleId(peopleId);
-            tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_FILE_CODE));
-            tPeopleImportConfig.setLastFilePath(filePath);
-            tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-            tPeopleImportConfig.setLastDataVersion(dataVersion);
-            tPeopleImportConfig.setModifiedTime(now);
-
-            if (beforePeopleImportConfig != null) {
-                tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-            } else {
-                tPeopleImportConfig.setCreateTime(now);
-                peopleImportConfigMapper.insert(tPeopleImportConfig);
-            }
-
-            if (fileNameLowerCase.endsWith(".csv")) {
-                // 可以解决中文乱码问题
-                DataInputStream in = new DataInputStream(new FileInputStream(file));
-                reader = new CSVReader(new InputStreamReader(in, FileCharSetUtil.getCharSet(file)));
-
-                if (clear) {
-                    peopleDataMapper.deleteByPeopleId(peopleId);
-                }
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    String[] nextLine;
-                    while (peopleId != null && (nextLine = reader.readNext()) != null) {
-                        tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(nextLine[0]);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(nextLine));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-                        currentImported++;
-                        if (!silence && UiThreadUtil.shouldUpdateImportProgress(currentImported)) {
-                            int count = currentImported;
-                            UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                        }
-                    }
-                }
-            } else if (fileNameLowerCase.endsWith(".xlsx") || fileNameLowerCase.endsWith(".xls")) {
-                if (clear) {
-                    peopleDataMapper.deleteByPeopleId(peopleId);
-                }
-
-                // SAX 流式读取，避免整表进内存
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    final int[] imported = {0};
-                    final boolean silenceImport = silence;
-                    ClassicExcelReader.readFirstSheet(file, (sheetIndex, rowIndex, rowList) -> {
-                        if (rowIndex == 0 || rowList == null || rowList.isEmpty()) {
-                            return;
-                        }
-                        String[] nextLine = new String[rowList.size()];
-                        for (int i = 0; i < rowList.size(); i++) {
-                            Object cell = rowList.get(i);
-                            nextLine[i] = cell == null ? "" : cell.toString();
-                        }
-
-                        TPeopleData rowData = new TPeopleData();
-                        rowData.setPeopleId(peopleId);
-                        rowData.setPin(nextLine[0]);
-                        rowData.setVarData(JSONUtil.toJsonStr(nextLine));
-                        rowData.setAppVersion(UiConsts.APP_VERSION);
-                        rowData.setDataVersion(dataVersion);
-                        rowData.setCreateTime(now);
-                        rowData.setModifiedTime(now);
-
-                        batcher.add(rowData);
-                        imported[0]++;
-                        if (!silenceImport && UiThreadUtil.shouldUpdateImportProgress(imported[0])) {
-                            int count = imported[0];
-                            UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                        }
-                    });
-                    currentImported = imported[0];
-                }
-            } else if (fileNameLowerCase.endsWith(".txt")) {
-                fileReader = new FileReader(file, FileCharSetUtil.getCharSetName(file));
-                BufferedReader br = fileReader.getReader();
-
-                if (clear) {
-                    peopleDataMapper.deleteByPeopleId(peopleId);
-                }
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                    String line;
-                    while (peopleId != null && (line = br.readLine()) != null) {
-                        String[] nextLine = line.split(TXT_FILE_DATA_SEPERATOR_REGEX);
-
-                        tPeopleData = new TPeopleData();
-                        tPeopleData.setPeopleId(peopleId);
-                        tPeopleData.setPin(nextLine[0]);
-                        tPeopleData.setVarData(JSONUtil.toJsonStr(nextLine));
-                        tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                        tPeopleData.setDataVersion(dataVersion);
-                        tPeopleData.setCreateTime(now);
-                        tPeopleData.setModifiedTime(now);
-
-                        batcher.add(tPeopleData);
-                        currentImported++;
-                        if (!silence && UiThreadUtil.shouldUpdateImportProgress(currentImported)) {
-                            int count = currentImported;
-                            UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                        }
-                    }
-                }
-            } else {
-                if (!silence) {
-                    UiThreadUtil.runOnUi(() -> {
-                        JOptionPane.showMessageDialog(memberPanel, "不支持该格式的文件！", "文件格式不支持",
-                                JOptionPane.ERROR_MESSAGE);
-                        peopleEditForm.getImportButton().setEnabled(true);
-                    });
-                } else {
-                    logger.warn("不支持该格式的文件");
-                }
-                return;
-            }
-
-            if (!silence) {
-                int finalCount = currentImported;
-                UiThreadUtil.runOnUi(() -> {
-                    memberCountLabel.setText(String.valueOf(finalCount));
-                    PeopleEditForm.initDataTable(peopleId);
-                    progressBar.setIndeterminate(false);
-                    progressBar.setVisible(false);
-                    JOptionPane.showMessageDialog(memberPanel, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
-                });
-            }
-        } catch (Exception e1) {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(memberPanel, "导入失败！\n\n" + e1.getMessage(), "失败",
-                        JOptionPane.ERROR_MESSAGE));
-            }
-            logger.error(e1);
-            e1.printStackTrace();
+            if (form != null) UiThreadUtil.runOnUi(() -> {
+                PeopleEditForm.refreshIfSelected(peopleId);
+                JOptionPane.showMessageDialog(form.getMainPanel(),"导入完成！","完成",JOptionPane.INFORMATION_MESSAGE);
+            });
+        } catch (Exception ex) {
+            if (silence) throw new IllegalStateException("文件刷新失败，原人群保持不变",ex);
+            UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(form.getMainPanel(),ex));
         } finally {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> {
-                    progressBar.setMaximum(100);
-                    progressBar.setValue(100);
-                    progressBar.setIndeterminate(false);
-                    progressBar.setVisible(false);
-                    peopleEditForm.getImportButton().setEnabled(true);
-                });
-            }
-            if (reader != null) {
-                try {
-                    reader.close();
-                } catch (IOException e1) {
-                    logger.error(e1);
-                    e1.printStackTrace();
-                }
-            }
+            if(form!=null)UiThreadUtil.runOnUi(() -> {
+                form.getMemberTabImportProgressBar().setIndeterminate(false);
+                form.getMemberTabImportProgressBar().setVisible(false);
+                form.getImportButton().setEnabled(true);
+            });
         }
+    }
+
+    public static TPeopleData dataRow(Integer peopleId,String[] values,String version,String now){
+        TPeopleData data=new TPeopleData();data.setPeopleId(peopleId);if(values[0]!=null)values[0]=values[0].trim();data.setPin(values[0]);
+        data.setVarData(JSONUtil.toJsonStr(values));data.setDataVersion(version);data.setAppVersion(UiConsts.APP_VERSION);
+        data.setCreateTime(now);data.setModifiedTime(now);return data;
     }
 
     {
@@ -387,7 +246,7 @@ public class ImportByFile extends JDialog {
     }
 
     public void reImport() {
-        TPeopleImportConfig tPeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
+        TPeopleImportConfig tPeopleImportConfig = AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
         importFromFile(tPeopleImportConfig.getLastFilePath(), true, true);
         dispose();
     }

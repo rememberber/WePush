@@ -185,6 +185,17 @@ public class CarrierSmsProtocolSupportTest {
     }
 
     @Test
+    public void partialOrMissingGatewayAcknowledgementNeverMeansSafeRefusal() {
+        CmppSubmitResponseMessage accepted = new CmppSubmitResponseMessage(1);
+        accepted.setResult(0);
+        CmppSubmitResponseMessage rejected = new CmppSubmitResponseMessage(2);
+        rejected.setResult(8);
+        assertTrue(CarrierSmsResponseParser.parse(CarrierSmsProtocol.CMPP, List.of(rejected)).definitiveRejection());
+        assertFalse(CarrierSmsResponseParser.parse(CarrierSmsProtocol.CMPP, List.of(accepted, rejected)).definitiveRejection());
+        assertFalse(CarrierSmsResponseParser.parse(CarrierSmsProtocol.CMPP, List.of()).definitiveRejection());
+    }
+
+    @Test
     public void sharesOneClientPerAccountUnderConcurrency() throws Exception {
         AtomicInteger created = new AtomicInteger();
         AtomicInteger closed = new AtomicInteger();

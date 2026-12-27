@@ -1,99 +1,130 @@
 package com.fangxuele.tool.push.ui.listener;
 
-import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.log.Log;
-import cn.hutool.log.LogFactory;
 import com.fangxuele.tool.push.App;
-import com.fangxuele.tool.push.dao.*;
+import com.fangxuele.tool.push.dao.TMsgMapper;
+import com.fangxuele.tool.push.dao.TTaskMapper;
+import com.fangxuele.tool.push.domain.TMsg;
 import com.fangxuele.tool.push.ui.form.*;
 import com.fangxuele.tool.push.util.MybatisUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 
 import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.awt.event.ItemEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
-/**
- * <pre>
- * 编辑消息tab相关事件监听
- * </pre>
- *
- * @author <a href="https://github.com/rememberber">RememBerBer</a>
- * @since 2017/6/18.
- */
-public class MessageManageListener {
-    private static final Log logger = LogFactory.get();
-
-    private static TMsgMapper msgMapper = MybatisUtil.getSqlSession().getMapper(TMsgMapper.class);
+public final class MessageManageListener {
+    private static final TMsgMapper msgMapper = MybatisUtil.getSqlSession().getMapper(TMsgMapper.class);
+    private static final TTaskMapper taskMapper = MybatisUtil.getSqlSession().getMapper(TTaskMapper.class);
 
     public static void addListeners() {
-        JTable msgHistable = MessageManageForm.getInstance().getMsgHistable();
-        JSplitPane messagePanel = MainWindow.getInstance().getMessagePanel();
+        MessageManageForm form = MessageManageForm.getInstance();
+        JTable table = form.getMsgHistable();
+        JSplitPane panel = MainWindow.getInstance().getMessagePanel();
 
-        // 点击左侧表格事件
-        msgHistable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                int selectedRow = msgHistable.getSelectedRow();
-                Integer selectedMsgId = (Integer) msgHistable.getValueAt(selectedRow, 1);
-
-                MessageEditForm.init(selectedMsgId);
-                super.mousePressed(e);
+        boolean[] restoringSelection = {false};
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting() || restoringSelection[0]) return;
+            MessageEditForm editor = MessageEditForm.getInstance();
+            if (table.getSelectedRowCount() != 1) {
+                editor.refreshTestButton();
+                return;
+            }
+            Integer id = form.getListSupport().selectedId();
+            if (id == null || Objects.equals(id, editor.getLoadedMessageId())) {
+                editor.refreshTestButton();
+                return; // filtering or resorting same resource must not discard a draft.
+            }
+            if (!editor.confirmDiscard(panel)) {
+                restoringSelection[0] = true;
+                try {
+                    table.clearSelection();
+                    form.getListSupport().selectId(editor.getLoadedMessageId());
+                } finally { restoringSelection[0] = false; }
+                editor.refreshTestButton();
+                return;
+            }
+            try {
+                MessageEditForm.init(id);
+            } catch (RuntimeException failure) {
+                JOptionPane.showMessageDialog(panel, "消息读取失败，请刷新消息列表。", "消息", JOptionPane.WARNING_MESSAGE);
+                MessageEditForm.clearDraft();
+                MessageManageForm.initMessageList();
             }
         });
 
-        // 历史消息管理-删除
-        MessageManageForm.getInstance().getMsgHisTableDeleteButton().addActionListener(e -> {
-            int[] selectedRows = msgHistable.getSelectedRows();
-            if (selectedRows.length == 0) {
-                JOptionPane.showMessageDialog(messagePanel, "请至少选择一个！", "提示",
-                        JOptionPane.INFORMATION_MESSAGE);
-                return;
+        form.getMsgHisTableDeleteButton().addActionListener(e -> {
+            int[] rows = table.getSelectedRows();
+            if (rows.length == 0) return;
+            List<Integer> ids = new ArrayList<>();
+            for (int row : rows) {
+                Object id = table.getModel().getValueAt(table.convertRowIndexToModel(row), 1);
+                if (id instanceof Integer selectedId) ids.add(selectedId);
             }
-            int isDelete = JOptionPane.showConfirmDialog(messagePanel, "确认删除？", "确认",
-                    JOptionPane.YES_NO_OPTION);
-            if (isDelete != JOptionPane.YES_OPTION) {
-                return;
-            }
-            DefaultTableModel tableModel = (DefaultTableModel) msgHistable.getModel();
-            int[] rowsToDelete = selectedRows.clone();
-            Integer[] msgIds = new Integer[rowsToDelete.length];
-            for (int i = 0; i < rowsToDelete.length; i++) {
-                msgIds[i] = (Integer) tableModel.getValueAt(rowsToDelete[i], 1);
-            }
-            ThreadUtil.execute(() -> {
+            if (ids.isEmpty() || JOptionPane.showConfirmDialog(panel,
+                    "确认删除所选 " + ids.size() + " 条消息？\n若已有任务使用这些消息，将阻止删除。",
+                    "删除消息", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+            int type = App.config.getMsgType();
+            Integer accountId = MessageManageForm.selectedAccountId();
+            form.getMsgHisTableDeleteButton().setEnabled(false);
+            UiThreadUtil.runOffUi(() -> {
                 try {
-                    for (Integer msgId : msgIds) {
-                        msgMapper.deleteByPrimaryKey(msgId);
-                    }
+                    MybatisUtil.withSessionLock(() -> {
+                        for (Integer id : ids) {
+                            TMsg message = msgMapper.selectByPrimaryKey(id);
+                            if (message == null || !Objects.equals(message.getMsgType(), type)
+                                    || !Objects.equals(message.getAccountId(), accountId)) {
+                                throw new IllegalStateException("消息列表已变化");
+                            }
+                            if (taskMapper.selectAll().stream().anyMatch(task -> Objects.equals(task.getMessageId(), id))) {
+                                throw new IllegalStateException("消息正在被任务引用");
+                            }
+                        }
+                        for (Integer id : ids) msgMapper.deleteByPrimaryKey(id);
+                        return null;
+                    });
                     UiThreadUtil.runOnUi(() -> {
-                        for (int i = rowsToDelete.length - 1; i >= 0; i--) {
-                            tableModel.removeRow(rowsToDelete[i]);
+                        if (type == App.config.getMsgType() && Objects.equals(accountId, MessageManageForm.selectedAccountId())) {
+                            MessageEditForm.clearDraft();
+                            MessageManageForm.initMessageList();
                         }
                     });
-                } catch (Exception e1) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(messagePanel, "删除失败！\n\n" + e1.getMessage(), "失败",
-                            JOptionPane.ERROR_MESSAGE));
-                    logger.error(e1);
+                } catch (Exception failure) {
+                    UiThreadUtil.runOnUi(() -> {
+                        JOptionPane.showMessageDialog(panel, "删除未完成。请检查是否有任务引用消息，并刷新后重试。",
+                                "删除消息", JOptionPane.WARNING_MESSAGE);
+                        if (type == App.config.getMsgType() && Objects.equals(accountId, MessageManageForm.selectedAccountId())) {
+                            MessageManageForm.initMessageList();
+                        }
+                    });
                 }
             });
         });
 
-        // 编辑消息-新建
-        MessageManageForm.getInstance().getCreateMsgButton().addActionListener(e -> {
-            MessageTypeForm.init();
-            MessageEditForm.getInstance().getMsgNameField().setText("");
-            MessageEditForm.getInstance().getMsgNameField().grabFocus();
+        form.getCreateMsgButton().addActionListener(e -> {
+            if (!MessageEditForm.getInstance().confirmDiscard(panel)) return;
+            table.clearSelection();
+            MessageEditForm.clearDraft();
+            MessageEditForm.getInstance().getMsgNameField().requestFocusInWindow();
         });
-
-        // 切换账号事件
-        MessageManageForm.getInstance().getAccountComboBox().addItemListener(e -> {
-            if (MessageManageForm.accountSwitchComboBoxListenIgnore) {
-                return;
-            }
-            if (e.getStateChange() == ItemEvent.SELECTED) {
+        form.getListSupport().getDuplicateButton().addActionListener(e -> {
+            Integer id = form.getListSupport().selectedId();
+            if (id == null || table.getSelectedRowCount() != 1 || !MessageEditForm.getInstance().confirmDiscard(panel)) return;
+            MessageEditForm.init(id);
+            String name = MessageEditForm.getInstance().getMsgNameField().getText();
+            table.clearSelection();
+            MessageEditForm.markCopy(name + "（副本）");
+        });
+        form.getAccountComboBox().addItemListener(e -> {
+            if (!MessageManageForm.accountSwitchComboBoxListenIgnore && e.getStateChange() == ItemEvent.SELECTED) {
+                if (!MessageEditForm.getInstance().confirmDiscard(panel)) {
+                    MessageManageForm.accountSwitchComboBoxListenIgnore = true;
+                    try { form.getAccountComboBox().setSelectedItem(form.getActiveAccountName()); }
+                    finally { MessageManageForm.accountSwitchComboBoxListenIgnore = false; }
+                    return;
+                }
+                MessageEditForm.clearDraft();
                 MessageManageForm.initMessageList();
             }
         });

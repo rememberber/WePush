@@ -3,6 +3,8 @@
         PUBLIC "-//mybatis.org//DTD Config 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-config.dtd">
 <configuration>
+    <!-- Separate transactions must not leave stale values cached in the shared session. -->
+    <settings><setting name="localCacheScope" value="STATEMENT"/></settings>
     <environments default="development">
         <environment id="development">
             <transactionManager type="JDBC"/>

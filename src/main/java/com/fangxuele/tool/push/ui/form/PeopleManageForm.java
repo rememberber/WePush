@@ -39,6 +39,9 @@ public class PeopleManageForm {
     private JButton deleteButton;
     private JButton createPeopleButton;
     private JComboBox accountComboBox;
+    private final JTextField audienceFilter=new JTextField();
+    private final JLabel audienceHint=new JLabel("请先选择账号");
+    private javax.swing.table.TableRowSorter<DefaultTableModel> audienceSorter;
 
     private static PeopleManageForm peopleManageForm;
 
@@ -52,6 +55,40 @@ public class PeopleManageForm {
     private static final AtomicInteger peopleListLoadSeq = new AtomicInteger(0);
 
     private PeopleManageForm() {
+        peopleManagePanel.remove(accountComboBox);
+        JPanel header=new JPanel(new GridLayout(0,1,0,4));
+        JLabel title=new JLabel("人群管理");
+        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        header.add(title);header.add(new JLabel("所属账号"));header.add(accountComboBox);
+        audienceFilter.putClientProperty("JTextField.placeholderText","搜索人群名称");
+        audienceFilter.setToolTipText("按人群名称筛选当前账号");
+        header.add(audienceFilter);header.add(audienceHint);
+        peopleManagePanel.add(header,new GridConstraints(0,0,1,1,GridConstraints.ANCHOR_WEST,GridConstraints.FILL_HORIZONTAL,GridConstraints.SIZEPOLICY_CAN_GROW,GridConstraints.SIZEPOLICY_FIXED,null,null,null,0,false));
+        audienceFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
+            public void insertUpdate(javax.swing.event.DocumentEvent e){filterAudiences();}
+            public void removeUpdate(javax.swing.event.DocumentEvent e){filterAudiences();}
+            public void changedUpdate(javax.swing.event.DocumentEvent e){filterAudiences();}
+        });
+        deleteButton.setEnabled(false);createPeopleButton.setEnabled(false);audienceFilter.setEnabled(false);
+        peopleListTable.getSelectionModel().addListSelectionListener(e->{
+            if(e.getValueIsAdjusting()||!peopleListTable.isEnabled())return;
+            deleteButton.setEnabled(peopleListTable.getSelectedRowCount()>0);
+            int row=peopleListTable.getSelectedRow();
+            if(row<0){PeopleEditForm.clearAll();return;}
+            Integer id=(Integer)peopleListTable.getModel().getValueAt(peopleListTable.convertRowIndexToModel(row),1);
+            if(!java.util.Objects.equals(id,com.fangxuele.tool.push.ui.listener.PeopleManageListener.selectedPeopleId)){
+                com.fangxuele.tool.push.ui.listener.PeopleManageListener.selectedPeopleId=id;
+                PeopleEditForm.initDataTable(id);
+            }
+        });
+    }
+    private void filterAudiences(){
+        if(audienceSorter==null)return;
+        String term=audienceFilter.getText().trim();
+        audienceSorter.setRowFilter(term.isEmpty()?null:RowFilter.regexFilter("(?i)"+java.util.regex.Pattern.quote(term),0));
+        int size=peopleListTable.getRowCount();
+        audienceHint.setText(size==0?(term.isEmpty()?"暂无人群，点击新建":"没有匹配的人群"):"共 "+size+" 个人群");
+        if(peopleListTable.getSelectedRow()<0){deleteButton.setEnabled(false);PeopleEditForm.clearAll();}
     }
 
     public static PeopleManageForm getInstance() {
@@ -75,6 +112,12 @@ public class PeopleManageForm {
     private static void initAccountComboBox() {
         int msgType = App.config.getMsgType();
         final int loadSeq = accountComboLoadSeq.incrementAndGet();
+        Object previous=peopleManageForm.getAccountComboBox().getSelectedItem();
+        peopleManageForm.getAccountComboBox().setEnabled(false);
+        peopleManageForm.getCreatePeopleButton().setEnabled(false);
+        peopleManageForm.audienceHint.setText("正在读取账号…");peopleManageForm.audienceFilter.setEnabled(false);
+        PeopleEditForm.clearAll();
+        peopleManageForm.getPeopleListTable().clearSelection();
         UiThreadUtil.runOffUi(() -> {
             List<TAccount> tAccountList = accountMapper.selectByMsgType(msgType);
             UiThreadUtil.runOnUi(() -> {
@@ -85,9 +128,13 @@ public class PeopleManageForm {
                 peopleManageForm.getAccountComboBox().removeAllItems();
                 for (TAccount tAccount : tAccountList) {
                     String accountName = tAccount.getAccountName();
-                    peopleManageForm.getAccountComboBox().addItem(accountName);
                     accountMap.put(accountName, tAccount.getId());
+                    peopleManageForm.getAccountComboBox().addItem(accountName);
                 }
+                if(previous!=null&&accountMap.containsKey(previous))peopleManageForm.getAccountComboBox().setSelectedItem(previous);
+                peopleManageForm.getAccountComboBox().setEnabled(true);
+                peopleManageForm.getCreatePeopleButton().setEnabled(!accountMap.isEmpty());
+                peopleManageForm.audienceFilter.setEnabled(!accountMap.isEmpty());
                 initPeopleList();
             });
         });
@@ -98,9 +145,13 @@ public class PeopleManageForm {
         String selectedAccountName = (String) peopleManageForm.getAccountComboBox().getSelectedItem();
         Integer selectedAccountId = accountMap == null ? null : accountMap.get(selectedAccountName);
         final int loadSeq = peopleListLoadSeq.incrementAndGet();
+        PeopleEditForm.clearAll();
+        peopleManageForm.getPeopleListTable().setEnabled(false);
+        peopleManageForm.getDeleteButton().setEnabled(false);
+        peopleManageForm.audienceHint.setText("正在读取人群…");
 
         UiThreadUtil.runOffUi(() -> {
-            List<TPeople> tPeopleList = peopleMapper.selectByMsgTypeAndAccountId(String.valueOf(msgType), selectedAccountId);
+            List<TPeople> tPeopleList = selectedAccountId==null?List.of():peopleMapper.selectByMsgTypeAndAccountId(String.valueOf(msgType), selectedAccountId);
             List<Object[]> rows = new ArrayList<>(tPeopleList.size());
             for (TPeople tPeople : tPeopleList) {
                 rows.add(new Object[]{tPeople.getPeopleName(), tPeople.getId()});
@@ -110,14 +161,19 @@ public class PeopleManageForm {
                     return;
                 }
                 String[] headerNames = {"人群名称", "id"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
+                DefaultTableModel model = new DefaultTableModel(null, headerNames) { @Override public boolean isCellEditable(int row,int col){return false;} };
                 peopleManageForm.getPeopleListTable().setModel(model);
                 JTableUtil.hideTableHeader(peopleManageForm.getPeopleListTable());
                 for (Object[] row : rows) {
                     model.addRow(row);
                 }
                 JTableUtil.hideColumn(peopleManageForm.getPeopleListTable(), 1);
-                PeopleEditForm.clearAll();
+                peopleManageForm.audienceSorter=new javax.swing.table.TableRowSorter<>(model);
+                peopleManageForm.getPeopleListTable().setRowSorter(peopleManageForm.audienceSorter);
+                peopleManageForm.getPeopleListTable().setEnabled(true);
+                peopleManageForm.filterAudiences();
+                if(selectedAccountId==null)peopleManageForm.audienceHint.setText("暂无账号，请先创建账号");
+                peopleManageForm.getDeleteButton().setEnabled(false);
             });
         });
     }

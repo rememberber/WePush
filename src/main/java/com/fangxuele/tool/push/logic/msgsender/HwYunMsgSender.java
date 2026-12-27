@@ -67,7 +67,7 @@ public class HwYunMsgSender implements IMsgSender {
         hwYunAccountConfig = JSON.parseObject(accountConfig, HwYunAccountConfig.class);
 
         // 保留历史兼容行为：华为云部分私有接入点使用自签证书。
-        httpClient = HttpClientRegistry.getInsecure(MessageTypeEnum.HW_YUN_CODE, tMsg.getAccountId());
+        httpClient = HttpClientRegistry.get(MessageTypeEnum.HW_YUN_CODE, tMsg.getAccountId());
     }
 
     public static void removeAccount(Integer accountId) {
@@ -94,7 +94,7 @@ public class HwYunMsgSender implements IMsgSender {
             String templateParas = JSONUtil.toJsonStr(hwYunMsgMaker.makeMsg(msgData));
             String receiver = msgData[0];
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 //请求Body,不携带签名名称时,signature请填null
@@ -120,19 +120,20 @@ public class HwYunMsgSender implements IMsgSender {
                         .header("X-WSSE", wsseHeader)
                         .post(RequestBody.create(body, MediaType.get("application/x-www-form-urlencoded")))
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 sendResult.setHttpStatus(response.statusCode());
                 sendResult.setRetryAfterMillis(response.retryAfterMillis());
-                sendResult.setSuccess(response.isSuccessful());
-                sendResult.setInfo(response.body());
-                if (!response.isSuccessful()) {
-                    log.error(response.body());
+                var envelope = com.alibaba.fastjson.JSON.parseObject(response.body());
+                if (response.isSuccessful() && envelope != null && "000000".equals(envelope.getString("code"))) {
+                    sendResult.setSuccess(true);
+                } else {
+                    sendResult.responseFailure(envelope != null && envelope.containsKey("code") && !"000000".equals(envelope.getString("code")));
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

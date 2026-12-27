@@ -21,8 +21,8 @@ import java.awt.*;
 @Getter
 public class QiniuYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
-    private JTextField accessKeyTextField;
-    private JTextField secretKeyTextField;
+    private JPasswordField accessKeyTextField;
+    private JPasswordField secretKeyTextField;
 
     private static QiniuYunAccountForm wxMpAccountForm;
 
@@ -135,9 +135,9 @@ public class QiniuYunAccountForm implements IAccountForm {
         final JLabel label2 = new JLabel();
         label2.setText("SecretKey");
         panel1.add(label2, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        accessKeyTextField = new JTextField();
+        accessKeyTextField = new JPasswordField();
         panel1.add(accessKeyTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        secretKeyTextField = new JTextField();
+        secretKeyTextField = new JPasswordField();
         panel1.add(secretKeyTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
     }
 

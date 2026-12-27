@@ -77,7 +77,7 @@ public class NeteaseYunXinMsgSender implements IMsgSender {
             String mobiles = JSONUtil.toJsonStr(new String[]{msgData[0]});
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 String appKey = neteaseYunXinAccountConfig.getAppKey();
@@ -98,6 +98,7 @@ public class NeteaseYunXinMsgSender implements IMsgSender {
                                 .add("params", params)
                                 .build())
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 String responseBody = response.body();
                 JSONObject result = JSON.parseObject(responseBody);
@@ -106,15 +107,12 @@ public class NeteaseYunXinMsgSender implements IMsgSender {
                 if (response.isSuccessful() && result != null && result.getIntValue("code") == 200) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(result != null && result.containsKey("code") && result.getIntValue("code") != 200);
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

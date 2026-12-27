@@ -22,6 +22,10 @@ import com.fangxuele.tool.push.ui.form.MainWindow;
 import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.ui.form.PeopleManageForm;
 import com.fangxuele.tool.push.util.MybatisUtil;
+import com.fangxuele.tool.push.util.AudienceMutation;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceFileSource;
+import com.fangxuele.tool.push.domain.TPeopleImportConfig;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.opencsv.CSVWriter;
@@ -66,6 +70,7 @@ public class PeopleEditListener {
             }
 
             TPeople tPeople = peopleMapper.selectByPrimaryKey(PeopleManageListener.selectedPeopleId);
+            if(tPeople==null){PeopleEditForm.clearAll();return;}
             Integer msgType = tPeople.getMsgType();
 
             JPopupMenu popupMenu = new JPopupMenu();
@@ -78,6 +83,9 @@ public class PeopleEditListener {
                 showImportDialog(actionCommand);
             });
             popupMenu.add(menuItem1);
+            JMenuItem paste=new JMenuItem("粘贴 CSV / TSV");
+            paste.addActionListener(event->pasteImport(PeopleManageListener.selectedPeopleId));
+            popupMenu.add(paste);
 
             JMenuItem menuItem2 = new JMenuItem();
             menuItem2.setText(PeopleImportWayEnum.getName(PeopleImportWayEnum.BY_SQL));
@@ -150,13 +158,13 @@ public class PeopleEditListener {
                     if (isDelete == JOptionPane.YES_OPTION) {
                         DefaultTableModel tableModel = (DefaultTableModel) memberListTable.getModel();
 
-                        for (int i = 0; i < selectedRows.length; i++) {
-                            int selectedRow = selectedRows[i];
-                            Integer selectedId = (Integer) tableModel.getValueAt(selectedRow, 2);
-                            peopleDataMapper.deleteByPrimaryKey(selectedId);
-                        }
-
-                        PeopleEditForm.initDataTable(PeopleManageListener.selectedPeopleId);
+                        Integer peopleId=PeopleManageListener.selectedPeopleId;
+                        List<Integer> ids=new java.util.ArrayList<>();
+                        for(int viewRow:selectedRows)ids.add((Integer)tableModel.getValueAt(memberListTable.convertRowIndexToModel(viewRow),2));
+                        UiThreadUtil.runOffUi(()->{
+                            try{AudienceMutation.deleteMembers(peopleId,ids);UiThreadUtil.runOnUi(()->PeopleEditForm.refreshIfSelected(peopleId));}
+                            catch(Exception ex){UiThreadUtil.runOnUi(()->JOptionPane.showMessageDialog(mainPanel,"删除失败："+ex.getMessage()));}
+                        });
                     }
                 }
             } catch (Exception e1) {
@@ -182,8 +190,8 @@ public class PeopleEditListener {
             Integer peopleId = PeopleManageListener.selectedPeopleId;
             UiThreadUtil.runOffUi(() -> {
                 try {
-                    peopleDataMapper.deleteByPeopleId(peopleId);
-                    UiThreadUtil.runOnUi(() -> PeopleEditForm.initDataTable(peopleId));
+                    AudienceMutation.clear(peopleId);
+                    UiThreadUtil.runOnUi(() -> PeopleEditForm.refreshIfSelected(peopleId));
                 } catch (Exception e1) {
                     UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(mainPanel, "清空失败！\n\n" + e1.getMessage(), "失败",
                             JOptionPane.ERROR_MESSAGE));
@@ -287,7 +295,7 @@ public class PeopleEditListener {
             @Override
             public void keyPressed(KeyEvent e) {
                 try {
-                    searchEvent();
+                    if(e.getKeyCode()==KeyEvent.VK_ENTER) searchEvent();
                 } catch (Exception e1) {
                     logger.error(e1);
                 } finally {
@@ -304,7 +312,7 @@ public class PeopleEditListener {
      * @param actionCommand
      */
     private static void showImportDialog(String actionCommand) {
-        String selectedAccountName = PeopleManageForm.getInstance().getAccountComboBox().getSelectedItem().toString();
+        if(PeopleManageListener.selectedPeopleId==null)return;
 
         if (PeopleImportWayEnum.getName(PeopleImportWayEnum.BY_FILE).equals(actionCommand)) {
             ImportByFile dialog = new ImportByFile(PeopleManageListener.selectedPeopleId);
@@ -337,12 +345,32 @@ public class PeopleEditListener {
      * 搜索
      */
     private static void searchEvent() {
-        try {
-            String keyWord = PeopleEditForm.getInstance().getSearchTextField().getText();
-            List<TPeopleData> peopleDataList = peopleDataMapper.selectByPeopleIdAndKeyword(PeopleManageListener.selectedPeopleId, "%" + keyWord + "%");
-            PeopleEditForm.initPeopleDataTable(peopleDataList);
-        } catch (Exception e1) {
-            logger.error(e1);
-        }
+        PeopleEditForm.search(PeopleEditForm.getInstance().getSearchTextField().getText());
+    }
+    private static void pasteImport(Integer peopleId){
+        if(peopleId==null)return;
+        JTextArea text=new JTextArea(12,50);JCheckBox header=new JCheckBox("首行是表头");
+        JComboBox<String> sep=new JComboBox<>(new String[]{"TSV（制表符）","CSV（逗号）"});
+        JTextField recipient=new JTextField("1",12);
+        JPanel fields=new JPanel(new BorderLayout(4,4));
+        JPanel controls=new JPanel(new FlowLayout(FlowLayout.LEFT));
+        controls.add(sep);controls.add(header);controls.add(new JLabel("接收人列号/表头"));controls.add(recipient);
+        fields.add(controls,BorderLayout.NORTH);fields.add(new JScrollPane(text),BorderLayout.CENTER);
+        if(JOptionPane.showConfirmDialog(App.mainFrame,fields,"粘贴人群数据",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        String input=text.getText();char delimiter=sep.getSelectedIndex()==0?'\t':',';
+        var options=new AudienceFileSource.Options(header.isSelected(),recipient.getText(),"UTF-8");
+        UiThreadUtil.runOffUi(()->{
+            try{
+                String now=com.fangxuele.tool.push.util.SqliteUtil.nowDateForSqlite(),version=java.util.UUID.randomUUID().toString();
+                TPeopleImportConfig config=new TPeopleImportConfig();config.setPeopleId(peopleId);
+                config.setLastWay("7");config.setLastDataVersion(version);config.setAppVersion(com.fangxuele.tool.push.ui.UiConsts.APP_VERSION);
+                config.setRemark(AudienceImportStage.NON_REPLAYABLE);config.setModifiedTime(now);
+                try(AudienceImportStage stage=new AudienceImportStage(config,false)){
+                    AudienceFileSource.readPaste(input,options,delimiter,values->stage.add(ImportByFile.dataRow(peopleId,values,version,now)));
+                    stage.commit();
+                }
+                UiThreadUtil.runOnUi(()->PeopleEditForm.refreshIfSelected(peopleId));
+            }catch(Exception ex){UiThreadUtil.runOnUi(()->com.fangxuele.tool.push.util.AudienceImportReport.showFailure(App.mainFrame,ex));}
+        });
     }
 }

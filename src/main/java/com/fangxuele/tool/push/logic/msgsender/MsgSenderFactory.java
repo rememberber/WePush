@@ -106,7 +106,28 @@ public class MsgSenderFactory {
         if (iMsgSender == null) {
             return null;
         }
-        return ProviderTrafficController.limit(iMsgSender, tMsg.getMsgType(), tMsg.getAccountId());
+        boolean offline = Integer.valueOf(1).equals(dryRun);
+        // The sender and optional nickname lookup share the exact service captured at preparation.
+        me.chanjar.weixin.mp.api.WxMpService frozenService = !offline && MessageTypeEnum.isWxMpType(tMsg.getMsgType())
+                ? WxMpTemplateMsgSender.getWxMpService(tMsg.getAccountId()) : null;
+        IMsgSender scoped = new ScopedSender(iMsgSender, offline, frozenService);
+        return offline ? scoped : ProviderTrafficController.limit(scoped, tMsg.getMsgType(), tMsg.getAccountId());
+    }
+
+    private record ScopedSender(IMsgSender delegate, boolean offline,
+                                me.chanjar.weixin.mp.api.WxMpService frozenService) implements IMsgSender {
+        @Override public SendResult send(String[] row) {
+            try (var scope = com.fangxuele.tool.push.util.TemplateUtil.scope(offline, frozenService)) {
+                return delegate.send(row);
+            }
+        }
+        @Override public SendResult asyncSend(String[] row) { return send(row); }
+        @Override public int recommendedBatchSize() { return delegate.recommendedBatchSize(); }
+        @Override public java.util.List<SendResult> sendBatch(java.util.List<String[]> batch) {
+            try (var scope = com.fangxuele.tool.push.util.TemplateUtil.scope(offline, frozenService)) {
+                return delegate.sendBatch(batch);
+            }
+        }
     }
 
     /** 账号更新或删除时统一释放通道缓存、连接池和并发闸门。 */

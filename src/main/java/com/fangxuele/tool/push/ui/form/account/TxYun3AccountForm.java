@@ -22,8 +22,8 @@ import java.awt.*;
 public class TxYun3AccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField signTextField;
-    private JTextField secretIdTextField;
-    private JTextField secretKeyTextField;
+    private JPasswordField secretIdTextField;
+    private JPasswordField secretKeyTextField;
     private JTextField endPointTextField;
     private JTextField regionTextField;
     private JTextField sdkAppIdTextField;
@@ -161,9 +161,9 @@ public class TxYun3AccountForm implements IAccountForm {
         panel1.add(label5, new GridConstraints(5, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         signTextField = new JTextField();
         panel1.add(signTextField, new GridConstraints(5, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        secretIdTextField = new JTextField();
+        secretIdTextField = new JPasswordField();
         panel1.add(secretIdTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        secretKeyTextField = new JTextField();
+        secretKeyTextField = new JPasswordField();
         panel1.add(secretKeyTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         endPointTextField = new JTextField();
         endPointTextField.setText("sms.tencentcloudapi.com");

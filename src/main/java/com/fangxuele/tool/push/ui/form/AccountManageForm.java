@@ -2,6 +2,7 @@ package com.fangxuele.tool.push.ui.form;
 
 import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.dao.TAccountMapper;
+import com.fangxuele.tool.push.ui.component.ResourceListPanel;
 import com.fangxuele.tool.push.domain.TAccount;
 import com.fangxuele.tool.push.util.JTableUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
@@ -35,6 +36,7 @@ public class AccountManageForm {
     private JButton accountListTableDeleteButton;
     private JButton createAccountButton;
 
+    private final ResourceListPanel listSupport;
     private static AccountManageForm accountManageForm;
 
     private static TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
@@ -42,6 +44,8 @@ public class AccountManageForm {
     private static final AtomicInteger accountListLoadSeq = new AtomicInteger(0);
 
     private AccountManageForm() {
+        listSupport = new ResourceListPanel(accountManagePanel, accountListTable, null,
+                createAccountButton, accountListTableDeleteButton, "账号", "account");
     }
 
     public static AccountManageForm getInstance() {
@@ -63,27 +67,29 @@ public class AccountManageForm {
         initMessageList();
     }
 
-    public static void initMessageList() {
+    public static void initMessageList() { initMessageList(null); }
+
+    public static void initMessageList(Integer selectId) {
+        accountManageForm = getInstance();
         int msgType = App.config.getMsgType();
         final int loadSeq = accountListLoadSeq.incrementAndGet();
+        accountManageForm.listSupport.setLoading();
         UiThreadUtil.runOffUi(() -> {
-            List<TAccount> tAccountList = accountMapper.selectByMsgType(msgType);
-            List<String> accountNames = new ArrayList<>(tAccountList.size());
-            for (TAccount tAccount : tAccountList) {
-                accountNames.add(tAccount.getAccountName());
+            try {
+                List<TAccount> accounts = accountMapper.selectByMsgType(msgType);
+                List<Object[]> rows = new ArrayList<>(accounts.size());
+                for (TAccount account : accounts) rows.add(new Object[]{account.getAccountName(), account.getId()});
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq == accountListLoadSeq.get() && msgType == App.config.getMsgType()) {
+                        accountManageForm.listSupport.showRows(rows);
+                        accountManageForm.listSupport.selectId(selectId);
+                    }
+                });
+            } catch (Exception failure) {
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq == accountListLoadSeq.get()) accountManageForm.listSupport.setError("账号加载失败，请切换渠道重试");
+                });
             }
-            UiThreadUtil.runOnUi(() -> {
-                if (loadSeq != accountListLoadSeq.get()) {
-                    return;
-                }
-                String[] headerNames = {"账户名称"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
-                accountManageForm.getAccountListTable().setModel(model);
-                JTableUtil.hideTableHeader(accountManageForm.getAccountListTable());
-                for (String accountName : accountNames) {
-                    model.addRow(new Object[]{accountName});
-                }
-            });
         });
     }
 

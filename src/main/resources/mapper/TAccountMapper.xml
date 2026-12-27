@@ -5,7 +5,7 @@
         <id column="id" jdbcType="INTEGER" property="id"/>
         <result column="msg_type" jdbcType="INTEGER" property="msgType"/>
         <result column="account_name" jdbcType="VARCHAR" property="accountName"/>
-        <result column="account_config" jdbcType="VARCHAR" property="accountConfig"/>
+        <result column="account_config" jdbcType="VARCHAR" property="accountConfig" typeHandler="com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler"/>
         <result column="remark" jdbcType="VARCHAR" property="remark"/>
         <result column="create_time" jdbcType="VARCHAR" property="createTime"/>
         <result column="modified_time" jdbcType="VARCHAR" property="modifiedTime"/>
@@ -29,7 +29,7 @@
         account_config, remark, create_time,
         modified_time)
         values (#{id,jdbcType=INTEGER}, #{msgType,jdbcType=INTEGER}, #{accountName,jdbcType=VARCHAR},
-        #{accountConfig,jdbcType=VARCHAR}, #{remark,jdbcType=VARCHAR}, #{createTime,jdbcType=VARCHAR},
+        #{accountConfig,jdbcType=VARCHAR,typeHandler=com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler}, #{remark,jdbcType=VARCHAR}, #{createTime,jdbcType=VARCHAR},
         #{modifiedTime,jdbcType=VARCHAR})
     </insert>
     <insert id="insertSelective" parameterType="com.fangxuele.tool.push.domain.TAccount">
@@ -68,7 +68,7 @@
                 #{accountName,jdbcType=VARCHAR},
             </if>
             <if test="accountConfig != null">
-                #{accountConfig,jdbcType=VARCHAR},
+                #{accountConfig,jdbcType=VARCHAR,typeHandler=com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler},
             </if>
             <if test="remark != null">
                 #{remark,jdbcType=VARCHAR},
@@ -91,7 +91,7 @@
                 account_name = #{accountName,jdbcType=VARCHAR},
             </if>
             <if test="accountConfig != null">
-                account_config = #{accountConfig,jdbcType=VARCHAR},
+                account_config = #{accountConfig,jdbcType=VARCHAR,typeHandler=com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler},
             </if>
             <if test="remark != null">
                 remark = #{remark,jdbcType=VARCHAR},
@@ -109,7 +109,7 @@
         update t_account
         set msg_type = #{msgType,jdbcType=INTEGER},
         account_name = #{accountName,jdbcType=VARCHAR},
-        account_config = #{accountConfig,jdbcType=VARCHAR},
+        account_config = #{accountConfig,jdbcType=VARCHAR,typeHandler=com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler},
         remark = #{remark,jdbcType=VARCHAR},
         create_time = #{createTime,jdbcType=VARCHAR},
         modified_time = #{modifiedTime,jdbcType=VARCHAR}
@@ -141,7 +141,7 @@
         update t_account
         set msg_type = #{msgType,jdbcType=INTEGER},
         account_name = #{accountName,jdbcType=VARCHAR},
-        account_config = #{accountConfig,jdbcType=VARCHAR},
+        account_config = #{accountConfig,jdbcType=VARCHAR,typeHandler=com.fangxuele.tool.push.maintenance.AccountCredentialTypeHandler},
         remark = #{remark,jdbcType=VARCHAR},
         create_time = #{createTime,jdbcType=VARCHAR},
         modified_time = #{modifiedTime,jdbcType=VARCHAR}

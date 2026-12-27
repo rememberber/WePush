@@ -28,5 +28,8 @@ public interface TPeopleDataMapper {
 
     List<TPeopleData> selectByPeopleId(Integer peopleId);
 
+    Long countVersionMismatch(@Param("peopleId") Integer peopleId, @Param("version") String version);
+    Long countSearch(@Param("peopleId") Integer peopleId, @Param("keyword") String keyword);
+    List<TPeopleData> selectPage(@Param("peopleId") Integer peopleId, @Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") long offset);
     List<TPeopleData> selectByPeopleIdAndKeyword(@Param("peopleId") Integer peopleId, @Param("keyWord") String keyWord);
 }

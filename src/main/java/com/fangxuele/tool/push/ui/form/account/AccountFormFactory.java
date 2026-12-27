@@ -28,6 +28,7 @@ public class AccountFormFactory {
             case MessageTypeEnum.KEFU_PRIORITY_CODE:
                 iAccountForm = WxMpAccountForm.getInstance();
                 break;
+            case MessageTypeEnum.MA_TEMPLATE_CODE:
             case MessageTypeEnum.MA_SUBSCRIBE_CODE:
             case MessageTypeEnum.WX_UNIFORM_MESSAGE_CODE:
                 iAccountForm = WxMaAccountForm.getInstance();

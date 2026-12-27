@@ -165,11 +165,11 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public String getMailPassword() {
-        return setting.getStr("mailPassword", "setting.mail", "");
+        return getProtected("mailPassword", "setting.mail");
     }
 
     public void setMailPassword(String mailPassword) {
-        setting.putByGroup("mailPassword", "setting.mail", mailPassword);
+        setProtected("mailPassword", "setting.mail", mailPassword);
     }
 
     public boolean isMailUseStartTLS() {
@@ -188,6 +188,19 @@ public class ConfigUtil extends ConfigBaseUtil {
         setting.putByGroup("mailUseSSL", "setting.mail", String.valueOf(mailUseSSL));
     }
 
+    /** Existing configured integrations retain legacy behavior until the owner chooses verified TLS. */
+    public boolean isDbTlsVerified() {
+        String choice=setting.getStr("tlsMode","setting.mysql","");
+        if ("VERIFY".equals(choice)) return true;
+        if ("LEGACY".equals(choice)) return false;
+        String url=getMysqlUrl();
+        return url==null || url.isBlank();
+    }
+
+    public void setDbTlsVerified(boolean verified) {
+        setting.putByGroup("tlsMode","setting.mysql",verified?"VERIFY":"LEGACY");
+    }
+
     public String getDbType() {
         return setting.getStr("dbType", "setting.mysql", "MySQL");
     }
@@ -197,11 +210,11 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public String getMysqlUrl() {
-        return setting.getStr("url", "setting.mysql", "");
+        return getProtected("url", "setting.mysql");
     }
 
     public void setMysqlUrl(String mysqlUrl) {
-        setting.putByGroup("url", "setting.mysql", mysqlUrl);
+        setProtected("url", "setting.mysql", mysqlUrl);
     }
 
     public String getMysqlUser() {
@@ -213,11 +226,11 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public String getMysqlPassword() {
-        return setting.getStr("password", "setting.mysql", "");
+        return getProtected("password", "setting.mysql");
     }
 
     public void setMysqlPassword(String mysqlPassword) {
-        setting.putByGroup("password", "setting.mysql", mysqlPassword);
+        setProtected("password", "setting.mysql", mysqlPassword);
     }
 
     public String getTheme() {

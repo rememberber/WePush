@@ -120,6 +120,32 @@ public class ClassicAiServiceTest {
         }
     }
 
+    @Test public void unknownProviderOutcomeIsNotReportedAsFinishedAndReservationCloses() throws Exception {
+        AtomicInteger closes=new AtomicInteger();
+        ClassicAiService.Gateway gateway = new ClassicAiService.Gateway() {
+            public JsonElement listTasks(int offset,int limit){return new JsonArray();}
+            public JsonElement history(int id,int offset,int limit){return new JsonArray();}
+            public ClassicAiService.Snapshot snapshot(int id){return new ClassicAiService.Snapshot("x",new JsonObject());}
+            public ClassicAiService.Operation prepare(int id,String expected,boolean dry){
+                return new ClassicAiService.Operation(){
+                    public void run(){}
+                    public JsonObject progress(){return AiJson.object("status",30,"successCount",1,"unknownCount",1);}
+                    public void close(){closes.incrementAndGet();}
+                };
+            }
+        };
+        List<Runnable> queue=new ArrayList<>();
+        var service=new ClassicAiService(gateway,temporary.newFolder().toPath(),Clock.systemUTC(),queue::add);
+        JsonObject args=AiJson.object("taskId",1,"idempotencyKey",UUID.randomUUID().toString());
+        service.call("wepush_classic_dry_run",args);queue.removeFirst().run();
+        assertEquals("UNKNOWN",service.call("wepush_classic_dry_run",args).getAsJsonObject().get("state").getAsString());
+        assertEquals(1,closes.get());
+        var blocked=new ClassicAiService(gateway,temporary.newFolder().toPath(),Clock.systemUTC(),r->{throw new RejectedExecutionException();});
+        JsonObject another=AiJson.object("taskId",1,"idempotencyKey",UUID.randomUUID().toString());
+        assertThrows(RejectedExecutionException.class,()->blocked.call("wepush_classic_dry_run",another));
+        assertEquals(2,closes.get());
+    }
+
     private ClassicAiService service(FakeGateway gateway, List<Runnable> queue) throws Exception {
         return new ClassicAiService(gateway, temporary.newFolder().toPath(), Clock.systemUTC(), queue::add);
     }

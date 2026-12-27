@@ -28,6 +28,9 @@ import org.apache.commons.lang3.time.DateUtils;
 import javax.swing.*;
 import javax.swing.plaf.FontUIResource;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.text.StyleContext;
 import java.awt.*;
 import java.util.ArrayList;
@@ -54,6 +57,9 @@ public class TaskForm {
     private JButton modifyButton;
     private JButton startDryRunButton;
     private JButton startButton;
+    private final JButton copyTaskButton=new JButton("复制任务");
+    private final JButton toggleScheduleButton=new JButton("启用/暂停");
+    private final JButton retryFailedButton=new JButton("重试明确失败");
     private JTable taskHisListTable;
     private JButton stopButton;
     private JButton hisDeleteButton;
@@ -89,8 +95,88 @@ public class TaskForm {
     private static final AtomicInteger taskListLoadSeq = new AtomicInteger(0);
 
     private static final AtomicInteger taskHisListLoadSeq = new AtomicInteger(0);
+    private static final String[] HISTORY_HEADERS={"id","模式","开始时间","结束时间","总量","受理/模拟","明确失败","状态","待核对","retryable"};
+    private boolean refreshingSelection;
+    private boolean selectedSchedule;
+    private final JLabel resourceSummary = new JLabel("资源：--");
+
+    /** Empty states never create a fake selectable data row. */
+    private static class TaskTable extends JTable {
+        private final String emptyText;
+        TaskTable(String emptyText){this.emptyText=emptyText;setFillsViewportHeight(true);setSelectionMode(ListSelectionModel.SINGLE_SELECTION);}
+        @Override protected void paintComponent(Graphics g){
+            super.paintComponent(g);if(getRowCount()!=0)return;
+            Graphics2D copy=(Graphics2D)g.create();try{
+                Color color=UIManager.getColor("Label.foreground");copy.setColor(color==null?getForeground():color);
+                FontMetrics metrics=copy.getFontMetrics();int y=Math.max(metrics.getHeight()+12,Math.min(getHeight()/2,100));
+                Rectangle visible=getVisibleRect();copy.drawString(emptyText,visible.x+Math.max(12,(visible.width-metrics.stringWidth(emptyText))/2),visible.y+y);
+            }finally{copy.dispose();}
+        }
+        @Override public String getToolTipText(java.awt.event.MouseEvent event){int row=rowAtPoint(event.getPoint()),col=columnAtPoint(event.getPoint());return row>=0&&col>=0?java.util.Objects.toString(getValueAt(row,col),""):getRowCount()==0?emptyText:null;}
+    }
+    private static void setLabelText(JLabel label,String text){label.setText(text);label.setToolTipText(text);}
+    private static void fitColumn(JTable table,int modelIndex,int preferred,int minimum){
+        int index=table.convertColumnIndexToView(modelIndex);if(index<0)return;
+        TableColumn c=table.getColumnModel().getColumn(index);c.setMinWidth(minimum);c.setPreferredWidth(preferred);
+    }
+    private static void configureTaskColumns(JTable table){
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);JTableUtil.hideColumn(table,0);
+        fitColumn(table,1,160,100);fitColumn(table,2,95,80);fitColumn(table,3,155,90);fitColumn(table,4,150,95);fitColumn(table,5,125,85);
+    }
+    private static void configureHistoryColumns(JTable table){
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);JTableUtil.hideColumn(table,0);JTableUtil.hideColumn(table,9);
+        // Keep status and unknown results visible before times, which are fully available via horizontal scroll.
+        int[] order={0,1,7,8,4,5,6,2,3,9};
+        for(int i=0;i<order.length;i++){int view=table.convertColumnIndexToView(order[i]);if(view!=i)table.getColumnModel().moveColumn(view,i);}
+        fitColumn(table,1,78,65);fitColumn(table,7,122,90);fitColumn(table,8,72,65);fitColumn(table,4,64,58);
+        fitColumn(table,5,100,88);fitColumn(table,6,88,78);fitColumn(table,2,166,150);fitColumn(table,3,166,150);
+    }
+    private static DefaultTableModel tableModel(String[] headers){return new DefaultTableModel(null,headers){@Override public boolean isCellEditable(int row,int col){return false;}};}
+    private void updateActionState(){
+        int selected=taskListTable.getSelectedRow();Integer id=selected<0?null:(Integer)taskListTable.getValueAt(selected,0);
+        boolean active=id!=null && TaskExecutionGuard.isActive(id);
+        newTaskButton.setEnabled(true);copyTaskButton.setEnabled(id!=null);modifyButton.setEnabled(id!=null&&!active);
+        deleteButton.setEnabled(id!=null&&!active);startDryRunButton.setEnabled(id!=null&&!active);startButton.setEnabled(id!=null&&!active);toggleScheduleButton.setEnabled(id!=null&&selectedSchedule);
+        int his=taskHisListTable.getSelectedRow();Integer historyId=his<0?null:(Integer)taskHisListTable.getValueAt(his,0);
+        boolean running=historyId!=null&&(TaskRunThread.taskRunThreadMap.containsKey(historyId)||InfinityTaskRunThread.infinityTaskRunThreadMap.containsKey(historyId));
+        taskHisDetailButton.setEnabled(historyId!=null);stopButton.setEnabled(running);hisDeleteButton.setEnabled(historyId!=null&&!active);
+        retryFailedButton.setEnabled(historyId!=null&&!active&&taskHisListTable.getModel().getColumnCount()>9&&java.util.Objects.equals(taskHisListTable.getModel().getValueAt(taskHisListTable.convertRowIndexToModel(his),9),1));
+    }
+    private static void clearSelectionDetails(){
+        taskForm.selectedSchedule=false;
+        setLabelText(taskForm.taskTitle,"请选择任务");
+        for(JLabel label:new JLabel[]{taskForm.msgTypeLabel,taskForm.msgNameLabel,taskForm.peopleNameLabel,taskForm.modeLabel,taskForm.threadCntLabel})setLabelText(label,"—");
+        setLabelText(taskForm.schedulePlanDetailLabel,"执行计划：—");hidePlanLabel();
+        taskForm.taskHisListTable.setModel(tableModel(HISTORY_HEADERS));configureHistoryColumns(taskForm.taskHisListTable);
+        taskForm.updateActionState();
+    }
+
 
     private TaskForm() {
+        JPanel taskTools=(JPanel)newTaskButton.getParent();taskTools.removeAll();taskTools.setLayout(new GridLayout(2,4,4,4));
+        startButton.setText("真实发送");
+        for(JButton button:new JButton[]{newTaskButton,modifyButton,copyTaskButton,deleteButton,startDryRunButton,startButton,toggleScheduleButton})taskTools.add(button);
+        JPanel historyTools=(JPanel)taskHisDetailButton.getParent();historyTools.removeAll();historyTools.setLayout(new GridLayout(1,4,4,4));
+        for(JButton button:new JButton[]{taskHisDetailButton,retryFailedButton,stopButton,hisDeleteButton})historyTools.add(button);
+        retryFailedButton.setToolTipText("仅新版本已核验的明确失败记录；不会重试未知结果或重复提交");
+        mainSplitPane.setResizeWeight(0.46);
+        // Compact header: use the theme's default label foreground rather than fixed yellow.
+        pushUpPanel.removeAll();pushUpPanel.setLayout(new BorderLayout(6,4));pushUpPanel.setMinimumSize(new Dimension(0,104));
+        taskTitle.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD,18f));taskTitle.setForeground(UIManager.getColor("Label.foreground"));
+        pushUpPanel.add(taskTitle,BorderLayout.NORTH);
+        JPanel details=new JPanel(new GridLayout(0,2,8,3));
+        for(JLabel label:new JLabel[]{msgTypeLabel,msgNameLabel,peopleNameLabel,modeLabel,threadCntLabel,schedulePlanDetailLabel})details.add(label);
+        pushUpPanel.add(details,BorderLayout.CENTER);
+        JPanel footer=new JPanel(new BorderLayout(6,2));footer.add(plan1Label,BorderLayout.CENTER);
+        resourceSummary.setHorizontalAlignment(SwingConstants.TRAILING);footer.add(resourceSummary,BorderLayout.EAST);pushUpPanel.add(footer,BorderLayout.SOUTH);
+        resourceSummary.setToolTipText("应用资源监控");
+        taskHisListTable.getTableHeader().setToolTipText("横向滚动查看完整开始/结束时间及其他统计");resourceSummary.setFont(UIManager.getFont("Label.font").deriveFont(Math.max(12f,UIManager.getFont("Label.font").getSize2D()-1)));
+        taskListTable.getSelectionModel().addListSelectionListener(e->{if(e.getValueIsAdjusting()||refreshingSelection)return;int row=taskListTable.getSelectedRow();if(row<0){clearSelectionDetails();return;}selectedSchedule=false;taskHisListTable.setModel(tableModel(HISTORY_HEADERS));configureHistoryColumns(taskHisListTable);updateActionState();Integer id=(Integer)taskListTable.getValueAt(row,0);initTaskHisListTable(id);loadAndFillSchedulePlan(id);});
+        taskHisListTable.getSelectionModel().addListSelectionListener(e->{if(!e.getValueIsAdjusting())updateActionState();});
+        taskHisListTable.setModel(tableModel(HISTORY_HEADERS));configureHistoryColumns(taskHisListTable);
+        taskListTable.getAccessibleContext().setAccessibleName("任务列表，可横向滚动");
+        taskHisListTable.getAccessibleContext().setAccessibleName("任务历史，状态和待核对优先，横向滚动查看全部时间");
+        updateActionState();
         UndoUtil.register(this);
     }
 
@@ -123,7 +209,7 @@ public class TaskForm {
         taskForm.getTaskHisListTable().setShowHorizontalLines(true);
         taskForm.getTaskListTable().setShowVerticalLines(true);
         taskForm.getTaskHisListTable().setShowVerticalLines(true);
-        taskForm.getMainSplitPane().setDividerLocation((int) (App.mainFrame.getWidth() / 2));
+        taskForm.getMainSplitPane().setDividerLocation((int) (App.mainFrame.getWidth() * 0.46));
 
         initTaskListTable();
 
@@ -132,7 +218,12 @@ public class TaskForm {
             // 可用处理器核心
             taskForm.getAvailableProcessorLabel().setText("可用处理器核心：" + Runtime.getRuntime().availableProcessors());
             // JVM内存占用
-            taskForm.getJvmMemoryLabel().setText("JVM内存占用：" + FileUtil.readableFileSize(Runtime.getRuntime().totalMemory()) + "/" + FileUtil.readableFileSize(Runtime.getRuntime().maxMemory()));
+            Runtime runtime=Runtime.getRuntime();
+            String heap=FileUtil.readableFileSize(runtime.totalMemory()-runtime.freeMemory());
+            taskForm.resourceSummary.setText("资源 · "+heap);
+            taskForm.resourceSummary.setToolTipText("处理器核心："+runtime.availableProcessors()+" · JVM 已使用："+heap+" · 已分配："+FileUtil.readableFileSize(runtime.totalMemory())+" · 上限："+FileUtil.readableFileSize(runtime.maxMemory()));
+            taskForm.taskTitle.setForeground(UIManager.getColor("Label.foreground"));
+            taskForm.updateActionState();
         }).start();
     }
 
@@ -159,24 +250,27 @@ public class TaskForm {
                     return;
                 }
                 JTable taskListTable = taskForm.getTaskListTable();
+                Integer previousId=taskListTable.getSelectedRow()<0?null:(Integer)taskListTable.getValueAt(taskListTable.getSelectedRow(),0);
+                taskForm.refreshingSelection=true;
                 String[] headerNames = {"id", "任务名称", "消息类型", "周期", "消息名称", "人群"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
+                DefaultTableModel model = new DefaultTableModel(null, headerNames){@Override public boolean isCellEditable(int row,int col){return false;}};
                 taskListTable.setModel(model);
                 taskListTable.getTableHeader().setReorderingAllowed(false);
                 for (Object[] row : rows) {
                     model.addRow(row);
                 }
-                JTableUtil.hideColumn(taskListTable, 0);
+                configureTaskColumns(taskListTable);
 
                 if (taskListTable.getRowCount() > 0 && firstTask != null) {
-                    taskListTable.setRowSelectionInterval(0, 0);
-                    initTaskHisListTable((Integer) taskListTable.getValueAt(0, 0));
-                    fillSchedulePlan(firstTask, firstMsgName, firstPeopleName);
+                    int row=0;for(int i=0;i<rows.size();i++)if(java.util.Objects.equals(previousId,rows.get(i)[0])){row=i;break;}
+                    taskListTable.setRowSelectionInterval(row,row);taskForm.refreshingSelection=false;
+                    Integer currentId=(Integer) taskListTable.getValueAt(row,0);
+                    initTaskHisListTable(currentId);
+                    if(row==0)fillSchedulePlan(firstTask,firstMsgName,firstPeopleName);else loadAndFillSchedulePlan(currentId);
                 } else {
-                    JTable taskHisListTable = taskForm.getTaskHisListTable();
-                    String[] headerNames2 = {"id", "是否空跑", "开始时间", "结束时间", "总量", "成功", "失败", "状态"};
-                    taskHisListTable.setModel(new DefaultTableModel(null, headerNames2));
+                    taskForm.refreshingSelection=false;clearSelectionDetails();
                 }
+                taskForm.updateActionState();
             });
         });
     }
@@ -195,7 +289,7 @@ public class TaskForm {
             }
             String msgName = getMsgName(tTask.getMessageId());
             String peopleName = getPeopleName(tTask.getPeopleId());
-            UiThreadUtil.runOnUi(() -> fillSchedulePlan(tTask, msgName, peopleName));
+            UiThreadUtil.runOnUi(() -> {int row=taskForm.getTaskListTable().getSelectedRow();if(row>=0&&taskId.equals(taskForm.getTaskListTable().getValueAt(row,0)))fillSchedulePlan(tTask, msgName, peopleName);});
         });
     }
 
@@ -203,38 +297,33 @@ public class TaskForm {
      * 回填任务计划详情。msgName/peopleName 须由调用方在非 EDT 查好后传入。
      */
     public static void fillSchedulePlan(TTask tTask, String msgName, String peopleName) {
-        taskForm.getTaskTitle().setText(tTask.getTitle());
-        taskForm.getMsgNameLabel().setText("消息名称：" + (msgName == null ? "" : msgName));
-        taskForm.getMsgTypeLabel().setText("消息类型：" + MessageTypeEnum.getName(tTask.getMsgType()));
-        taskForm.getPeopleNameLabel().setText("人群：" + (peopleName == null ? "" : peopleName));
-        taskForm.getModeLabel().setText("模式：" + TaskModeEnum.getDescByCode(tTask.getTaskMode()));
-        taskForm.getThreadCntLabel().setText("线程数：" + tTask.getThreadCnt());
+        setLabelText(taskForm.taskTitle,tTask.getTitle());
+        setLabelText(taskForm.getMsgNameLabel(),"消息名称：" + (msgName == null ? "" : msgName));
+        setLabelText(taskForm.getMsgTypeLabel(),"消息类型：" + MessageTypeEnum.getName(tTask.getMsgType()));
+        setLabelText(taskForm.getPeopleNameLabel(),"人群：" + (peopleName == null ? "" : peopleName));
+        setLabelText(taskForm.getModeLabel(),"模式：" + TaskModeEnum.getDescByCode(tTask.getTaskMode()));
+        setLabelText(taskForm.getThreadCntLabel(),"线程数：" + tTask.getThreadCnt());
 
+        hidePlanLabel();
+        boolean enabled=java.util.Objects.equals(tTask.getScheduleEnabled(),1);
+        taskForm.getToggleScheduleButton().setText(enabled?"暂停计划":"启用计划");
+        taskForm.selectedSchedule=java.util.Objects.equals(tTask.getTaskPeriod(),TaskTypeEnum.SCHEDULE_TASK_CODE);taskForm.updateActionState();
         if (tTask.getTaskPeriod() == TaskTypeEnum.SCHEDULE_TASK_CODE && StringUtils.isNotBlank(tTask.getCron())) {
+            if(!enabled){taskForm.getSchedulePlanDetailLabel().setText("执行计划：已暂停");return;}
             List<String> latest5RunTimeList = Lists.newArrayList();
             Date now = new Date();
-            for (int i = 0; i < 5; i++) {
-                if (PeriodTypeEnum.RUN_AT_THIS_TIME_TASK_CODE == tTask.getPeriodType()) {
-                    latest5RunTimeList.add(tTask.getPeriodTime());
-                    break;
+            try{
+                if(PeriodTypeEnum.RUN_AT_THIS_TIME_TASK_CODE == tTask.getPeriodType()) {
+                    latest5RunTimeList.add(tTask.getPeriodTime().compareTo(DateFormatUtils.format(now,"yyyy-MM-dd HH:mm:ss"))>0?tTask.getPeriodTime():"已过期，未补发");
+                }else{
+                    CronPattern pattern=new CronPattern(tTask.getCron());
+                    Date cursor=now;
+                    for(int i=0;i<5;i++){Date date=CronPatternUtil.nextDateAfter(pattern,cursor,true);if(date==null)break;latest5RunTimeList.add(DateFormatUtils.format(date,"yyyy-MM-dd HH:mm:ss"));cursor=new Date(date.getTime()+1000);}
                 }
-                if (PeriodTypeEnum.RUN_PER_DAY_TASK_CODE == tTask.getPeriodType()) {
-                    Date date = CronPatternUtil.nextDateAfter(new CronPattern(tTask.getCron()), DateUtils.addDays(now, i), true);
-                    latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
-                    continue;
-                }
-                if (PeriodTypeEnum.RUN_PER_WEEK_TASK_CODE == tTask.getPeriodType()) {
-                    Date date = CronPatternUtil.nextDateAfter(new CronPattern(tTask.getCron()), DateUtils.addDays(now, i * 7), true);
-                    latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
-                    continue;
-                }
-                if (PeriodTypeEnum.CRON_TASK_CODE == tTask.getPeriodType()) {
-                    Date date = CronPatternUtil.nextDateAfter(new CronPattern(tTask.getCron()), DateUtils.addDays(now, i), true);
-                    latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
-                    continue;
-                }
-            }
-            taskForm.getSchedulePlanDetailLabel().setText("执行计划：");
+            }catch(RuntimeException e){taskForm.getSchedulePlanDetailLabel().setText("执行计划：规则无效，请修改后启用");return;}
+            taskForm.getSchedulePlanDetailLabel().setText("下次执行（本机时区）");
+            taskForm.getSchedulePlanDetailLabel().setToolTipText("错过/重叠时点跳过，不补发；后续执行："+String.join(" / ",latest5RunTimeList));
+            taskForm.getPlan1Label().setToolTipText(String.join(" / ",latest5RunTimeList));
             if (latest5RunTimeList.size() > 0) {
                 taskForm.getPlan1Label().setText(latest5RunTimeList.get(0) == null ? "" : latest5RunTimeList.get(0));
             }
@@ -264,11 +353,13 @@ public class TaskForm {
         taskForm.getPlan4Label().setText("");
         taskForm.getPlan5Label().setText("");
         taskForm.getPlanToContinueLabel().setText("");
+        taskForm.getPlan1Label().setToolTipText(null);
+        taskForm.getSchedulePlanDetailLabel().setToolTipText(null);
     }
 
     private static String getTaskType(TTask task) {
         if (TaskTypeEnum.SCHEDULE_TASK.getCode() == task.getTaskPeriod()) {
-            return task.getCron();
+            return (java.util.Objects.equals(task.getScheduleEnabled(),1)?"已启用 · ":"已暂停 · ")+task.getCron();
         } else {
             return TaskTypeEnum.getDescByCode(task.getTaskPeriod());
         }
@@ -311,7 +402,7 @@ public class TaskForm {
         mainSplitPane.setLeftComponent(panel1);
         taskListScrollPane = new JScrollPane();
         panel1.add(taskListScrollPane, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, null, null, null, 0, false));
-        taskListTable = new JTable();
+        taskListTable = new TaskTable("暂无任务，点击下方“新建”开始");
         taskListTable.setDragEnabled(false);
         taskListScrollPane.setViewportView(taskListTable);
         final JPanel panel2 = new JPanel();
@@ -356,7 +447,7 @@ public class TaskForm {
         availableProcessorLabel.setText("可用处理器核心：--");
         panel5.add(availableProcessorLabel, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         scheduleDetailLabel = new JLabel();
-        scheduleDetailLabel.setForeground(new Color(-276358));
+
         scheduleDetailLabel.setText("");
         panel5.add(scheduleDetailLabel, new GridConstraints(2, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         final Spacer spacer2 = new Spacer();
@@ -367,7 +458,7 @@ public class TaskForm {
         taskTitle = new JLabel();
         Font taskTitleFont = this.$$$getFont$$$(null, -1, 24, taskTitle.getFont());
         if (taskTitleFont != null) taskTitle.setFont(taskTitleFont);
-        taskTitle.setForeground(new Color(-276358));
+
         taskTitle.setText("任务标题");
         panel6.add(taskTitle, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         final Spacer spacer3 = new Spacer();
@@ -421,7 +512,7 @@ public class TaskForm {
         panel3.add(panel8, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, null, null, null, 0, false));
         final JScrollPane scrollPane1 = new JScrollPane();
         panel8.add(scrollPane1, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, null, null, null, 0, false));
-        taskHisListTable = new JTable();
+        taskHisListTable = new TaskTable("暂无执行记录，先进行空跑测试");
         scrollPane1.setViewportView(taskHisListTable);
         final JPanel panel9 = new JPanel();
         panel9.setLayout(new GridLayoutManager(1, 4, new Insets(0, 0, 0, 0), -1, -1));
@@ -474,15 +565,17 @@ public class TaskForm {
             List<TTaskHis> taskHisList = taskHisMapper.selectByTaskId(selectedTaskId);
             List<Object[]> rows = new ArrayList<>(taskHisList.size());
             for (TTaskHis taskHis : taskHisList) {
-                Object[] data = new Object[8];
+                Object[] data = new Object[10];
                 data[0] = taskHis.getId();
-                data[1] = taskHis.getDryRun() == 1 ? "空跑" : "否";
+                data[1] = taskHis.getDryRun() == 1 ? "空跑" : "真实发送";
                 data[2] = taskHis.getStartTime();
                 data[3] = taskHis.getEndTime();
                 data[4] = taskHis.getTotalCnt();
                 data[5] = taskHis.getSuccessCnt();
                 data[6] = taskHis.getFailCnt();
                 data[7] = TaskStatusEnum.getDescByCode(taskHis.getStatus());
+                data[8] = java.util.Objects.requireNonNullElse(taskHis.getUnknownCnt(),0);
+                data[9] = java.util.Objects.requireNonNullElse(taskHis.getRetryable(),0);
                 rows.add(data);
             }
             UiThreadUtil.runOnUi(() -> {
@@ -490,17 +583,17 @@ public class TaskForm {
                     return;
                 }
                 JTable taskHisListTable = taskForm.getTaskHisListTable();
-                String[] headerNames = {"id", "是否空跑", "开始时间", "结束时间", "总量", "成功", "失败", "状态"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
+                DefaultTableModel model = tableModel(HISTORY_HEADERS);
                 taskHisListTable.setModel(model);
                 taskHisListTable.getTableHeader().setReorderingAllowed(false);
                 for (Object[] row : rows) {
                     model.addRow(row);
                 }
-                JTableUtil.hideColumn(taskHisListTable, 0);
+                configureHistoryColumns(taskHisListTable);
                 if (taskHisListTable.getRowCount() > 0) {
                     taskHisListTable.setRowSelectionInterval(0, 0);
                 }
+                taskForm.updateActionState();
             });
         });
     }

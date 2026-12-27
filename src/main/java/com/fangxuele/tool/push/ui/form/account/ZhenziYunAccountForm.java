@@ -23,7 +23,7 @@ public class ZhenziYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField apiUrlTextField;
     private JTextField appIdTextField;
-    private JTextField appSecretTextField;
+    private JPasswordField appSecretTextField;
 
     private static ZhenziYunAccountForm zhenziYunAccountForm;
 
@@ -146,7 +146,7 @@ public class ZhenziYunAccountForm implements IAccountForm {
         panel1.add(apiUrlTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
         appIdTextField = new JTextField();
         panel1.add(appIdTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        appSecretTextField = new JTextField();
+        appSecretTextField = new JPasswordField();
         panel1.add(appSecretTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
     }
 

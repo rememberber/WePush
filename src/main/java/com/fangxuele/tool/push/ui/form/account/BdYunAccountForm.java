@@ -26,7 +26,7 @@ public class BdYunAccountForm implements IAccountForm {
     private JTextField bdEndPointTextField;
     private JTextField bdInvokeIdTextField;
     private JTextField bdAccessKeyIdTextField;
-    private JTextField bdSecretAccessKeyTextField;
+    private JPasswordField bdSecretAccessKeyTextField;
 
     private static BdYunAccountForm wxMpAccountForm;
 
@@ -155,7 +155,7 @@ public class BdYunAccountForm implements IAccountForm {
         panel1.add(bdInvokeIdTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         bdAccessKeyIdTextField = new JTextField();
         panel1.add(bdAccessKeyIdTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        bdSecretAccessKeyTextField = new JTextField();
+        bdSecretAccessKeyTextField = new JPasswordField();
         panel1.add(bdSecretAccessKeyTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

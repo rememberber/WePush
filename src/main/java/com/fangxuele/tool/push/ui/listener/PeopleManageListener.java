@@ -8,6 +8,8 @@ import com.fangxuele.tool.push.ui.form.MainWindow;
 import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.ui.form.PeopleManageForm;
 import com.fangxuele.tool.push.util.MybatisUtil;
+import com.fangxuele.tool.push.util.AudienceMutation;
+import com.fangxuele.tool.push.util.UiThreadUtil;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -61,18 +63,18 @@ public class PeopleManageListener {
                     JOptionPane.showMessageDialog(mainPanel, "请至少选择一个！", "提示",
                             JOptionPane.INFORMATION_MESSAGE);
                 } else {
-                    int isDelete = JOptionPane.showConfirmDialog(mainPanel, "确认删除？", "确认",
+                    int isDelete = JOptionPane.showConfirmDialog(mainPanel, "确认删除人群及其成员、导入配置？被任务引用的人群不会删除。", "确认",
                             JOptionPane.YES_NO_OPTION);
                     if (isDelete == JOptionPane.YES_OPTION) {
                         DefaultTableModel tableModel = (DefaultTableModel) peopleListTable.getModel();
 
-                        for (int i = 0; i < selectedRows.length; i++) {
-                            int selectedRow = selectedRows[i];
-                            Integer selectedId = (Integer) tableModel.getValueAt(selectedRow, 1);
-                            peopleMapper.deleteByPrimaryKey(selectedId);
-                        }
-
-                        PeopleManageForm.initPeopleList();
+                        java.util.List<Integer> ids=new java.util.ArrayList<>();
+                        for(int row:selectedRows)ids.add((Integer)tableModel.getValueAt(peopleListTable.convertRowIndexToModel(row),1));
+                        UiThreadUtil.runOffUi(()->{
+                            try{for(Integer id:ids)AudienceMutation.deletePeople(id);}
+                            catch(Exception ex){UiThreadUtil.runOnUi(()->JOptionPane.showMessageDialog(mainPanel,"人群删除未全部完成："+ex.getMessage()));}
+                            finally{UiThreadUtil.runOnUi(PeopleManageForm::initPeopleList);}
+                        });
                     }
                 }
             } catch (Exception e1) {
@@ -82,18 +84,5 @@ public class PeopleManageListener {
             }
         });
 
-        // 点击左侧表格事件
-        peopleListTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-
-                int selectedRow = peopleListTable.getSelectedRow();
-                selectedPeopleId = (int) peopleListTable.getValueAt(selectedRow, 1);
-
-                PeopleEditForm.initDataTable(selectedPeopleId);
-
-                super.mousePressed(e);
-            }
-        });
     }
 }

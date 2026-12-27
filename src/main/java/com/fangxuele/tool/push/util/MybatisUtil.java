@@ -30,6 +30,7 @@ import java.util.Properties;
 @Slf4j
 public class MybatisUtil {
     private static SqlSession sqlSession = null;
+    private static SqlSessionFactory sqlSessionFactory;
 
     /**
      * 共享 SqlSession 的全局锁（SqlSession 非线程安全）
@@ -52,10 +53,13 @@ public class MybatisUtil {
             InputStream inputStream = Resources.getResourceAsStream(resource);
             Properties properties = new Properties();
             properties.setProperty("url", "jdbc:sqlite:" + dbFile.getAbsolutePath());
-            SqlSessionFactory sqlSessionFactory = new SqlSessionFactoryBuilder().build(inputStream, properties);
+            sqlSessionFactory = new SqlSessionFactoryBuilder().build(inputStream, properties);
             // 全局仅一个 SqlSession：用同步代理串行化所有访问，避免多线程
             // ExecutionPlaceholder ClassCastException
-            sqlSession = threadSafeSession(sqlSessionFactory.openSession(true));
+            SqlSession shared = sqlSessionFactory.openSession(true);
+            try { applyConnectionPragmas(shared.getConnection()); }
+            catch (SQLException e) { shared.close(); throw e; }
+            sqlSession = threadSafeSession(shared);
             inputStream.close();
 
             // WAL + busy_timeout：缩短写锁等待，导入/推送进度写库时更不易卡死
@@ -79,6 +83,29 @@ public class MybatisUtil {
         return sqlSession;
     }
 
+    /**
+     * Dedicated, non-autocommit session for bounded data transactions. Caller must
+     * commit or rollback and close; never use this session for network I/O.
+     * Wrap commits in withSessionLock when coordinating with legacy UI mappers.
+     */
+    public static SqlSession openTransactionSession() {
+        if (sqlSessionFactory == null) throw new IllegalStateException("Classic 数据库尚未初始化");
+        SqlSession session = sqlSessionFactory.openSession(false);
+        try {
+            applyConnectionPragmas(session.getConnection());
+            return session;
+        } catch (SQLException e) {
+            session.close();
+            throw new IllegalStateException("无法配置数据库事务", e);
+        }
+    }
+
+    private static void applyConnectionPragmas(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("PRAGMA busy_timeout=5000");
+        }
+    }
+
     /** Capture related task resources and construct senders without interleaved UI writes. */
     public static <T> T withSessionLock(java.util.function.Supplier<T> action) {
         synchronized (SESSION_LOCK) {
@@ -96,7 +123,7 @@ public class MybatisUtil {
                 new Class<?>[]{SqlSession.class},
                 (proxy, method, args) -> {
                     if ("getMapper".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof Class) {
-                        Object mapper = invokeQuietly(delegate, method, args);
+                        Object mapper = invokeSynced(delegate, method, args);
                         return threadSafeMapper(mapper, (Class<?>) args[0]);
                     }
                     return invokeSynced(delegate, method, args);
@@ -162,11 +189,34 @@ public class MybatisUtil {
      * @param sql
      */
     public static void executeSql(String sql) throws SQLException {
-        Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
-        Statement stmt = connection.createStatement();
-        stmt.executeUpdate(sql);
-        stmt.close();
-        connection.close();
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
+             Statement stmt = connection.createStatement()) {
+            applyConnectionPragmas(connection);
+            stmt.executeUpdate(sql);
+        }
+    }
+
+    /**
+     * Add durable schedule enablement once. Existing valid scheduled jobs stay
+     * enabled, user-paused jobs are never re-enabled by retrying the migration.
+     */
+    public static void migrateScheduleEnabled() throws SQLException {
+        synchronized (SESSION_LOCK) {
+            try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath())) {
+                applyConnectionPragmas(connection);
+                ClassicSchemaMigration.migrate54(connection);
+                if (sqlSession != null) sqlSession.clearCache();
+            }
+        }
+    }
+
+    /** Fail closed before scheduled tasks, AI, or manual pushes use a malformed database. */
+    public static void verifyTaskSchema() throws SQLException {
+        synchronized (SESSION_LOCK) {
+            try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath())) {
+                ClassicSchemaMigration.verifyTaskSchema(connection);
+            }
+        }
     }
 
     private static void applySqlitePragmas() throws SQLException {

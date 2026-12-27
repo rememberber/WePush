@@ -61,7 +61,7 @@
               <text value="Secret"/>
             </properties>
           </component>
-          <component id="e6e35" class="javax.swing.JTextField" binding="secretTextField">
+          <component id="e6e35" class="javax.swing.JPasswordField" binding="secretTextField">
             <constraints>
               <grid row="3" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                 <preferred-size width="150" height="-1"/>

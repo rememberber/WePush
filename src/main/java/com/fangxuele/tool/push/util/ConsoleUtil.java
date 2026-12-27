@@ -34,7 +34,7 @@ public class ConsoleUtil {
         }
         try {
             synchronized (logWriter) {
-                logWriter.write(SqliteUtil.nowDateForSqlite() + " " + content);
+                logWriter.write(SqliteUtil.nowDateForSqlite() + " " + com.fangxuele.tool.push.maintenance.ClassicRedaction.mask(content));
                 logWriter.newLine();
                 boolean shouldFlush;
                 synchronized (FLUSH_COUNTER) {

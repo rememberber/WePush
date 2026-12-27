@@ -55,6 +55,13 @@ public class InfinityTaskRunThread extends Thread {
     private static final Log logger = LogFactory.get();
 
     private Integer taskId;
+    private TaskExecutionGuard.Lease executionLease;
+    private String retryFingerprint;
+    public void reserve(TaskExecutionGuard.Lease lease) { this.executionLease = lease; }
+    public void releaseReservation(){if(executionLease!=null) executionLease.close();}
+    public LongAdder unknownRecords = new LongAdder();
+    public List<String[]> sendUnknownList = Collections.synchronizedList(new ArrayList<>());
+
 
     private Integer dryRun;
 
@@ -78,14 +85,14 @@ public class InfinityTaskRunThread extends Thread {
     /**
      * 结束时间
      */
-    public static long endTime = 0;
+    public long endTime = 0;
 
     private List<String[]> toSendList;
 
     /**
      * 总记录数
      */
-    static long totalRecords;
+    private long totalRecords;
 
     /**
      * 线程总数
@@ -126,9 +133,17 @@ public class InfinityTaskRunThread extends Thread {
     /**
      * 线程状态Map,key:线程名称，value:true运行，false停止
      */
+    public final AtomicInteger inFlightWorkers = new AtomicInteger();
     public Map<String, Boolean> threadStatusMap = new ConcurrentHashMap<>(100);
 
     private TTask tTask;
+    private List<String[]> preparedRecipients;
+    private final java.util.concurrent.ConcurrentLinkedQueue<IMsgSender> preparedSenders = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    public InfinityTaskRunThread(TTask task, TMsg message, List<String[]> recipients, List<IMsgSender> senders, int dryRun) {
+        this(task.getId(), dryRun); this.tTask = task; this.tMsg = message; this.preparedRecipients = recipients; this.preparedSenders.addAll(senders);
+    }
+    public void returnSender(IMsgSender sender) { preparedSenders.offer(sender); }
+
 
     public Integer getTaskId() {
         return taskId;
@@ -186,20 +201,40 @@ public class InfinityTaskRunThread extends Thread {
 
     @Override
     public void run() {
-        if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) return;
-        try { runTask(); }
-        finally { running = false; com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask(); }
+        TaskExecutionGuard.Lease lease = executionLease == null ? TaskExecutionGuard.tryAcquire(taskId) : executionLease;
+        if (lease == null) throw new IllegalStateException("任务已运行或正在准备，本次执行已跳过");
+        try (lease) {
+            if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) return;
+            try { runTask(); }
+            catch (RuntimeException e) {
+                logger.error("任务执行中断，结果待核对", e);
+                if (taskHis != null && taskHis.getId() != null) {
+                    taskHis.setStatus(TaskStatusEnum.INTERRUPTED_CODE);
+                    taskHis.setRemark("执行中断，可能存在未确认发送结果；不会自动补发");
+                    taskHis.setRetryable(0);
+                    taskHis.setEndTime(SqliteUtil.nowDateForSqlite());
+                    taskHisMapper.updateByPrimaryKey(taskHis);
+                }
+                throw e;
+            } finally {
+                running = false;
+                if (taskHis != null && taskHis.getId() != null) infinityTaskRunThreadMap.remove(taskHis.getId(), this);
+                if(logWriter != null){ try { ConsoleUtil.flushLog(logWriter); logWriter.close(); } catch(IOException e){ logger.error(e); } }
+                com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();
+            }
+        }
     }
 
     private void runTask() {
+        if (preparedRecipients == null) throw new IllegalStateException("必须使用已准备的执行快照");
         // 准备推送
-        this.tTask = taskMapper.selectByPrimaryKey(taskId);
+
 
         try {
             String nowTime = DateUtil.now().replace(":", "_").replace(" ", "_");
 
             logFilePath = SystemUtil.CONFIG_HOME + "data" + File.separator +
-                    "push_log" + File.separator + tTask.getTitle() + "_" + nowTime +
+                    "push_log" + File.separator + "task-" + taskId + "_" + nowTime + "_" + UUID.randomUUID() +
                     ".log";
             FileUtil.touch(logFilePath);
             logWriter = new BufferedWriter(new FileWriter(logFilePath));
@@ -217,7 +252,7 @@ public class InfinityTaskRunThread extends Thread {
         ConsoleUtil.pushLog(logWriter, "推送开始……");
         ConsoleUtil.pushLog(logWriter, "推送过程中可随时拖拽下方滑动条调整线程数量，以达到最佳推送速度。");
         // 虚拟线程并发初始化
-        tMsg = msgMapper.selectByPrimaryKey(tTask.getMessageId());
+
         httpMetricsStart = HttpClientRegistry.snapshotAccount(tMsg.getAccountId());
 
         maxThreadCount = tTask.getMaxThreadCnt();
@@ -227,8 +262,6 @@ public class InfinityTaskRunThread extends Thread {
         infinityTaskRunThreadMap.put(taskHis.getId(), this);
         // 时间监控
         timeMonitor();
-
-        resetLocalData();
 
         infinityTaskRunThreadMap.remove(taskHis.getId());
     }
@@ -250,51 +283,17 @@ public class InfinityTaskRunThread extends Thread {
 
         taskHis.setLogFilePath(logFilePath);
 
-        if (tTask.getTaskPeriod() == TaskTypeEnum.SCHEDULE_TASK_CODE && tTask.getReimportPeople() == 1) {
-            // 获取上一次导入方式
-            TPeopleImportConfig tPeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(tTask.getPeopleId());
-            String lastWay = tPeopleImportConfig.getLastWay();
-            switch (Integer.valueOf(lastWay)) {
-                case PeopleImportWayEnum.BY_FILE_CODE:
-                    ImportByFile importByFile = new ImportByFile(tTask.getPeopleId());
-                    importByFile.reImport();
-                    break;
-                case PeopleImportWayEnum.BY_SQL_CODE:
-                    ImportBySQL importBySQL = new ImportBySQL(tTask.getPeopleId());
-                    importBySQL.reImport();
-                    break;
-                case PeopleImportWayEnum.BY_NUM_CODE:
-                    ImportByNum importByNum = new ImportByNum(tTask.getPeopleId());
-                    importByNum.reImport();
-                    break;
-                case PeopleImportWayEnum.BY_WX_MP_CODE:
-                    ImportByWxMp importByWxMp = new ImportByWxMp(tTask.getPeopleId());
-                    importByWxMp.reImport();
-                    break;
-                case PeopleImportWayEnum.BY_WX_CP_CODE:
-                    ImportByWxCp importByWxCp = new ImportByWxCp(tTask.getPeopleId());
-                    importByWxCp.reImport();
-                    break;
-                case PeopleImportWayEnum.BY_DING_CODE:
-                    ImportByDing importByDing = new ImportByDing(tTask.getPeopleId());
-                    importByDing.reImport();
-                    break;
-                default:
-                    break;
-            }
-        }
-
         // 重置推送数据
         resetLocalData();
 
         startTime = System.currentTimeMillis();
 
         // 拷贝准备的目标用户（尽快释放 ORM 行对象）
-        List<TPeopleData> tPeopleData = peopleDataMapper.selectByPeopleId(tTask.getPeopleId());
-        for (TPeopleData peopleData : tPeopleData) {
-            toSendConcurrentLinkedQueue.add(JSON.parseObject(peopleData.getVarData(), String[].class));
+        if (preparedRecipients != null) { toSendConcurrentLinkedQueue.addAll(preparedRecipients); preparedRecipients = null; }
+        else {
+            List<TPeopleData> rows = peopleDataMapper.selectByPeopleId(tTask.getPeopleId());
+            for (TPeopleData row : rows) toSendConcurrentLinkedQueue.add(JSON.parseObject(row.getVarData(), String[].class));
         }
-        tPeopleData.clear();
         // 总记录数
         totalRecords = toSendConcurrentLinkedQueue.size();
         taskHis.setTotalCnt((int) totalRecords);
@@ -303,6 +302,7 @@ public class InfinityTaskRunThread extends Thread {
         ConsoleUtil.pushLog(logWriter, "可用处理器核心：" + Runtime.getRuntime().availableProcessors());
 
         taskHis.setStatus(TaskStatusEnum.INIT_CODE);
+        taskHis.setSuccessCnt(0);taskHis.setFailCnt(0);taskHis.setUnknownCnt(0);
 
         String nowDateForSqlite = SqliteUtil.nowDateForSqlite();
         taskHis.setStartTime(nowDateForSqlite);
@@ -311,7 +311,7 @@ public class InfinityTaskRunThread extends Thread {
 
         taskHisMapper.insert(taskHis);
 
-        UiThreadUtil.runOnUi(() -> {
+        refreshUi(() -> {
             TaskForm taskForm = TaskForm.getInstance();
             int selectedRow = taskForm.getTaskListTable().getSelectedRow();
             if (selectedRow > -1) {
@@ -330,6 +330,7 @@ public class InfinityTaskRunThread extends Thread {
      * @param targetCount 目标线程数
      */
     synchronized public void adjustThreadCount(int targetCount) {
+        if (!running) return;
         if (targetCount < 0) {
             targetCount = 0;
         }
@@ -339,7 +340,8 @@ public class InfinityTaskRunThread extends Thread {
         this.targetThreadCount = targetCount;
 
         while (activeThreadConcurrentLinkedQueue.size() < targetCount) {
-            IMsgSender msgSender = MsgSenderFactory.getMsgSender(tMsg.getId(), dryRun);
+            IMsgSender msgSender = preparedSenders.poll();
+            if (msgSender == null) break; // never reload mutable message/account settings during a run
             String workerName = "IT-" + virtualThreadSeq.incrementAndGet();
             MsgInfinitySendThread msgInfinitySendThread = new MsgInfinitySendThread(msgSender, this, workerName);
             Thread.ofVirtual().name(workerName).start(msgInfinitySendThread);
@@ -359,22 +361,27 @@ public class InfinityTaskRunThread extends Thread {
         return activeThreadConcurrentLinkedQueue.size();
     }
 
+    private synchronized boolean canFinish() {
+        boolean terminal = (!running || processedRecords.sum() >= totalRecords || (targetThreadCount > 0 && inFlightWorkers.get() == 0)) && inFlightWorkers.get() == 0;
+        if (terminal) running = false; // prohibit further slider-driven workers before artifact persistence
+        return terminal;
+    }
+
     /**
      * 时间监控
      */
     private void timeMonitor() {
         // 计时
         while (true) {
-            if ((!running && activeThreadConcurrentLinkedQueue.isEmpty()) || processedRecords.sum() >= totalRecords) {
+            if (canFinish()) {
                 endTime = System.currentTimeMillis();
                 taskHis.setEndTime(SqliteUtil.nowDateForSqlite());
                 taskHis.setSuccessCnt(successRecords.intValue());
                 taskHis.setFailCnt(failRecords.intValue());
-                taskHis.setStatus(TaskStatusEnum.FINISH_CODE);
+            taskHis.setUnknownCnt(unknownRecords.intValue());
+                taskHis.setStatus(unknownRecords.sum()>0 ? TaskStatusEnum.INTERRUPTED_CODE : (processedRecords.sum() < totalRecords ? TaskStatusEnum.STOP_CODE : TaskStatusEnum.FINISH_CODE));
 
-                taskHisMapper.updateByPrimaryKey(taskHis);
 
-                UiThreadUtil.runOnUi(() -> updateTaskHisTableUi(true));
 
                 if (App.trayIcon != null && SystemUtil.isWindowsOs()) {
                     App.trayIcon.displayMessage("WePush", tTask.getTitle() + " 发送完毕！", TrayIcon.MessageType.INFO);
@@ -389,11 +396,13 @@ public class InfinityTaskRunThread extends Thread {
                         ConsoleUtil.pushLog(logWriter, "结果数据保存完毕！");
                     }
                 } catch (IOException e) {
-                    logger.error(e);
+                    logger.error(e); taskHis.setRetryable(0);taskHis.setStatus(TaskStatusEnum.INTERRUPTED_CODE);
                 } finally {
                     ConsoleUtil.pushLog(logWriter, "推送结束！");
                 }
 
+                taskHisMapper.updateByPrimaryKey(taskHis);
+                refreshUi(() -> updateTaskHisTableUi(true));
                 String metrics = HttpClientRegistry.formatAccountDelta(tMsg.getAccountId(), httpMetricsStart);
                 if (!metrics.isEmpty()) {
                     ConsoleUtil.pushLog(logWriter, metrics);
@@ -415,11 +424,15 @@ public class InfinityTaskRunThread extends Thread {
 
             taskHis.setSuccessCnt(successRecords.intValue());
             taskHis.setFailCnt(failRecords.intValue());
+            taskHis.setUnknownCnt(unknownRecords.intValue());
+            taskHisMapper.updateByPrimaryKey(taskHis);
 
-            UiThreadUtil.runOnUi(() -> updateTaskHisTableUi(false));
+            refreshUi(() -> updateTaskHisTableUi(false));
             ThreadUtil.safeSleep(500);
         }
     }
+
+    private void refreshUi(Runnable action) { if (!GraphicsEnvironment.isHeadless()) UiThreadUtil.runOnUi(action); }
 
     /**
      * 在 EDT 上刷新任务历史表格行
@@ -447,11 +460,13 @@ public class InfinityTaskRunThread extends Thread {
         if (taskHisListTableRow == -1) {
             return;
         }
-        taskForm.getTaskHisListTable().setValueAt(taskHis.getSuccessCnt(), taskHisListTableRow, 5);
-        taskForm.getTaskHisListTable().setValueAt(taskHis.getFailCnt(), taskHisListTableRow, 6);
-        taskForm.getTaskHisListTable().setValueAt(TaskStatusEnum.getDescByCode(taskHis.getStatus()), taskHisListTableRow, 7);
+        taskForm.getTaskHisListTable().getModel().setValueAt(taskHis.getSuccessCnt(), taskHisListTableRow, 5);
+        taskForm.getTaskHisListTable().getModel().setValueAt(taskHis.getFailCnt(), taskHisListTableRow, 6);
+        taskForm.getTaskHisListTable().getModel().setValueAt(TaskStatusEnum.getDescByCode(taskHis.getStatus()), taskHisListTableRow, 7);
+        taskForm.getTaskHisListTable().getModel().setValueAt(taskHis.getUnknownCnt(), taskHisListTableRow, 8);
+        taskForm.getTaskHisListTable().getModel().setValueAt(taskHis.getRetryable(), taskHisListTableRow, 9);
         if (finished) {
-            taskForm.getTaskHisListTable().setValueAt(taskHis.getEndTime(), taskHisListTableRow, 3);
+            taskForm.getTaskHisListTable().getModel().setValueAt(taskHis.getEndTime(), taskHisListTableRow, 3);
         }
     }
 
@@ -486,7 +501,7 @@ public class InfinityTaskRunThread extends Thread {
             boolean mkdirs = pushHisDir.mkdirs();
         }
 
-        String taskName = tTask.getTitle();
+        String taskName = "task-"+taskId+"-run-"+taskHis.getId();
         String nowTime = DateUtil.now().replace(":", "_").replace(" ", "_");
         CSVWriter writer;
         int msgType = tTask.getMsgType();
@@ -506,15 +521,20 @@ public class InfinityTaskRunThread extends Thread {
             writer.close();
 
             taskHis.setSuccessFilePath(sendSuccessFile.getAbsolutePath());
-            taskHisMapper.updateByPrimaryKey(taskHis);
             fileList.add(sendSuccessFile);
             // 保存累计推送总数
             App.config.setPushTotal(App.config.getPushTotal() + sendSuccessList.size());
             App.config.save();
         }
 
-        boolean httpSaveResult = msgType == MessageTypeEnum.HTTP_CODE && tTask.getSaveResult() == 1;
-        toSendList = PushResultUtil.computeUnsent(toSendList, sendSuccessList, sendFailList, httpSaveResult);
+        boolean httpSaveResult = msgType == MessageTypeEnum.HTTP_CODE && Objects.equals(tTask.getSaveResult(),1);
+        // Only queued rows were never attempted; workers already removed attempted rows.
+        if (!sendUnknownList.isEmpty()) {
+            File unknownFile = new File(pushHisDir, taskName + "-结果待核对-" + nowTime + ".csv");
+            try (CSVWriter unknownWriter = new CSVWriter(new FileWriter(unknownFile))) { for (String[] row : sendUnknownList) unknownWriter.writeNext(row); }
+            taskHis.setUnknownFilePath(unknownFile.getAbsolutePath());
+        }
+        taskHis.setRetryable(0);
 
         if (toSendList.size() > 0) {
             File unSendFile = new File(SystemUtil.CONFIG_HOME + "data" + File.separator +
@@ -528,7 +548,6 @@ public class InfinityTaskRunThread extends Thread {
             writer.close();
 
             taskHis.setNoSendFilePath(unSendFile.getAbsolutePath());
-            taskHisMapper.updateByPrimaryKey(taskHis);
             fileList.add(unSendFile);
         }
 
@@ -544,12 +563,12 @@ public class InfinityTaskRunThread extends Thread {
             writer.close();
 
             taskHis.setFailFilePath(failSendFile.getAbsolutePath());
-            taskHisMapper.updateByPrimaryKey(taskHis);
+            if(retryFingerprint!=null) { taskHis.setRemark("retry:"+retryFingerprint+":"+TaskRetry.digest(failSendFile.toPath())); taskHis.setRetryable(1); }
             fileList.add(failSendFile);
         }
 
         // 发送推送结果邮件
-        if (tTask.getResultAlert() == 1) {
+        if (Objects.equals(tTask.getResultAlert(),1)) {
             ConsoleUtil.pushLog(logWriter, "发送推送结果邮件开始");
             String mailResultTo = tTask.getAlertEmails().replace("；", ";").replace(" ", "");
             String[] mailTos = mailResultTo.split(";");
@@ -567,6 +586,7 @@ public class InfinityTaskRunThread extends Thread {
 
             contentBuilder.append("<p style='color:green'><strong>成功数：").append(sendSuccessList.size()).append("</strong></p>");
             contentBuilder.append("<p style='color:red'><strong>失败数：").append(sendFailList.size()).append("</strong></p>");
+            contentBuilder.append("<p>结果待核对（不要重发）：").append(sendUnknownList.size()).append("</p>");
             contentBuilder.append("<p>未推送数：").append(toSendList.size()).append("</p>");
             contentBuilder.append("<br/>");
 

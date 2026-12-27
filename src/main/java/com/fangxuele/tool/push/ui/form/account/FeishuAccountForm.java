@@ -19,7 +19,7 @@ import java.awt.*;
  */
 public class FeishuAccountForm implements IAccountForm {
     private final JPanel mainPanel = new JPanel(new GridBagLayout());
-    private final JTextField webhookTextField = new JTextField();
+    private final JPasswordField webhookTextField = new JPasswordField();
     private final JPasswordField secretField = new JPasswordField();
     private final JTextField keywordTextField = new JTextField();
 

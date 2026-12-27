@@ -28,7 +28,20 @@ public class TemplateUtil {
     /**
      * openId → nickname，避免推送热路径每条同步打微信 API。
      */
-    private static final Map<String, String> NICK_NAME_CACHE = new ConcurrentHashMap<>();
+    private record NickKey(WxMpService service, String openId) {}
+    private record RenderContext(boolean offline, WxMpService service) {}
+    private static final Map<NickKey, String> NICK_NAME_CACHE = new ConcurrentHashMap<>();
+    private static final ThreadLocal<RenderContext> RENDER_CONTEXT = new ThreadLocal<>();
+
+    /** Scope lasts for one dispatch, including batch rendering, and is always removed from reused workers. */
+    public interface Scope extends AutoCloseable { @Override void close(); }
+    public static Scope scope(boolean offline, WxMpService service) {
+        RenderContext before = RENDER_CONTEXT.get();
+        RENDER_CONTEXT.set(new RenderContext(offline, service));
+        return () -> {
+            if (before == null) RENDER_CONTEXT.remove(); else RENDER_CONTEXT.set(before);
+        };
+    }
 
     static {
         velocityEngine = new VelocityEngine();
@@ -37,6 +50,7 @@ public class TemplateUtil {
 
     public static String evaluate(String content, VelocityContext velocityContext) {
 
+        if (content == null) return "";
         if (content.contains("NICK_NAME")) {
             String nickName = resolveNickName(velocityContext);
             velocityContext.put("NICK_NAME", nickName);
@@ -55,21 +69,19 @@ public class TemplateUtil {
     }
 
     private static String resolveNickName(VelocityContext velocityContext) {
+        RenderContext context = RENDER_CONTEXT.get();
+        // No configured global account lookup: previews and unknown callers are offline by default.
+        if (context == null || context.offline()) return "示例用户";
+        if (context.service() == null) return "";
         Object openIdObj = velocityContext.get(PushControl.TEMPLATE_VAR_PREFIX + "0");
-        if (openIdObj == null) {
-            return "";
-        }
-        String openId = openIdObj.toString();
-        if (openId.isEmpty()) {
-            return "";
-        }
-        return NICK_NAME_CACHE.computeIfAbsent(openId, id -> {
+        if (openIdObj == null || openIdObj.toString().isEmpty()) return "";
+        NickKey key = new NickKey(context.service(), openIdObj.toString());
+        // Bounded cache, separated by exact frozen WeChat service identity.
+        if (NICK_NAME_CACHE.size() >= 10_000) NICK_NAME_CACHE.clear();
+        return NICK_NAME_CACHE.computeIfAbsent(key, candidate -> {
             try {
-                WxMpService wxMpService = WxMpTemplateMsgSender.getWxMpService();
-                return wxMpService.getUserService().userInfo(id).getNickname();
-            } catch (WxErrorException e) {
-                return "";
-            } catch (Exception e) {
+                return java.util.Objects.toString(candidate.service().getUserService().userInfo(candidate.openId()).getNickname(), "");
+            } catch (Exception failure) {
                 return "";
             }
         });

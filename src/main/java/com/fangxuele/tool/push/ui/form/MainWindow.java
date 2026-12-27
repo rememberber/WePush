@@ -2,6 +2,8 @@ package com.fangxuele.tool.push.ui.form;
 
 import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.ui.component.UpdateInstallPromptPanel;
+import com.fangxuele.tool.push.ui.component.ClassicUi;
+import com.fangxuele.tool.push.ui.component.WindowLayoutState;
 import com.fangxuele.tool.push.util.SystemUtil;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.intellij.uiDesigner.core.GridConstraints;
@@ -12,6 +14,10 @@ import javax.swing.*;
 import javax.swing.plaf.FontUIResource;
 import javax.swing.text.StyleContext;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.Locale;
 
 /**
@@ -38,6 +44,11 @@ public class MainWindow {
     private JPanel peopleEditPanel;
     private JPanel taskPanel;
     private JPanel aboutPanel;
+    private WorkbenchPanel workbench;
+    private JPanel navigation;
+    private WindowLayoutState layoutState;
+    public static final int HOME_TAB = 0, CHANNEL_TAB = 1, ACCOUNT_TAB = 2, MESSAGE_TAB = 3,
+            PEOPLE_TAB = 4, TASK_TAB = 5, WORKBENCH_TAB = 6;
 
     private static MainWindow mainWindow;
 
@@ -77,8 +88,81 @@ public class MainWindow {
         mainWindow.getPeopleManagePanel().add(PeopleManageForm.getInstance().getPeopleManagePanel(), GRID_CONSTRAINTS);
         mainWindow.getPeopleEditPanel().add(PeopleEditForm.getInstance().getMainPanel(), GRID_CONSTRAINTS);
         mainWindow.getTaskPanel().add(TaskForm.getInstance().getMainPanel(), GRID_CONSTRAINTS);
+        mainWindow.getMessageTypePanel().setMinimumSize(new Dimension(0, 0));
         mainWindow.getMessageTypePanel().add(MessageTypeForm.getInstance().getMessageTypePanel(), GRID_CONSTRAINTS);
+        // Keep original home and all existing component indices (0–5).
+        if (workbench == null) {
+            workbench = new WorkbenchPanel(tabbedPane);
+            tabbedPane.addTab("工作台", workbench);
+            tabbedPane.setToolTipTextAt(WORKBENCH_TAB, "只读本地摘要与离线安全演练");
+            configureNavigation();
+        }
+        layoutState = new WindowLayoutState(App.mainFrame);
+        layoutState.addDivider("account", accountPanel, .25);
+        layoutState.addDivider("message", messagePanel, .25);
+        layoutState.addDivider("people", peoplePanel, .25);
+        layoutState.addDivider("task", TaskForm.getInstance().getMainSplitPane(), .5);
+        layoutState.install();
         mainWindow.getMainPanel().updateUI();
+    }
+
+    private void configureNavigation() {
+        navigation = ClassicUi.panel(new BorderLayout(0, 8), 10);
+        JPanel items = ClassicUi.column();
+        JLabel heading = ClassicUi.heading("推送流程");
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+        items.add(heading);
+        items.add(Box.createVerticalStrut(12));
+        String[] labels = {"首页", "① 选择渠道", "② 设置账号", "③ 编辑消息", "④ 准备人群", "⑤ 推送任务", "工作台"};
+        JToggleButton[] buttons = new JToggleButton[labels.length];
+        ButtonGroup group = new ButtonGroup();
+        int modifier = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.ALT_DOWN_MASK;
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            JToggleButton button = new JToggleButton(labels[i]);
+            button.setHorizontalAlignment(SwingConstants.LEADING);
+            button.setAlignmentX(Component.LEFT_ALIGNMENT);
+            button.setMaximumSize(new Dimension(Integer.MAX_VALUE, button.getPreferredSize().height + 6));
+            button.getAccessibleContext().setAccessibleDescription("打开" + labels[i]);
+            button.setToolTipText("打开" + labels[i]);
+            button.addActionListener(e -> tabbedPane.setSelectedIndex(index));
+            group.add(button);
+            items.add(button);
+            items.add(Box.createVerticalStrut(5));
+            buttons[i] = button;
+            String action = "classic.navigate." + index;
+            mainPanel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, modifier), action);
+            mainPanel.getActionMap().put(action, new AbstractAction() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                    tabbedPane.setSelectedIndex(index);
+                }
+            });
+        }
+        items.add(Box.createVerticalGlue());
+        navigation.add(items, BorderLayout.NORTH);
+        mainPanel.add(navigation, BorderLayout.WEST);
+        Runnable update = () -> {
+            int selected = tabbedPane.getSelectedIndex();
+            if (selected >= 0 && selected < buttons.length) {
+                buttons[selected].setSelected(true);
+                boolean showSidebar = selected != HOME_TAB && mainPanel.getWidth() >= 1180;
+                navigation.setVisible(showSidebar);
+                workbench.setSidebarVisible(showSidebar);
+            }
+        };
+        tabbedPane.addChangeListener(e -> {
+            update.run();
+            if (tabbedPane.getSelectedIndex() == WORKBENCH_TAB) workbench.refresh();
+            if (tabbedPane.getSelectedIndex() == CHANNEL_TAB) MessageTypeForm.getInstance().refreshAvailability();
+        });
+        mainPanel.addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent e) { update.run(); }
+        });
+        update.run();
+    }
+
+    public void saveLayout() {
+        if (layoutState != null) layoutState.saveNow();
     }
 
     {

@@ -81,7 +81,7 @@ public class QiNiuYunMsgSender implements IMsgSender {
             String telNum = msgData[0];
 
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
                 JSONArray mobilesJson = new JSONArray();
@@ -105,6 +105,7 @@ public class QiNiuYunMsgSender implements IMsgSender {
                         .header("Authorization", authorization)
                         .post(RequestBody.create(body, MediaType.get("application/json")))
                         .build();
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
                 String responseBody = response.body();
                 sendResult.setHttpStatus(response.statusCode());
@@ -112,15 +113,12 @@ public class QiNiuYunMsgSender implements IMsgSender {
                 if (response.statusCode() == 200 && !responseBody.contains("error")) {
                     sendResult.setSuccess(true);
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(responseBody);
-                    log.error(responseBody);
+                    sendResult.responseFailure(false);
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

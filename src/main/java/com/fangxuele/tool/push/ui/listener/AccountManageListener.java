@@ -1,10 +1,7 @@
 package com.fangxuele.tool.push.ui.listener;
 
-import cn.hutool.core.thread.ThreadUtil;
-import cn.hutool.log.Log;
-import cn.hutool.log.LogFactory;
 import com.fangxuele.tool.push.App;
-import com.fangxuele.tool.push.dao.TAccountMapper;
+import com.fangxuele.tool.push.dao.*;
 import com.fangxuele.tool.push.domain.TAccount;
 import com.fangxuele.tool.push.logic.msgsender.MsgSenderFactory;
 import com.fangxuele.tool.push.ui.form.*;
@@ -12,90 +9,117 @@ import com.fangxuele.tool.push.util.MybatisUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 
 import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
-/**
- * <pre>
- * 编辑账号tab相关事件监听
- * </pre>
- *
- * @author <a href="https://github.com/rememberber">RememBerBer</a>
- * @since 2021/3/18.
- */
-public class AccountManageListener {
-    private static final Log logger = LogFactory.get();
-
-    private static TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
+public final class AccountManageListener {
+    private static final TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
+    private static final TMsgMapper msgMapper = MybatisUtil.getSqlSession().getMapper(TMsgMapper.class);
+    private static final TPeopleMapper peopleMapper = MybatisUtil.getSqlSession().getMapper(TPeopleMapper.class);
+    private static final TTaskMapper taskMapper = MybatisUtil.getSqlSession().getMapper(TTaskMapper.class);
 
     public static void addListeners() {
-        JTable accountListTable = AccountManageForm.getInstance().getAccountListTable();
-        JSplitPane accountPanel = MainWindow.getInstance().getAccountPanel();
+        AccountManageForm form = AccountManageForm.getInstance();
+        JTable table = form.getAccountListTable();
+        JSplitPane panel = MainWindow.getInstance().getAccountPanel();
 
-        // 点击左侧表格事件
-        accountListTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                int selectedRow = accountListTable.getSelectedRow();
-                String selectedMsgName = accountListTable
-                        .getValueAt(selectedRow, 0).toString();
-
-                AccountEditForm.init(selectedMsgName);
-                super.mousePressed(e);
+        boolean[] restoringSelection = {false};
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting() || restoringSelection[0] || table.getSelectedRowCount() != 1) return;
+            Object value = table.getValueAt(table.getSelectedRow(), 0);
+            AccountEditForm editor = AccountEditForm.getInstance();
+            if (value == null || Objects.equals(value.toString(), editor.getLoadedAccountName())) return;
+            if (!editor.confirmDiscard(panel)) {
+                restoringSelection[0] = true;
+                try {
+                    table.clearSelection();
+                    String original = editor.getLoadedAccountName();
+                    for (int row = 0; original != null && row < table.getModel().getRowCount(); row++) {
+                        if (original.equals(table.getModel().getValueAt(row, 0))) {
+                            int visible = table.convertRowIndexToView(row);
+                            if (visible >= 0) table.setRowSelectionInterval(visible, visible);
+                            break;
+                        }
+                    }
+                } finally { restoringSelection[0] = false; }
+                return;
+            }
+            try { AccountEditForm.init(value.toString()); }
+            catch (RuntimeException failure) {
+                JOptionPane.showMessageDialog(panel, "账号读取失败，请刷新账号列表。", "账号", JOptionPane.WARNING_MESSAGE);
+                AccountEditForm.clear();
+                AccountManageForm.initMessageList();
             }
         });
 
-        // 账号管理-删除
-        AccountManageForm.getInstance().getAccountListTableDeleteButton().addActionListener(e -> {
-            int[] selectedRows = accountListTable.getSelectedRows();
-            if (selectedRows.length == 0) {
-                JOptionPane.showMessageDialog(accountPanel, "请至少选择一个！", "提示",
-                        JOptionPane.INFORMATION_MESSAGE);
-                return;
+        form.getAccountListTableDeleteButton().addActionListener(e -> {
+            int[] rows = table.getSelectedRows();
+            if (rows.length == 0) return;
+            List<Integer> ids = new ArrayList<>();
+            for (int row : rows) {
+                Object id = table.getModel().getValueAt(table.convertRowIndexToModel(row), 1);
+                if (id instanceof Integer selectedId) ids.add(selectedId);
             }
-            int isDelete = JOptionPane.showConfirmDialog(accountPanel, "确认删除？", "确认",
-                    JOptionPane.YES_NO_OPTION);
-            if (isDelete != JOptionPane.YES_OPTION) {
-                return;
-            }
-            DefaultTableModel tableModel = (DefaultTableModel) accountListTable.getModel();
-            int msgType = App.config.getMsgType();
-            int[] rowsToDelete = selectedRows.clone();
-            String[] accountNames = new String[rowsToDelete.length];
-            for (int i = 0; i < rowsToDelete.length; i++) {
-                accountNames[i] = (String) tableModel.getValueAt(rowsToDelete[i], 0);
-            }
-            ThreadUtil.execute(() -> {
+            if (ids.isEmpty() || JOptionPane.showConfirmDialog(panel,
+                    "确认删除所选 " + ids.size() + " 个账号？\n若其他消息、人群或任务仍使用账号，将阻止删除。",
+                    "删除账号", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+            int type = App.config.getMsgType();
+            form.getAccountListTableDeleteButton().setEnabled(false);
+            UiThreadUtil.runOffUi(() -> {
                 try {
-                    for (String accountName : accountNames) {
-                        TAccount account = accountMapper.selectByMsgTypeAndAccountName(msgType, accountName);
-                        accountMapper.deleteByMsgTypeAndAccountName(msgType, accountName);
-                        if (account != null) {
-                            MsgSenderFactory.removeAccount(msgType, account.getId());
+                    MybatisUtil.withSessionLock(() -> {
+                        // Validate ALL selections first, before performing any delete.
+                        List<TAccount> accounts = new ArrayList<>();
+                        for (Integer id : ids) {
+                            TAccount account = accountMapper.selectByPrimaryKey(id);
+                            if (account == null || !Objects.equals(account.getMsgType(), type)) {
+                                throw new IllegalStateException("账号列表已变化，请刷新后重试");
+                            }
+                            if (!msgMapper.selectByMsgTypeAndAccountId(type, id).isEmpty()
+                                    || !peopleMapper.selectByMsgTypeAndAccountId(String.valueOf(type), id).isEmpty()
+                                    || taskMapper.selectAll().stream().anyMatch(task -> Objects.equals(task.getAccountId(), id))) {
+                                throw new IllegalStateException("存在引用该账号的消息、人群或任务，请先解除引用");
+                            }
+                            accounts.add(account);
                         }
-                    }
-                    UiThreadUtil.runOnUi(() -> {
-                        for (int i = rowsToDelete.length - 1; i >= 0; i--) {
-                            tableModel.removeRow(rowsToDelete[i]);
+                        for (TAccount account : accounts) {
+                            accountMapper.deleteByPrimaryKey(account.getId());
+                            MsgSenderFactory.removeAccount(type, account.getId());
                         }
-                        AccountEditForm.init(null);
-                        PeopleManageForm.init();
+                        return null;
                     });
-                } catch (Exception e1) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(accountPanel, "删除失败！\n\n" + e1.getMessage(), "失败",
-                            JOptionPane.ERROR_MESSAGE));
-                    logger.error(e1);
+                    UiThreadUtil.runOnUi(() -> {
+                        if (type == App.config.getMsgType()) {
+                            AccountEditForm.clear();
+                            AccountManageForm.initMessageList();
+                            MessageManageForm.init();
+                            PeopleManageForm.init();
+                        }
+                    });
+                } catch (Exception failure) {
+                    UiThreadUtil.runOnUi(() -> {
+                        JOptionPane.showMessageDialog(panel, "删除未完成。请确认没有消息、人群或任务引用账号，然后刷新重试。",
+                                "删除账号", JOptionPane.WARNING_MESSAGE);
+                        if (type == App.config.getMsgType()) AccountManageForm.initMessageList();
+                    });
                 }
             });
         });
 
-        // 编辑账号-新建
-        AccountManageForm.getInstance().getCreateAccountButton().addActionListener(e -> {
-//            MessageTypeForm.init();
+        form.getCreateAccountButton().addActionListener(e -> {
+            if (!AccountEditForm.getInstance().confirmDiscard(panel)) return;
+            table.clearSelection();
             AccountEditForm.clear();
-
-            AccountEditForm.getInstance().getAccountNameField().grabFocus();
+            AccountEditForm.getInstance().getAccountNameField().requestFocusInWindow();
+        });
+        form.getListSupport().getDuplicateButton().addActionListener(e -> {
+            int selected = table.getSelectedRow();
+            if (selected < 0 || table.getSelectedRowCount() != 1 || !AccountEditForm.getInstance().confirmDiscard(panel)) return;
+            String name = String.valueOf(table.getValueAt(selected, 0));
+            AccountEditForm.init(name);
+            table.clearSelection();
+            AccountEditForm.markCopy(name + "（副本）");
         });
     }
 }

@@ -62,7 +62,7 @@
             </constraints>
             <properties/>
           </component>
-          <component id="de640" class="javax.swing.JTextField" binding="accessKeySecretTextField">
+          <component id="de640" class="javax.swing.JPasswordField" binding="accessKeySecretTextField">
             <constraints>
               <grid row="1" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                 <preferred-size width="150" height="-1"/>

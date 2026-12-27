@@ -44,7 +44,10 @@ final class ClassicTaskGateway implements ClassicAiService.Gateway {
 
     @Override
     public ClassicAiService.Operation prepare(int taskId, String fingerprint, boolean dryRun) {
-        return MybatisUtil.withSessionLock(() -> {
+        TaskExecutionGuard.Lease lease = TaskExecutionGuard.tryAcquire(taskId);
+        if (lease == null) throw new IllegalStateException("任务已运行或正在准备，请等待完成");
+        try {
+            return MybatisUtil.withSessionLock(() -> {
             Resources r = resources(taskId);
             if (!r.fingerprint().equals(fingerprint)) {
                 throw new IllegalArgumentException("任务、消息、账号或人群已变化，请重新 prepare_run 并核对预览");
@@ -71,15 +74,21 @@ final class ClassicTaskGateway implements ClassicAiService.Gateway {
                 senders.add(sender);
             }
             TaskRunThread runner = new TaskRunThread(r.task(), r.message(), recipients, senders, dryRun ? 1 : 0);
+            runner.reserve(lease);
             return new ClassicAiService.Operation() {
                 @Override public void run() { runner.run(); }
+                @Override public void close() { runner.releaseReservation(); }
                 @Override public JsonObject progress() {
                     TTaskHis history = runner.getTaskHis();
-                    if (history == null) return AiJson.object("totalCount", recipients.size(), "successCount", 0, "failCount", 0);
+                    if (history == null) return AiJson.object("totalCount", recipients.size(), "successCount", 0, "failCount", 0, "unknownCount", 0, "status", TaskStatusEnum.INIT_CODE);
                     return historySummary(history);
                 }
             };
-        });
+            });
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
     }
 
     @Override
@@ -127,7 +136,11 @@ final class ClassicTaskGateway implements ClassicAiService.Gateway {
     private static JsonObject historySummary(TTaskHis his) {
         return AiJson.object("historyId", his.getId(), "taskId", his.getTaskId(), "dryRun", his.getDryRun(),
                 "status", his.getStatus(), "totalCount", his.getTotalCnt(), "successCount", his.getSuccessCnt(),
-                "failCount", his.getFailCnt(), "startTime", his.getStartTime(), "endTime", his.getEndTime());
+                "failCount", his.getFailCnt(), "unknownCount", his.getUnknownCnt(),
+                "acceptedCount", Integer.valueOf(1).equals(his.getDryRun()) ? 0 : his.getSuccessCnt(),
+                "simulatedCount", Integer.valueOf(1).equals(his.getDryRun()) ? his.getSuccessCnt() : 0,
+                "deliveryVerified", false, "retryable", Integer.valueOf(1).equals(his.getRetryable()),
+                "startTime", his.getStartTime(), "endTime", his.getEndTime());
     }
 
     private static JsonObject page(List<JsonObject> all, int offset, int limit) {
@@ -141,7 +154,7 @@ final class ClassicTaskGateway implements ClassicAiService.Gateway {
         if (source.isJsonObject()) {
             JsonObject result = new JsonObject();
             source.getAsJsonObject().entrySet().forEach(entry -> result.add(entry.getKey(),
-                    entry.getKey().toLowerCase(Locale.ROOT).matches(".*(password|secret|token|authorization|cookie|header|webhook|credential).*" )
+                    entry.getKey().toLowerCase(Locale.ROOT).matches(".*(password|secret|token|authorization|cookie|header|webhook|credential|params).*" )
                             ? new JsonPrimitive("[已隐藏]") : redact(entry.getValue())));
             return result;
         }
@@ -149,6 +162,19 @@ final class ClassicTaskGateway implements ClassicAiService.Gateway {
             JsonArray result = new JsonArray();
             source.getAsJsonArray().forEach(value -> result.add(redact(value)));
             return result;
+        }
+        if (source.isJsonPrimitive() && source.getAsJsonPrimitive().isString()) {
+            String raw = source.getAsString();
+            if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                try {
+                    java.net.URI target = java.net.URI.create(raw);
+                    if (target.getHost() != null) {
+                        return new JsonPrimitive(target.getScheme() + "://" + target.getHost()
+                                + (target.getPort() < 0 ? "" : ":" + target.getPort()) + "/[路径和参数已隐藏]");
+                    }
+                } catch (IllegalArgumentException ignored) { }
+            }
+            return new JsonPrimitive(com.fangxuele.tool.push.maintenance.ClassicRedaction.mask(raw));
         }
         return source.deepCopy();
     }

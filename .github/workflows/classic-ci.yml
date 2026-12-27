@@ -8,6 +8,7 @@ on:
       - 'scripts/package_classic_update.py'
       - 'scripts/sign_classic_update.mjs'
       - 'scripts/test_classic_update_package.py'
+      - 'scripts/run_classic_ui_smoke.py'
       - 'scripts/generate_download_links.py'
       - 'scripts/test_manage_releases.py'
       - 'scripts/test_generate_download_links.py'
@@ -21,6 +22,7 @@ on:
       - 'scripts/package_classic_update.py'
       - 'scripts/sign_classic_update.mjs'
       - 'scripts/test_classic_update_package.py'
+      - 'scripts/run_classic_ui_smoke.py'
       - 'scripts/generate_download_links.py'
       - 'scripts/test_manage_releases.py'
       - 'scripts/test_generate_download_links.py'
@@ -52,3 +54,25 @@ jobs:
         run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
       - name: Test Classic and local AI bridge
         run: mvn -B -ntp test "-Djava.awt.headless=true"
+      - name: Build native Swing smoke classpath
+        run: mvn -B -ntp dependency:build-classpath "-Dmdep.outputFile=target/classic-test-classpath.txt"
+      - name: Native Swing smoke (Linux virtual display)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! fc-list :lang=zh | grep -q .; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth fonts-noto-cjk
+          fi
+          xvfb-run -a -s "-screen 0 1600x1000x24" python scripts/run_classic_ui_smoke.py
+      - name: Native Swing smoke (macOS, Windows)
+        if: runner.os != 'Linux'
+        run: python scripts/run_classic_ui_smoke.py
+      - name: Upload isolated Swing visual regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classic-ui-${{ matrix.os }}
+          path: target/classic-ui-check
+          if-no-files-found: ignore
+          retention-days: 7

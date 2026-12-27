@@ -6,6 +6,8 @@ import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.logic.msgsender.ProviderTrafficController;
 import com.fangxuele.tool.push.logic.carriersms.CarrierSmsSessionRegistry;
 import com.fangxuele.tool.push.ui.dialog.FontSizeAdjustDialog;
+import com.fangxuele.tool.push.ui.component.SystemAppearance;
+import com.fangxuele.tool.push.update.ClassicUpdateGuard;
 import com.fangxuele.tool.push.ui.form.*;
 import com.fangxuele.tool.push.util.HttpClientRegistry;
 import com.fangxuele.tool.push.util.SystemUtil;
@@ -82,8 +84,47 @@ public class Init {
     /**
      * 其他初始化
      */
-    public static void initOthers() {
+    private static final String FOLLOW_SYSTEM = "跟随系统（自动）";
+    private static Timer systemAppearanceTimer;
+    private static boolean systemAppearanceDark;
+    private static boolean appearanceCheckRunning;
 
+    public static void initOthers() {
+        if (systemAppearanceTimer != null) return;
+        systemAppearanceTimer = new Timer(15000, e -> {
+            if (!FOLLOW_SYSTEM.equals(App.config.getTheme()) || appearanceCheckRunning) return;
+            appearanceCheckRunning = true;
+            new SwingWorker<Boolean, Void>() {
+                @Override protected Boolean doInBackground() { return SystemAppearance.isDark(); }
+                @Override protected void done() {
+                    appearanceCheckRunning = false;
+                    try {
+                        boolean dark = get();
+                        if (FOLLOW_SYSTEM.equals(App.config.getTheme()) && dark != systemAppearanceDark) {
+                            applySystemAppearance(dark);
+                            applyThemeDetails();
+                            initGlobalFont();
+                            SwingUtilities.updateComponentTreeUI(App.mainFrame);
+                        }
+                    } catch (Exception ignored) { /* explicit theme remains available */ }
+                }
+            }.execute();
+        });
+        systemAppearanceTimer.start();
+    }
+
+    private static void applySystemAppearance(boolean dark) {
+        systemAppearanceDark = dark;
+        if (SystemUtil.isMacOs()) {
+            if (dark) FlatMacDarkLaf.setup(); else FlatMacLightLaf.setup();
+        } else {
+            if (dark) FlatDarkLaf.setup(); else FlatLightLaf.setup();
+        }
+    }
+
+    private static void applyThemeDetails() {
+        FlatSVGIcon.ColorFilter.getInstance().setMapper(FlatLaf.isLafDark() ? color -> color : color -> color.darker().darker());
+        UIManager.put("TitlePane.unifiedBackground", App.config.isUnifiedBackground());
     }
 
     /**
@@ -92,6 +133,9 @@ public class Init {
     public static void initTheme() {
         try {
             switch (App.config.getTheme()) {
+                case FOLLOW_SYSTEM:
+                    applySystemAppearance(SystemAppearance.isDark());
+                    break;
                 case "系统默认":
                     UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
                     break;
@@ -152,16 +196,7 @@ public class Init {
                     FlatDarculaLaf.setup();
             }
 
-            if (FlatLaf.isLafDark()) {
-//                FlatSVGIcon.ColorFilter.getInstance().setMapper(color -> color.brighter().brighter());
-            } else {
-                FlatSVGIcon.ColorFilter.getInstance().setMapper(color -> color.darker().darker());
-//                SwingUtilities.windowForComponent(App.mainFrame).repaint();
-            }
-
-            if (App.config.isUnifiedBackground()) {
-                UIManager.put("TitlePane.unifiedBackground", true);
-            }
+            applyThemeDetails();
 
         } catch (Exception e) {
             logger.error(e);
@@ -240,9 +275,7 @@ public class Init {
                     App.mainFrame.setVisible(true);
                     App.mainFrame.requestFocus();
                 });
-                exitItem.addActionListener(e -> {
-                    shutdown();
-                });
+                exitItem.addActionListener(e -> requestShutdown());
 
                 popupMenu.add(openItem);
                 popupMenu.add(exitItem);
@@ -295,7 +328,38 @@ public class Init {
         }
     }
 
+    /**
+     * Normal exit must share the task/maintenance gate with automatic updates.
+     * The verified updater already owns the gate when calling shutdown directly.
+     */
+    public static void requestShutdown() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(Init::requestShutdown);
+            return;
+        }
+        if (App.mainFrame == null || !App.mainFrame.isReady()) return;
+        if (!ClassicUpdateGuard.beginUpdate()) {
+            JOptionPane.showMessageDialog(App.mainFrame,
+                    "任务执行中或正在进行维护，请停止任务或等待操作完成再退出。", "暂不能退出",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        try {
+            shutdown();
+        } catch (RuntimeException e) {
+            // Keep the process gated if a shutdown step fails; we must not start
+            // new sends against a partly stopped HTTP/session subsystem.
+            logger.error("Classic exit could not complete safely", e);
+            JOptionPane.showMessageDialog(App.mainFrame,
+                    "安全退出未能完成，已禁止启动新的推送任务。请查看应用日志后处理。",
+                    "退出未完成", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     public static void shutdown() {
+        if (SwingUtilities.isEventDispatchThread() && App.mainFrame != null) {
+            MainWindow.getInstance().saveLayout();
+        }
         com.fangxuele.tool.push.ai.ClassicAiIntegration.stop();
         CarrierSmsSessionRegistry.shutdown();
         HttpClientRegistry.shutdown();

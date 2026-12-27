@@ -53,6 +53,15 @@ public class PeopleEditForm {
     private static PeopleEditForm peopleEditForm;
 
     private static final AtomicInteger dataTableLoadSeq = new AtomicInteger(0);
+    private static final int PAGE_SIZE=100;
+    private long currentPage;
+    private String keyword="";
+    private final JLabel pageLabel=new JLabel("0 / 0");
+    private final JButton previousPageButton=new JButton("上一页");
+    private final JButton nextPageButton=new JButton("下一页");
+    private final JButton cancelImportButton=new JButton("取消导入");
+    private boolean validSelection;
+    private long totalRows;
 
     private static TPeopleMapper peopleMapper = MybatisUtil.getSqlSession().getMapper(TPeopleMapper.class);
     private static TPeopleDataMapper peopleDataMapper = MybatisUtil.getSqlSession().getMapper(TPeopleDataMapper.class);
@@ -61,8 +70,37 @@ public class PeopleEditForm {
 
     private PeopleEditForm() {
         UndoUtil.register(this);
+        JPanel footer=(JPanel)clearAllButton.getParent();
+        for(Component c:footer.getComponents())if(c instanceof JLabel label && label.getText().startsWith("注：列表仅展示"))footer.remove(c);
+        JPanel pages=new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));
+        pages.add(previousPageButton);pages.add(pageLabel);pages.add(nextPageButton);
+        footer.add(pages,new GridConstraints(0,0,1,1,GridConstraints.ANCHOR_WEST,GridConstraints.FILL_NONE,GridConstraints.SIZEPOLICY_CAN_SHRINK,GridConstraints.SIZEPOLICY_FIXED,null,null,null,0,false));
+        previousPageButton.setEnabled(false);nextPageButton.setEnabled(false);
+        for(Component c:memberTabUpPanel.getComponents())if(c instanceof Spacer && memberTabUpPanel.getComponentCount()>1){memberTabUpPanel.remove(c);break;}
+        JButton cancel=cancelImportButton;
+        cancel.setToolTipText("取消尚未提交的人群导入，保留现有数据");
+        memberTabUpPanel.add(cancel,new GridConstraints(1,2,1,1,GridConstraints.ANCHOR_EAST,GridConstraints.FILL_NONE,GridConstraints.SIZEPOLICY_FIXED,GridConstraints.SIZEPOLICY_FIXED,null,null,null,0,false));
+        cancel.addActionListener(e->{boolean requested=com.fangxuele.tool.push.util.AudienceImportStage.cancelManual(PeopleManageListener.selectedPeopleId);
+            JOptionPane.showMessageDialog(mainPanel,requested?"已请求取消，导入将停止；原数据保留。":"当前没有可取消的手工导入。");});
+        applySelectionActions();
+        Timer stateTimer=new Timer(400,e->applySelectionActions());
+        stateTimer.start();
+        memberListTable.getSelectionModel().addListSelectionListener(e->applySelectionActions());
+        previousPageButton.addActionListener(e->{if(PeopleManageListener.selectedPeopleId!=null&&currentPage>0)loadPage(PeopleManageListener.selectedPeopleId,keyword,currentPage-1);});
+        nextPageButton.addActionListener(e->{if(PeopleManageListener.selectedPeopleId!=null)loadPage(PeopleManageListener.selectedPeopleId,keyword,currentPage+1);});
     }
 
+    private void applySelectionActions(){
+        Integer id=PeopleManageListener.selectedPeopleId;
+        boolean selected=validSelection&&id!=null;
+        boolean active=com.fangxuele.tool.push.util.AudienceImportStage.manualInProgress(id);
+        cancelImportButton.setEnabled(selected&&com.fangxuele.tool.push.util.AudienceImportStage.canCancelManual(id));
+        searchButton.setEnabled(selected);searchTextField.setEnabled(selected);
+        importButton.setEnabled(selected&&!active);
+        clearAllButton.setEnabled(selected&&!active&&totalRows>0);
+        exportButton.setEnabled(selected&&totalRows>0);
+        deleteButton.setEnabled(selected&&!active&&memberListTable.getSelectedRowCount()>0);
+    }
     public static PeopleEditForm getInstance() {
         if (peopleEditForm == null) {
             peopleEditForm = new PeopleEditForm();
@@ -94,93 +132,78 @@ public class PeopleEditForm {
      * @param peopleId
      */
     public static void initDataTable(int peopleId) {
-        final int loadSeq = dataTableLoadSeq.incrementAndGet();
-        UiThreadUtil.runOffUi(() -> {
-            TPeople tPeople = peopleMapper.selectByPrimaryKey(peopleId);
-            Long totalCount = peopleDataMapper.countByPeopleId(peopleId);
-            TAccount tAccount = null;
-            TPeopleImportConfig tPeopleImportConfig = null;
-            String msgTypeName = null;
-            if (tPeople != null) {
-                tAccount = accountMapper.selectByPrimaryKey(tPeople.getAccountId());
-                msgTypeName = MessageTypeEnum.getName(tPeople.getMsgType());
-                tPeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-            }
-            List<TPeopleData> peopleDataList = peopleDataMapper.selectByPeopleIdLimit20(peopleId);
-            List<Object[]> rows = new ArrayList<>(peopleDataList.size());
-            for (TPeopleData peopleData : peopleDataList) {
-                rows.add(new Object[]{peopleData.getPin(), peopleData.getVarData(), peopleData.getId()});
-            }
-
-            final TPeople peopleRef = tPeople;
-            final TAccount accountRef = tAccount;
-            final TPeopleImportConfig importConfigRef = tPeopleImportConfig;
-            final String msgTypeNameRef = msgTypeName;
-            final Long totalCountRef = totalCount;
-            UiThreadUtil.runOnUi(() -> {
-                if (loadSeq != dataTableLoadSeq.get()) {
-                    return;
-                }
-                if (peopleRef != null) {
-                    peopleEditForm.getPeopleNameLabel().setText(peopleRef.getPeopleName());
-                    if (totalCountRef != null) {
-                        peopleEditForm.getMemberTabCountLabel().setText(String.valueOf(totalCountRef));
-                    }
-                    if (accountRef != null) {
-                        peopleEditForm.getPeopleAccountLabel().setText(accountRef.getAccountName());
-                    }
-                    peopleEditForm.getPeopleMsgTypeLabel().setText(msgTypeNameRef);
-                    if (importConfigRef != null) {
-                        peopleEditForm.getLastImportWayLabel().setText(
-                                PeopleImportWayEnum.getName(Integer.parseInt(importConfigRef.getLastWay())));
-                    }
-                }
-                JTable memberListTable = peopleEditForm.getMemberListTable();
-                String[] headerNames = {"PIN", "VarData", "id"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
-                memberListTable.setModel(model);
-                for (Object[] row : rows) {
-                    model.addRow(row);
-                }
-                JTableUtil.hideColumn(memberListTable, 2);
-                TableColumnModel tableColumnModel = memberListTable.getColumnModel();
-                tableColumnModel.getColumn(0).setPreferredWidth(peopleEditForm.getImportButton().getWidth() * 3);
-                tableColumnModel.getColumn(0).setMaxWidth(peopleEditForm.getImportButton().getWidth() * 3);
-            });
+        PeopleEditForm form=getInstance();
+        form.searchTextField.setText("");
+        loadPage(peopleId,"",0);
+    }
+    public static void refreshIfSelected(Integer peopleId){
+        if(peopleId!=null&&java.util.Objects.equals(peopleId,PeopleManageListener.selectedPeopleId)){
+            PeopleEditForm form=getInstance();loadPage(peopleId,form.keyword,form.currentPage);
+        }
+    }
+    public static void search(String keyword){
+        Integer peopleId=PeopleManageListener.selectedPeopleId;
+        if(peopleId!=null)loadPage(peopleId,keyword==null?"":keyword.trim(),0);
+    }
+    private record Page(TPeople people,TAccount account,TPeopleImportConfig config,long total,long filtered,long page,List<TPeopleData> rows){}
+    private static void loadPage(int peopleId,String keyword,long requested){
+        PeopleEditForm form=getInstance();
+        int seq=dataTableLoadSeq.incrementAndGet();
+        form.previousPageButton.setEnabled(false);form.nextPageButton.setEnabled(false);
+        form.validSelection=false;form.applySelectionActions();
+        UiThreadUtil.runOffUi(()->{
+            try {
+                Page page=MybatisUtil.withSessionLock(()->{
+                    TPeople people=peopleMapper.selectByPrimaryKey(peopleId);
+                    if(people==null)return null;
+                    TAccount account=accountMapper.selectByPrimaryKey(people.getAccountId());
+                    long total=java.util.Optional.ofNullable(peopleDataMapper.countByPeopleId(peopleId)).orElse(0L);
+                    long filtered=java.util.Optional.ofNullable(peopleDataMapper.countSearch(peopleId,keyword)).orElse(0L);
+                    long index=Math.max(0,Math.min(requested,(Math.max(1,filtered)-1)/PAGE_SIZE));
+                    return new Page(people,account,peopleImportConfigMapper.selectByPeopleId(peopleId),total,filtered,index,
+                        peopleDataMapper.selectPage(peopleId,keyword,PAGE_SIZE,index*PAGE_SIZE));
+                });
+                UiThreadUtil.runOnUi(()->{
+                    if(seq!=dataTableLoadSeq.get()||!java.util.Objects.equals(PeopleManageListener.selectedPeopleId,peopleId))return;
+                    if(page==null){clearAll();return;}
+                    form.keyword=keyword;form.currentPage=page.page();
+                    form.peopleNameLabel.setText(page.people().getPeopleName());
+                    form.peopleAccountLabel.setText(page.account()==null?"-":page.account().getAccountName());
+                    form.peopleMsgTypeLabel.setText(MessageTypeEnum.getName(page.people().getMsgType()));
+                    form.memberTabCountLabel.setText(String.valueOf(page.total()));
+                    String source="-";
+                    if(page.config()!=null){try{source=PeopleImportWayEnum.getName(Integer.parseInt(page.config().getLastWay()));}catch(NumberFormatException ignored){source="手工";}}
+                    form.lastImportWayLabel.setText(source);
+                    long pages=(page.filtered()+PAGE_SIZE-1)/PAGE_SIZE;
+                    form.pageLabel.setText((pages==0?0:page.page()+1)+" / "+pages+"（匹配 "+page.filtered()+"）");
+                    form.previousPageButton.setEnabled(page.page()>0);form.nextPageButton.setEnabled(page.page()+1<pages);
+                    form.validSelection=page.account()!=null;
+                    form.totalRows=page.total();
+                    initPeopleDataTable(page.rows());form.applySelectionActions();
+                });
+            }catch(Exception ex){UiThreadUtil.runOnUi(()->{if(seq==dataTableLoadSeq.get())JOptionPane.showMessageDialog(form.mainPanel,"读取人群失败，请重试。","提示",JOptionPane.WARNING_MESSAGE);});}
         });
     }
-
-    public static void initPeopleDataTable(List<TPeopleData> peopleDataList) {
-        JTable memberListTable = peopleEditForm.getMemberListTable();
-
-        // 人群数据列表
-        String[] headerNames = {"PIN", "VarData", "id"};
-        DefaultTableModel model = new DefaultTableModel(null, headerNames);
-        memberListTable.setModel(model);
-        // 隐藏表头
-//        JTableUtil.hideTableHeader(memberListTable);
-
-        Object[] data;
-
-        for (TPeopleData peopleData : peopleDataList) {
-            data = new Object[3];
-            data[0] = peopleData.getPin();
-            data[1] = peopleData.getVarData();
-            data[2] = peopleData.getId();
-            model.addRow(data);
-        }
-        // 隐藏id列
-        JTableUtil.hideColumn(memberListTable, 2);
-        // 设置列宽
-        TableColumnModel tableColumnModel = memberListTable.getColumnModel();
-        tableColumnModel.getColumn(0).setPreferredWidth(peopleEditForm.getImportButton().getWidth() * 3);
-        tableColumnModel.getColumn(0).setMaxWidth(peopleEditForm.getImportButton().getWidth() * 3);
+    public static void initPeopleDataTable(List<TPeopleData> rows){
+        JTable table=getInstance().memberListTable;
+        DefaultTableModel model=new DefaultTableModel(null,new String[]{"PIN","VarData","id"}){
+            @Override public boolean isCellEditable(int row,int column){return false;}
+        };
+        for(TPeopleData row:rows)model.addRow(new Object[]{row.getPin(),row.getVarData(),row.getId()});
+        table.setModel(model);JTableUtil.hideColumn(table,2);
     }
 
     public static void clearAll() {
+        getInstance();
+        dataTableLoadSeq.incrementAndGet();
         PeopleManageListener.selectedPeopleId = null;
+        peopleEditForm.currentPage=0;peopleEditForm.keyword="";
+        peopleEditForm.searchTextField.setText("");
+        peopleEditForm.pageLabel.setText("0 / 0");peopleEditForm.previousPageButton.setEnabled(false);peopleEditForm.nextPageButton.setEnabled(false);
+        peopleEditForm.validSelection=false;peopleEditForm.totalRows=0;
+        peopleEditForm.applySelectionActions();
 
-        peopleEditForm.getPeopleNameLabel().setText("-");
+        peopleEditForm.getPeopleNameLabel().setText("请在左侧选择或新建人群");
         peopleEditForm.getMemberTabCountLabel().setText("-");
         peopleEditForm.getPeopleAccountLabel().setText("-");
         peopleEditForm.getPeopleMsgTypeLabel().setText("-");

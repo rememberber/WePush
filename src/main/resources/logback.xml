@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+    <conversionRule conversionWord="safeMsg" class="com.fangxuele.tool.push.maintenance.ClassicRedaction$Message"/>
+    <conversionRule conversionWord="safeEx" class="com.fangxuele.tool.push.maintenance.ClassicRedaction$ErrorType"/>
     <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} :%line - %msg%n</pattern>
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} :%line - %safeMsg %safeEx%n</pattern>
         </encoder>
     </appender>
 
@@ -11,7 +13,7 @@
             <fileNamePattern>${user.home}/.WePush5/logs/wechat-push.%d{yyyy-MM-dd}.log</fileNamePattern>
         </rollingPolicy>
         <encoder>
-            <pattern>%date{HH:mm:ss.SSS} [%thread] %-5level %logger{36} :%line - %msg%n</pattern>
+            <pattern>%date{HH:mm:ss.SSS} [%thread] %-5level %logger{36} :%line - %safeMsg %safeEx%n</pattern>
         </encoder>
     </appender>
 

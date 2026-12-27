@@ -11,7 +11,7 @@ import static java.nio.file.StandardCopyOption.*;
 
 /** Separate JVM, running entirely from a private sibling stage; never forcibly kills a process. */
 public final class ClassicUpdateHelper {
-    private static final List<String> PROFILE_FILES=List.of("WePush.db","WePush.db-wal","WePush.db-shm","config/config.setting");
+    private static final List<String> PROFILE_FILES=List.of("WePush.db","WePush.db-wal","WePush.db-shm","config/config.setting","security/credentials.key");
     private ClassicUpdateHelper(){}
     public static void main(String[] args){
         try{if(args.length!=1)throw new IOException("Expected private update stage");run(Path.of(args[0]));}

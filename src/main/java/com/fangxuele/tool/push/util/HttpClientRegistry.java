@@ -49,6 +49,10 @@ public final class HttpClientRegistry {
 
     private static final Map<ClientKey, OkHttpClient> CLIENTS = new ConcurrentHashMap<>();
     private static final Map<AccountKey, MetricsBucket> METRICS = new ConcurrentHashMap<>();
+    // Retired captured clients remain usable by already-prepared immutable tasks. Weak refs allow
+    // normal reclamation once no sender references them; shutdown explicitly stops those still alive.
+    private static final java.util.concurrent.ConcurrentLinkedQueue<java.lang.ref.WeakReference<OkHttpClient>> RETIRED =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     private HttpClientRegistry() {
     }
@@ -72,23 +76,21 @@ public final class HttpClientRegistry {
         CLIENTS.entrySet().removeIf(entry -> {
             ClientKey key = entry.getKey();
             if (key.messageType() == messageType && key.accountId() == accountId) {
-                close(entry.getValue());
+                retire(entry.getValue());
                 return true;
             }
             return false;
         });
-        METRICS.remove(new AccountKey(messageType, accountId));
     }
 
     public static void invalidateAccount(int accountId) {
         CLIENTS.entrySet().removeIf(entry -> {
             if (entry.getKey().accountId() == accountId) {
-                close(entry.getValue());
+                retire(entry.getValue());
                 return true;
             }
             return false;
         });
-        METRICS.keySet().removeIf(key -> key.accountId() == accountId);
     }
 
     public static MetricsSnapshot snapshot(int messageType, int accountId) {
@@ -129,6 +131,11 @@ public final class HttpClientRegistry {
     public static void shutdown() {
         CLIENTS.values().forEach(HttpClientRegistry::close);
         CLIENTS.clear();
+        for (var reference : RETIRED) {
+            OkHttpClient client = reference.get();
+            if (client != null) close(client);
+        }
+        RETIRED.clear();
         METRICS.clear();
     }
 
@@ -147,7 +154,12 @@ public final class HttpClientRegistry {
                 .readTimeout(options.readTimeout())
                 .writeTimeout(options.writeTimeout())
                 .callTimeout(options.callTimeout())
-                .retryOnConnectionFailure(true)
+                // A push may have been accepted before the connection failed. Do not replay it.
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor(OkHttpRequestUtil.SINGLE_ATTEMPT_START)
+                .addNetworkInterceptor(OkHttpRequestUtil.SINGLE_ATTEMPT_FENCE)
                 .eventListenerFactory(call -> new MetricsEventListener(accountKey));
 
         if (protocolMode == ProtocolMode.HTTP_1_ONLY) {
@@ -207,6 +219,14 @@ public final class HttpClientRegistry {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("无法初始化兼容模式 TLS", e);
         }
+    }
+
+    private static void retire(OkHttpClient client) {
+        RETIRED.removeIf(reference -> reference.get() == null);
+        RETIRED.add(new java.lang.ref.WeakReference<>(client));
+        // Evict idle connections only. Do not cancel a possible write or terminate a frozen sender
+        // just because the account editor saved a newer config.
+        client.connectionPool().evictAll();
     }
 
     private static void close(OkHttpClient client) {

@@ -59,14 +59,18 @@ public class DingTalkApiUtil {
     }
 
     public static JSONObject postJson(OkHttpClient httpClient, String url, JSONObject body) throws IOException {
-        return postJsonResponse(httpClient, url, body).body();
+        JsonResponse result = postJsonResponse(httpClient, url, body);
+        if (result.statusCode() < 200 || result.statusCode() >= 300) {
+            throw new IOException("钉钉 HTTP 请求失败（" + result.statusCode() + "）");
+        }
+        return result.body();
     }
 
     public static JsonResponse postJsonResponse(OkHttpClient httpClient, String url, JSONObject body) throws IOException {
         Request request = new Request.Builder().url(url)
                 .post(RequestBody.create(body.toJSONString(), JSON_MEDIA_TYPE)).build();
         OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
-        ensureSuccessful(response);
+        if (!response.isSuccessful()) return new JsonResponse(new JSONObject(), response.statusCode(), response.retryAfterMillis());
         return jsonResponse(response);
     }
 
@@ -77,7 +81,7 @@ public class DingTalkApiUtil {
 
     private static void ensureSuccessful(OkHttpRequestUtil.ResponseData response) throws IOException {
         if (!response.isSuccessful()) {
-            throw new IOException("钉钉 HTTP 请求失败（" + response.statusCode() + "）：" + response.body());
+            throw new IOException("钉钉 HTTP 请求失败（" + response.statusCode() + "）");
         }
     }
 

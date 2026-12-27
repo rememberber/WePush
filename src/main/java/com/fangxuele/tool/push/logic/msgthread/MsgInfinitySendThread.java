@@ -31,6 +31,7 @@ public class MsgInfinitySendThread extends Thread {
         this.workerName = workerName;
         this.iMsgSender = msgSender;
         this.infinityTaskRunThread = infinityTaskRunThread;
+        infinityTaskRunThread.inFlightWorkers.incrementAndGet();
         infinityTaskRunThread.activeThreadConcurrentLinkedQueue.offer(workerName);
         infinityTaskRunThread.threadStatusMap.put(workerName, true);
     }
@@ -40,6 +41,8 @@ public class MsgInfinitySendThread extends Thread {
         if (!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) {
             infinityTaskRunThread.activeThreadConcurrentLinkedQueue.remove(workerName);
             infinityTaskRunThread.threadStatusMap.put(workerName, false);
+            infinityTaskRunThread.returnSender(iMsgSender);
+            infinityTaskRunThread.inFlightWorkers.decrementAndGet();
             return;
         }
         try {
@@ -60,17 +63,17 @@ public class MsgInfinitySendThread extends Thread {
                 }
                 try {
                     List<SendResult> results = iMsgSender.sendBatch(batch);
-                    if (results.size() != batch.size()) {
+                    if (results == null || results.size() != batch.size() || results.stream().anyMatch(java.util.Objects::isNull)) {
                         throw new IllegalStateException("批量发送返回结果数量不一致：请求=" + batch.size() + "，结果=" + results.size());
                     }
                     for (int i = 0; i < batch.size(); i++) {
                         recordResult(batch.get(i), results.get(i));
                     }
                 } catch (Exception e) {
-                    ConsoleUtil.pushLog(infinityTaskRunThread.getLogWriter(), "发送异常：" + ExceptionUtils.getStackTrace(e));
+                    ConsoleUtil.pushLog(infinityTaskRunThread.getLogWriter(), "批次发送结果待核对，不自动补发");
                     for (String[] msgData : batch) {
-                        infinityTaskRunThread.increaseFail();
-                        infinityTaskRunThread.sendFailList.add(msgData);
+                        infinityTaskRunThread.unknownRecords.increment();
+                        infinityTaskRunThread.sendUnknownList.add(msgData);
                         infinityTaskRunThread.increaseProcessed();
                     }
                 }
@@ -78,18 +81,26 @@ public class MsgInfinitySendThread extends Thread {
         } finally {
             infinityTaskRunThread.activeThreadConcurrentLinkedQueue.remove(workerName);
             infinityTaskRunThread.threadStatusMap.put(workerName, false);
+            infinityTaskRunThread.returnSender(iMsgSender);
+            infinityTaskRunThread.inFlightWorkers.decrementAndGet();
             com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();
         }
     }
 
     private void recordResult(String[] msgData, SendResult sendResult) {
+        if(infinityTaskRunThread.getTTask().getMsgType()==com.fangxuele.tool.push.logic.MessageTypeEnum.HTTP_CODE&&java.util.Objects.equals(infinityTaskRunThread.getTTask().getSaveResult(),1)){
+            String body=sendResult instanceof com.fangxuele.tool.push.logic.msgsender.HttpSendResult http ? http.getBody() : "";
+            msgData=org.bouncycastle.util.Arrays.append(msgData,body==null?"":body);
+        }
         if (sendResult.isSuccess()) {
             infinityTaskRunThread.increaseSuccess();
             infinityTaskRunThread.sendSuccessList.add(msgData);
-        } else {
+        } else if (sendResult.isSafeToRetry()) {
             infinityTaskRunThread.increaseFail();
             infinityTaskRunThread.sendFailList.add(msgData);
-            ConsoleUtil.pushLog(infinityTaskRunThread.getLogWriter(), "发送失败:" + sendResult.getInfo() + ";msgData:" + JSONUtil.toJsonStr(msgData));
+            ConsoleUtil.pushLog(infinityTaskRunThread.getLogWriter(), "发送明确失败（可核对后手动重试）");
+        } else {
+            infinityTaskRunThread.unknownRecords.increment(); infinityTaskRunThread.sendUnknownList.add(msgData);
         }
         infinityTaskRunThread.increaseProcessed();
     }

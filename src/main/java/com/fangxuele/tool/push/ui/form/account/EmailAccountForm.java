@@ -30,7 +30,7 @@ public class EmailAccountForm implements IAccountForm {
     private JTextField mailFromTextField;
     private JTextField mailUserTextField;
     private JButton testMailButton;
-    private JTextField mailPasswordField;
+    private JPasswordField mailPasswordField;
 
     private static EmailAccountForm emailAccountForm;
 
@@ -112,6 +112,8 @@ public class EmailAccountForm implements IAccountForm {
     @Override
     public void clear() {
         UIUtil.clearForm(getInstance());
+        mailStartTLSCheckBox.setSelected(false);
+        mailSSLCheckBox.setSelected(false);
     }
 
     @Override
@@ -204,7 +206,7 @@ public class EmailAccountForm implements IAccountForm {
         panel1.add(mailFromTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         mailUserTextField = new JTextField();
         panel1.add(mailUserTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        mailPasswordField = new JTextField();
+        mailPasswordField = new JPasswordField();
         panel1.add(mailPasswordField, new GridConstraints(4, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

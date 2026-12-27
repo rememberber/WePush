@@ -50,33 +50,42 @@ public class MsgSendThread extends BaseMsgThread {
 
                 // 间隔推送
                 if (isIntervalPush) {
-                    Thread.sleep(tTask.getIntervalTime() * 1000);
+                    Thread.sleep(tTask.getIntervalTime() * 1000L);
+                    if (!taskRunThread.running) return;
                 }
 
                 int batchEnd = Math.min(list.size(), offset + batchSize);
                 List<String[]> batch = new ArrayList<>(list.subList(offset, batchEnd));
-                List<SendResult> results = iMsgSender.sendBatch(batch);
-                if (results.size() != batch.size()) {
-                    throw new IllegalStateException("批量发送返回结果数量不一致：请求=" + batch.size() + "，结果=" + results.size());
+                taskRunThread.attemptedOriginal.addAll(batch);
+                List<SendResult> results;
+                try { results = iMsgSender.sendBatch(batch); if (results == null || results.size() != batch.size() || results.stream().anyMatch(java.util.Objects::isNull)) throw new IllegalStateException("批次结果缺失"); }
+                catch (Exception uncertain) {
+                    for(String[] row:batch) { taskRunThread.unknownRecords.increment(); taskRunThread.sendUnknownList.add(row); }
+                    ConsoleUtil.pushLog(taskRunThread.getLogWriter(), "批次发送结果不确定，不自动补发（"+batch.size()+"条）");
+                    continue;
                 }
 
                 for (int i = 0; i < batch.size(); i++) {
                     String[] msgData = batch.get(i);
                     SendResult sendResult = results.get(i);
 
-                    if (tTask.getMsgType() == MessageTypeEnum.HTTP_CODE && tTask.getSaveResult() == 1) {
-                        String body = sendResult.getInfo() == null ? "" : sendResult.getInfo();
+                    if (tTask.getMsgType() == MessageTypeEnum.HTTP_CODE && java.util.Objects.equals(tTask.getSaveResult(),1)) {
+                        String body = sendResult instanceof com.fangxuele.tool.push.logic.msgsender.HttpSendResult http ? http.getBody() : "";
+                        if(body==null)body="";
                         msgData = Arrays.append(msgData, body);
                     }
 
                     if (sendResult.isSuccess()) {
                         taskRunThread.increaseSuccess();
                         taskRunThread.sendSuccessList.add(msgData);
-                    } else {
+                    } else if (sendResult.isSafeToRetry()) {
                         taskRunThread.increaseFail();
                         taskRunThread.sendFailList.add(msgData);
 
-                        ConsoleUtil.pushLog(taskRunThread.getLogWriter(), "发送失败:" + sendResult.getInfo() + ";msgData:" + JSONUtil.toJsonStr(msgData));
+                        ConsoleUtil.pushLog(taskRunThread.getLogWriter(), "发送明确失败（可核对后手动重试）");
+                    } else {
+                        taskRunThread.unknownRecords.increment(); taskRunThread.sendUnknownList.add(msgData);
+                        ConsoleUtil.pushLog(taskRunThread.getLogWriter(), "发送结果待核对，不自动补发");
                     }
                 }
             }
@@ -84,7 +93,7 @@ public class MsgSendThread extends BaseMsgThread {
             // 当前线程结束
             currentThreadFinish();
         } catch (Exception e) {
-            logger.error(ExceptionUtils.getStackTrace(e));
+            logger.warn("发送线程结束，未确认结果不自动重试");
         } finally {
             // 线程结束，处理完毕的线程数+1
             taskRunThread.finishedThreadCount.incrementAndGet();

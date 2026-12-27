@@ -14,6 +14,16 @@ public class TTaskHis {
     private Integer successCnt;
 
     private Integer failCnt;
+    private Integer unknownCnt=0;
+    private String unknownFilePath;
+    private Integer retryable=0;
+    public Integer getUnknownCnt(){return unknownCnt;}
+    public void setUnknownCnt(Integer v){unknownCnt=v;}
+    public String getUnknownFilePath(){return unknownFilePath;}
+    public void setUnknownFilePath(String v){unknownFilePath=v;}
+    public Integer getRetryable(){return retryable;}
+    public void setRetryable(Integer v){retryable=v;}
+
 
     private Integer status;
 

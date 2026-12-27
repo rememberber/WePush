@@ -83,18 +83,28 @@ public class JiguangMsgSender implements IMsgSender {
         }
         if (Integer.valueOf(1).equals(dryRun)) {
             List<SendResult> results = new ArrayList<>(batch.size());
-            for (int i = 0; i < batch.size(); i++) {
-                results.add(successResult("极光短信批量校验通过"));
+            for (String[] row : batch) {
+                SendResult result = new SendResult();
+                try {
+                    if (Integer.parseInt(jiguangMsgMaker.getTemplateId().trim()) <= 0
+                            || row == null || row.length == 0 || StringUtils.isBlank(row[0])) {
+                        throw new IllegalArgumentException("无效短信模板或收件人");
+                    }
+                    jiguangMsgMaker.makeMsg(row);
+                    result.simulated();
+                } catch (Exception failure) { result.failure(failure); }
+                results.add(result);
             }
             return results;
         }
 
+        boolean dispatched = false;
         try {
             int templateId;
             try {
                 templateId = Integer.parseInt(jiguangMsgMaker.getTemplateId().trim());
             } catch (NumberFormatException e) {
-                return uniformFailure(batch.size(), "极光短信模板ID必须为数字：" + jiguangMsgMaker.getTemplateId(), null, null);
+                return uniformFailure(batch.size(), "极光短信模板ID必须为数字", null, null);
             }
 
             JSONArray recipients = new JSONArray();
@@ -113,39 +123,55 @@ public class JiguangMsgSender implements IMsgSender {
                             jiguangAccountConfig.getAppKey(), jiguangAccountConfig.getMasterSecret()))
                     .post(RequestBody.create(requestJson.toJSONString(), JSON_MEDIA_TYPE))
                     .build();
+            dispatched = true;
             OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
             if (!response.isSuccessful()) {
-                log.error("极光短信批量接口返回异常: status={}, body={}", response.statusCode(), response.body());
-                return uniformFailure(batch.size(), response.body(), response.statusCode(), response.retryAfterMillis());
+                return uniformUnknown(batch.size(), response.statusCode(), response.retryAfterMillis());
             }
 
             JSONObject responseJson = StringUtils.isBlank(response.body()) ? null : JSON.parseObject(response.body());
             JSONArray returnedRecipients = responseJson == null ? null : responseJson.getJSONArray("recipients");
             if (returnedRecipients == null || returnedRecipients.size() != batch.size()) {
-                return uniformFailure(batch.size(),
-                        "极光短信批量结果数与请求数不一致：" + response.body(),
-                        response.statusCode(), response.retryAfterMillis());
+                return uniformUnknown(batch.size(), response.statusCode(), response.retryAfterMillis());
             }
 
             List<SendResult> results = new ArrayList<>(returnedRecipients.size());
             for (int i = 0; i < returnedRecipients.size(); i++) {
                 JSONObject recipientResult = returnedRecipients.getJSONObject(i);
+                if (recipientResult == null || (recipientResult.containsKey("mobile") && !java.util.Objects.equals(recipientResult.getString("mobile"), batch.get(i)[0])))
+                    return uniformUnknown(batch.size(), response.statusCode(), response.retryAfterMillis());
                 String errorCode = recipientResult.getString("error_code");
                 boolean success = StringUtils.isBlank(errorCode)
                         && StringUtils.isNotBlank(recipientResult.getString("msg_id"));
                 SendResult result = success
-                        ? successResult(recipientResult.toJSONString())
-                        : failureResult(StringUtils.defaultIfBlank(recipientResult.getString("error_message"),
-                        recipientResult.toJSONString()));
+                        ? successResult("极光短信已受理")
+                        : failureResult("极光短信未确认受理");
+                if (!success) {
+                    result.markDispatched();
+                    result.setHttpStatus(response.statusCode());
+                    result.responseFailure(StringUtils.isNotBlank(errorCode) && StringUtils.isBlank(recipientResult.getString("msg_id")));
+                }
                 result.setHttpStatus(response.statusCode());
                 result.setRetryAfterMillis(response.retryAfterMillis());
                 results.add(result);
             }
             return results;
         } catch (Exception e) {
-            log.error(ExceptionUtils.getStackTrace(e));
-            return uniformFailure(batch.size(), e.getMessage(), null, null);
+            return dispatched ? uniformUnknown(batch.size(), null, null) : uniformFailure(batch.size(), "极光短信本地校验失败", null, null);
         }
+    }
+
+    private static List<SendResult> uniformUnknown(int count, Integer status, Long retryAfter) {
+        List<SendResult> results = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            SendResult result = new SendResult();
+            result.markDispatched();
+            result.setHttpStatus(status);
+            result.setRetryAfterMillis(retryAfter);
+            result.responseFailure(false);
+            results.add(result);
+        }
+        return results;
     }
 
     private static List<SendResult> uniformFailure(int count, String info, Integer httpStatus, Long retryAfterMillis) {

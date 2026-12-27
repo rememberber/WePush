@@ -21,7 +21,7 @@ import java.awt.*;
 @Getter
 public class UpYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
-    private JTextField authorizationTokenTextField;
+    private JPasswordField authorizationTokenTextField;
 
     private static UpYunAccountForm wxMpAccountForm;
 
@@ -129,7 +129,7 @@ public class UpYunAccountForm implements IAccountForm {
         final JLabel label1 = new JLabel();
         label1.setText("授权token");
         panel1.add(label1, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        authorizationTokenTextField = new JTextField();
+        authorizationTokenTextField = new JPasswordField();
         panel1.add(authorizationTokenTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
     }
 

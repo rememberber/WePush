@@ -70,7 +70,7 @@ public class FeishuMsgSender implements IMsgSender {
 
     public static void removeWebhook(String webhook) {
         if (StringUtils.isNotBlank(webhook)) {
-            RATE_LIMITERS.remove(webhook.trim());
+            // Keep the limiter for in-flight captured senders, even while an account is being edited.
         }
     }
 
@@ -97,35 +97,38 @@ public class FeishuMsgSender implements IMsgSender {
             FeishuBotSupport.validatePayloadSize(requestJson);
 
             if (Integer.valueOf(1).equals(dryRun)) {
-                result.setSuccess(true);
+                result.simulated();
                 result.setInfo("飞书消息校验通过");
                 return result;
             }
 
-            limiter().acquire();
+            if (!limiter().acquire()) {
+                result.setInfo("等待飞书限流配额超时，未提交");
+                return result;
+            }
             Request request = new Request.Builder()
                     .url(accountConfig.getWebhook().trim())
                     .post(RequestBody.create(requestJson, JSON_MEDIA_TYPE))
                     .build();
+            result.markDispatched();
             OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(httpClient, request);
             result.setHttpStatus(response.statusCode());
             result.setRetryAfterMillis(response.retryAfterMillis());
             if (!response.isSuccessful()) {
-                throw new IllegalStateException("飞书 HTTP 请求失败（" + response.statusCode() + "）：" + response.body());
+                result.responseFailure(false);
+                return result;
             }
             FeishuBotSupport.validateResponse(response.body());
             result.setSuccess(true);
-            result.setInfo(response.body());
+            result.setInfo("飞书已受理，不代表实际送达");
             return result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            result.setSuccess(false);
-            result.setInfo("等待飞书发送限流时任务被中断");
+            result.failure(e);
             return result;
         } catch (Exception e) {
-            result.setSuccess(false);
-            result.setInfo(e.getMessage() == null ? e.toString() : e.getMessage());
-            log.error("发送飞书机器人消息失败：{}", ExceptionUtils.getStackTrace(e));
+            result.failure(e);
+            log.warn("飞书提交失败：{}", result.getInfo());
             return result;
         }
     }
@@ -136,8 +139,8 @@ public class FeishuMsgSender implements IMsgSender {
     }
 
     private FeishuRateLimiter limiter() {
-        String webhook = accountConfig.getWebhook().trim();
-        return RATE_LIMITERS.computeIfAbsent(webhook, key -> new FeishuRateLimiter());
+        String webhookHash = cn.hutool.crypto.digest.DigestUtil.sha256Hex(accountConfig.getWebhook().trim());
+        return RATE_LIMITERS.computeIfAbsent(webhookHash, key -> new FeishuRateLimiter());
     }
 
     private static String firstValue(String[] msgData) {
@@ -173,22 +176,26 @@ public class FeishuMsgSender implements IMsgSender {
         private final Deque<Long> secondWindow = new ArrayDeque<>();
         private final Deque<Long> minuteWindow = new ArrayDeque<>();
 
-        private synchronized void acquire() throws InterruptedException {
+        private synchronized boolean acquire() throws InterruptedException {
+            long deadline = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) + 30_000L;
             while (true) {
-                long now = System.currentTimeMillis();
+                long now = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+                if (now >= deadline) return false;
                 prune(secondWindow, now - SECOND_WINDOW_MILLIS);
                 prune(minuteWindow, now - MINUTE_WINDOW_MILLIS);
                 if (secondWindow.size() < SECOND_LIMIT && minuteWindow.size() < MINUTE_LIMIT) {
                     secondWindow.addLast(now);
                     minuteWindow.addLast(now);
-                    return;
+                    return true;
                 }
 
                 long secondWait = secondWindow.size() >= SECOND_LIMIT
                         ? SECOND_WINDOW_MILLIS - (now - secondWindow.peekFirst()) : 0L;
                 long minuteWait = minuteWindow.size() >= MINUTE_LIMIT
                         ? MINUTE_WINDOW_MILLIS - (now - minuteWindow.peekFirst()) : 0L;
-                wait(Math.max(1L, Math.max(secondWait, minuteWait)));
+                long waitMillis=Math.max(1L, Math.max(secondWait, minuteWait));
+                if (waitMillis > deadline-now) return false;
+                wait(waitMillis);
             }
         }
 

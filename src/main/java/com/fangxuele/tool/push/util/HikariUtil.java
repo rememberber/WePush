@@ -36,18 +36,28 @@ public class HikariUtil {
      * 根据数据库类型设置数据源属性
      */
     public static void configureDataSource(HikariDataSource ds, String dbType, String dbUrl, String dbUser, String dbPassword) {
+        configureDataSource(ds,dbType,dbUrl,dbUser,dbPassword,false);
+    }
+
+    public static void configureDataSource(HikariDataSource ds, String dbType, String dbUrl, String dbUser, String dbPassword, boolean verifyTls) {
+        if (verifyTls) {
+            // Driver URL parameters can override datasource properties; refuse incompatible overrides.
+            String decoded=java.net.URLDecoder.decode(dbUrl,java.nio.charset.StandardCharsets.UTF_8);
+            if(java.util.regex.Pattern.compile("(?i)[?;&(]\\s*(sslmode|usessl|requiressl|verifyservercertificate|allowpublickeyretrieval|encrypt|trustservercertificate|hostnameincertificate)\\s*=").matcher(decoded).find())
+                throw new IllegalArgumentException("验证 TLS 模式下不能在连接地址中覆盖 TLS 安全参数");
+        }
         ds.setJdbcUrl(buildJdbcUrl(dbType, dbUrl));
         ds.setUsername(dbUser);
         ds.setPassword(dbPassword);
         if (DB_TYPE_SQL_SERVER.equals(dbType)) {
-            ds.addDataSourceProperty("encrypt", "false");
-            ds.addDataSourceProperty("trustServerCertificate", "true");
+            ds.addDataSourceProperty("encrypt", Boolean.toString(verifyTls));
+            ds.addDataSourceProperty("trustServerCertificate", Boolean.toString(!verifyTls));
         } else {
-            ds.addDataSourceProperty("useSSL", "false");
-            ds.addDataSourceProperty("autoReconnect", "true");
+            ds.addDataSourceProperty("sslMode",verifyTls?"VERIFY_IDENTITY":"DISABLED");
+            ds.addDataSourceProperty("autoReconnect", Boolean.toString(!verifyTls));
             ds.addDataSourceProperty("serverTimezone", "UTC");
             ds.addDataSourceProperty("characterEncoding", "utf-8");
-            ds.addDataSourceProperty("allowPublicKeyRetrieval", "true");
+            ds.addDataSourceProperty("allowPublicKeyRetrieval", Boolean.toString(!verifyTls));
         }
     }
 
@@ -66,11 +76,18 @@ public class HikariUtil {
                     String dbPassword = App.config.getMysqlPassword();
 
                     hikariDataSource = new HikariDataSource();
-                    configureDataSource(hikariDataSource, dbType, dbUrl, dbUser, dbPassword);
+                    configureDataSource(hikariDataSource, dbType, dbUrl, dbUser, dbPassword, App.config.isDbTlsVerified());
                 }
             }
         }
         return hikariDataSource;
+    }
+
+    /** Invalidate current pool without creating a connection just to close it. */
+    public static synchronized void reset() {
+        HikariDataSource source=hikariDataSource;
+        hikariDataSource=null;
+        if(source!=null)source.close();
     }
 
     /**

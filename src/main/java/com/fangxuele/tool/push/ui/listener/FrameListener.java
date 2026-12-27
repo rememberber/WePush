@@ -27,8 +27,9 @@ public class FrameListener {
         mainFrame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                MainWindow.getInstance().saveLayout();
                 if (!App.config.isCloseToTray()) {
-                    Init.shutdown();
+                    Init.requestShutdown();
                     return;
                 }
                 // macOS 红灯应对窗口 hide。WINDOW_CLOSING 里 ICONIFIED 会让红绿灯卡住。
@@ -42,7 +43,7 @@ public class FrameListener {
 
         addMacReopenHandler();
 
-        // 鼠标双击最大化/还原
+        // Double-click only the blank frame itself; child controls retain native behavior.
         App.mainFrame.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -56,7 +57,7 @@ public class FrameListener {
             }
         });
 
-        MainWindow.getInstance().getMainPanel().registerKeyboardAction(e -> mainFrame.setExtendedState(Frame.ICONIFIED), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        // Escape is reserved for editors, search and dialogs; don't minimize the entire window.
     }
 
     private static void addMacReopenHandler() {
@@ -72,10 +73,8 @@ public class FrameListener {
 
     private static void restoreMainFrame() {
         mainFrame.setVisible(true);
-        if (App.config.isDefaultMaxWindow()) {
-            mainFrame.setExtendedState(JFrame.MAXIMIZED_BOTH);
-        } else if ((mainFrame.getExtendedState() & JFrame.ICONIFIED) != 0) {
-            mainFrame.setExtendedState(JFrame.NORMAL);
+        if ((mainFrame.getExtendedState() & JFrame.ICONIFIED) != 0) {
+            mainFrame.setExtendedState(mainFrame.getExtendedState() & ~JFrame.ICONIFIED);
         }
         mainFrame.toFront();
         mainFrame.requestFocus();

@@ -75,24 +75,23 @@ public class UpYunMsgSender implements IMsgSender {
             requestBuilder.addHeader("Authorization", yunPianAccountConfig.getApiKey());
             Request request = requestBuilder.build();
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 OkHttpRequestUtil.ResponseData response = OkHttpRequestUtil.execute(okHttpClient, request);
                 sendResult.setHttpStatus(response.statusCode());
                 sendResult.setRetryAfterMillis(response.retryAfterMillis());
                 if (response.isSuccessful()) {
                     sendResult.setSuccess(true);
-                    sendResult.setInfo(response.body());
+                    sendResult.setInfo("供应商已受理，未核实实际送达");
                 } else {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(response.body());
+                    sendResult.responseFailure(false);
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

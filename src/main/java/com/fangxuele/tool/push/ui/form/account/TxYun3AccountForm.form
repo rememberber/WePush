@@ -69,7 +69,7 @@
             </constraints>
             <properties/>
           </component>
-          <component id="ff609" class="javax.swing.JTextField" binding="secretIdTextField">
+          <component id="ff609" class="javax.swing.JPasswordField" binding="secretIdTextField">
             <constraints>
               <grid row="0" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="3" anchor="8" fill="1" indent="0" use-parent-layout="false">
                 <minimum-size width="300" height="-1"/>
@@ -78,7 +78,7 @@
             </constraints>
             <properties/>
           </component>
-          <component id="bfe95" class="javax.swing.JTextField" binding="secretKeyTextField">
+          <component id="bfe95" class="javax.swing.JPasswordField" binding="secretKeyTextField">
             <constraints>
               <grid row="1" column="1" row-span="1" col-span="1" vsize-policy="0" hsize-policy="6" anchor="8" fill="1" indent="0" use-parent-layout="false">
                 <preferred-size width="150" height="-1"/>

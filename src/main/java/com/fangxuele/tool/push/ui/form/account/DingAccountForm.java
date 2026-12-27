@@ -23,10 +23,10 @@ import java.awt.*;
 @Slf4j
 public class DingAccountForm implements IAccountForm {
     private JPanel mainPanel;
-    private JTextField appSecretTextField;
+    private JPasswordField appSecretTextField;
     private JTextField appNameTextField;
     private JTextField agentIdTextField;
-    private JTextField appKeyTextField;
+    private JPasswordField appKeyTextField;
 
     private static DingAccountForm wxMpAccountForm;
 
@@ -153,9 +153,9 @@ public class DingAccountForm implements IAccountForm {
         panel1.add(appNameTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         agentIdTextField = new JTextField();
         panel1.add(agentIdTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        appKeyTextField = new JTextField();
+        appKeyTextField = new JPasswordField();
         panel1.add(appKeyTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        appSecretTextField = new JTextField();
+        appSecretTextField = new JPasswordField();
         panel1.add(appSecretTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

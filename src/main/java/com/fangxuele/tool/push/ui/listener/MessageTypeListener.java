@@ -1,7 +1,8 @@
 package com.fangxuele.tool.push.ui.listener;
 
 import com.fangxuele.tool.push.App;
-import com.fangxuele.tool.push.logic.MessageTypeEnum;
+import com.fangxuele.tool.push.ui.form.AccountEditForm;
+import com.fangxuele.tool.push.ui.form.MessageEditForm;
 import com.fangxuele.tool.push.ui.UiConsts;
 import com.fangxuele.tool.push.ui.dialog.CommonTipsDialog;
 import com.fangxuele.tool.push.ui.form.MessageTypeForm;
@@ -23,118 +24,27 @@ public class MessageTypeListener {
 
     public static void addListeners() {
         MessageTypeForm messageTypeForm = MessageTypeForm.getInstance();
-        messageTypeForm.getMpTemplateRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.MP_TEMPLATE_CODE);
-            saveType();
-        });
-        messageTypeForm.getMpSubscribeRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.MP_SUBSCRIBE_CODE);
-            saveType();
-        });
-        messageTypeForm.getMaTemplateRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.MA_TEMPLATE_CODE);
-            saveType();
-        });
-        messageTypeForm.getMaSubscribeRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.MA_SUBSCRIBE_CODE);
-            saveType();
-        });
-        messageTypeForm.getKefuRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.KEFU_CODE);
-            saveType();
-        });
-        messageTypeForm.getKefuPriorityRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.KEFU_PRIORITY_CODE);
-            saveType();
-        });
-        messageTypeForm.getWxUniformMessageRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.WX_UNIFORM_MESSAGE_CODE);
-            saveType();
-        });
-        messageTypeForm.getKsYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.KS_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getAliYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.ALI_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getTxYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.TX_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getTxYun3RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.TX_YUN_3_CODE);
-            saveType();
-        });
-        messageTypeForm.getQiniuRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.QI_NIU_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.get网易云信短信RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.NETEASE_YUN_XIN_CODE);
-            saveType();
-        });
-        messageTypeForm.get榛子云短信RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.ZHENZI_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getLuosimao短信RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.LUOSIMAO_CODE);
-            saveType();
-        });
-        messageTypeForm.get极光短信RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.JIGUANG_CODE);
-            saveType();
-        });
-        messageTypeForm.get极光推送RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.JIGUANG_PUSH_CODE);
-            saveType();
-        });
-        messageTypeForm.getBdYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.BD_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getYunPianRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.YUN_PIAN_CODE);
-            saveType();
-        });
-        messageTypeForm.getUpYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.UP_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getHwYunRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.HW_YUN_CODE);
-            saveType();
-        });
-        messageTypeForm.getEMailRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.EMAIL_CODE);
-            saveType();
-        });
-        messageTypeForm.getWxCpRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.WX_CP_CODE);
-            saveType();
-        });
-        messageTypeForm.getHttpRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.HTTP_CODE);
-            saveType();
-        });
-        messageTypeForm.getDingRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.DING_CODE);
-            saveType();
-        });
-        messageTypeForm.getFeishuRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.FEISHU_CODE);
-            saveType();
-        });
-        messageTypeForm.getCarrierSmsRadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.CARRIER_SMS_CODE);
-            saveType();
-        });
-        messageTypeForm.getTxYun3RadioButton().addActionListener(e -> {
-            App.config.setMsgType(MessageTypeEnum.TX_YUN_3_CODE);
-            saveType();
-        });
+        messageTypeForm.channelButtons().forEach((code, button) ->
+                button.addActionListener(e -> {
+                    int previous = App.config.getMsgType();
+                    if (previous == code) return;
+                    Component parent = messageTypeForm.getMessageTypePanel();
+                    if (!AccountEditForm.getInstance().confirmDiscard(parent)
+                            || !MessageEditForm.getInstance().confirmDiscard(parent)) {
+                        messageTypeForm.restoreChannelSelection(previous);
+                        return;
+                    }
+                    App.config.setMsgType(code);
+                    try {
+                        App.config.save();
+                    } catch (RuntimeException failure) {
+                        App.config.setMsgType(previous);
+                        messageTypeForm.restoreChannelSelection(previous);
+                        JOptionPane.showMessageDialog(parent, "无法保存渠道设置，已保留原有编辑内容。", "渠道切换失败", JOptionPane.ERROR_MESSAGE);
+                        return;
+                    }
+                    MessageTypeForm.init();
+                }));
 
         messageTypeForm.getKefuPriorityTipsLabel().addMouseListener(new MouseAdapter() {
             @Override
@@ -171,11 +81,4 @@ public class MessageTypeListener {
         });
     }
 
-    /**
-     * 保存消息类型
-     */
-    private static void saveType() {
-        App.config.save();
-        MessageTypeForm.init();
-    }
 }

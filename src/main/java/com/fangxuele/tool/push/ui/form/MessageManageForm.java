@@ -2,6 +2,7 @@ package com.fangxuele.tool.push.ui.form;
 
 import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.dao.TAccountMapper;
+import com.fangxuele.tool.push.ui.component.ResourceListPanel;
 import com.fangxuele.tool.push.dao.TMsgMapper;
 import com.fangxuele.tool.push.domain.TAccount;
 import com.fangxuele.tool.push.domain.TMsg;
@@ -42,9 +43,11 @@ public class MessageManageForm {
     private JComboBox accountComboBox;
     private JPanel panel1;
 
+    private final ResourceListPanel listSupport;
+    private String activeAccountName;
     private static MessageManageForm messageManageForm;
 
-    public static Map<String, Integer> accountMap;
+    public static Map<String, Integer> accountMap = Maps.newHashMap();
 
     private static TAccountMapper accountMapper = MybatisUtil.getSqlSession().getMapper(TAccountMapper.class);
 
@@ -57,6 +60,8 @@ public class MessageManageForm {
     private static final AtomicInteger messageListLoadSeq = new AtomicInteger(0);
 
     private MessageManageForm() {
+        listSupport = new ResourceListPanel(messageManagePanel, msgHistable, accountComboBox,
+                createMsgButton, msgHisTableDeleteButton, "消息", "message");
     }
 
     public static MessageManageForm getInstance() {
@@ -75,60 +80,90 @@ public class MessageManageForm {
         messageManageForm.getCreateMsgButton().setIcon(new FlatSVGIcon("icon/add.svg"));
         messageManageForm.getMsgHisTableDeleteButton().setIcon(new FlatSVGIcon("icon/remove.svg"));
 
-        MessageEditForm.getInstance().getMsgNameField().setText("");
-        MsgFormFactory.getMsgForm().clearAllField();
-
-        initAccountComboBox();
+        MessageEditForm.clearDraft();
+        initAccountComboBox(null);
     }
 
-    private static void initAccountComboBox() {
+    public static void initForAccount(String accountName) {
+        messageManageForm = getInstance();
+        MessageEditForm.clearDraft();
+        initAccountComboBox(accountName);
+    }
+
+    public static Integer selectedAccountId() {
+        Object selection = getInstance().accountComboBox.getSelectedItem();
+        return selection == null ? null : accountMap.get(selection.toString());
+    }
+
+    private static void initAccountComboBox(String requestedAccountName) {
         int msgType = App.config.getMsgType();
         final int loadSeq = accountComboLoadSeq.incrementAndGet();
+        messageListLoadSeq.incrementAndGet();
+        String previous = requestedAccountName == null ? (String) messageManageForm.accountComboBox.getSelectedItem() : requestedAccountName;
+        messageManageForm.listSupport.setLoading();
+        messageManageForm.accountComboBox.setEnabled(false);
+        messageManageForm.createMsgButton.setEnabled(false);
+        MessageEditForm.getInstance().getMsgSaveButton().setEnabled(false);
         UiThreadUtil.runOffUi(() -> {
-            List<TAccount> tAccountList = accountMapper.selectByMsgType(msgType);
-            UiThreadUtil.runOnUi(() -> {
-                if (loadSeq != accountComboLoadSeq.get()) {
-                    return;
-                }
-                accountMap = Maps.newHashMap();
-                accountSwitchComboBoxListenIgnore = true;
-                messageManageForm.getAccountComboBox().removeAllItems();
-                for (TAccount tAccount : tAccountList) {
-                    String accountName = tAccount.getAccountName();
-                    messageManageForm.getAccountComboBox().addItem(accountName);
-                    accountMap.put(accountName, tAccount.getId());
-                }
-                accountSwitchComboBoxListenIgnore = false;
-                initMessageList();
-            });
+            try {
+                List<TAccount> accounts = accountMapper.selectByMsgType(msgType);
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq != accountComboLoadSeq.get() || msgType != App.config.getMsgType()) return;
+                    accountMap = Maps.newHashMap();
+                    accountSwitchComboBoxListenIgnore = true;
+                    try {
+                        messageManageForm.accountComboBox.removeAllItems();
+                        for (TAccount account : accounts) {
+                            String name = account.getAccountName();
+                            accountMap.put(name, account.getId());
+                            messageManageForm.accountComboBox.addItem(name);
+                        }
+                        if (accountMap.containsKey(previous)) messageManageForm.accountComboBox.setSelectedItem(previous);
+                    } finally { accountSwitchComboBoxListenIgnore = false; }
+                    messageManageForm.accountComboBox.setEnabled(!accounts.isEmpty());
+                    initMessageList();
+                });
+            } catch (Exception failure) {
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq == accountComboLoadSeq.get()) messageManageForm.listSupport.setError("账号加载失败，请切换渠道重试");
+                });
+            }
         });
     }
 
-    public static void initMessageList() {
-        int msgType = App.config.getMsgType();
-        String selectedAccountName = (String) messageManageForm.getAccountComboBox().getSelectedItem();
-        Integer selectedAccountId = accountMap == null ? null : accountMap.get(selectedAccountName);
-        final int loadSeq = messageListLoadSeq.incrementAndGet();
+    public static void initMessageList() { initMessageList(null); }
 
+    public static void initMessageList(Integer selectId) {
+        messageManageForm = getInstance();
+        int msgType = App.config.getMsgType();
+        Integer selectedAccountId = selectedAccountId();
+        messageManageForm.activeAccountName = (String) messageManageForm.accountComboBox.getSelectedItem();
+        final int loadSeq = messageListLoadSeq.incrementAndGet();
+        messageManageForm.listSupport.setLoading();
+        MessageEditForm.updateContext();
+        boolean hasAccount = selectedAccountId != null;
+        messageManageForm.createMsgButton.setEnabled(hasAccount);
+        MessageEditForm.getInstance().getMsgSaveButton().setEnabled(hasAccount);
+        if (!hasAccount) {
+            messageManageForm.listSupport.setError("请先在账号步骤新建账号");
+            return;
+        }
         UiThreadUtil.runOffUi(() -> {
-            List<TMsg> tMsgList = msgMapper.selectByMsgTypeAndAccountId(msgType, selectedAccountId);
-            List<Object[]> rows = new ArrayList<>(tMsgList.size());
-            for (TMsg tMsg : tMsgList) {
-                rows.add(new Object[]{tMsg.getMsgName(), tMsg.getId()});
+            try {
+                List<TMsg> messages = msgMapper.selectByMsgTypeAndAccountId(msgType, selectedAccountId);
+                List<Object[]> rows = new ArrayList<>(messages.size());
+                for (TMsg msg : messages) rows.add(new Object[]{msg.getMsgName(), msg.getId()});
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq != messageListLoadSeq.get() || msgType != App.config.getMsgType()
+                            || !java.util.Objects.equals(selectedAccountId, selectedAccountId())) return;
+                    messageManageForm.listSupport.showRows(rows);
+                    messageManageForm.listSupport.selectId(selectId);
+                });
+            } catch (Exception failure) {
+                UiThreadUtil.runOnUi(() -> {
+                    if (loadSeq == messageListLoadSeq.get()) messageManageForm.listSupport.setError("消息加载失败，请切换账号重试");
+                });
             }
-            UiThreadUtil.runOnUi(() -> {
-                if (loadSeq != messageListLoadSeq.get()) {
-                    return;
-                }
-                String[] headerNames = {"消息名称", "ID"};
-                DefaultTableModel model = new DefaultTableModel(null, headerNames);
-                messageManageForm.getMsgHistable().setModel(model);
-                JTableUtil.hideTableHeader(messageManageForm.getMsgHistable());
-                for (Object[] row : rows) {
-                    model.addRow(row);
-                }
-                JTableUtil.hideColumn(messageManageForm.getMsgHistable(), 1);
-            });
         });
     }
 

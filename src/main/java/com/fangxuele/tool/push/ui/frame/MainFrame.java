@@ -23,8 +23,12 @@ import java.util.List;
 public class MainFrame extends JFrame {
 
     private static final long serialVersionUID = -332963894416012132L;
+    private boolean listenersInstalled;
 
     public void init() {
+        // Migration and initial view construction must not be interrupted by the
+        // default Swing HIDE_ON_CLOSE before the real close listener is installed.
+        setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         this.setName(UiConsts.APP_NAME);
         this.setTitle(UiConsts.APP_NAME);
         List<Image> images = Lists.newArrayList();
@@ -49,6 +53,9 @@ public class MainFrame extends JFrame {
         TopMenuBar topMenuBar = TopMenuBar.getInstance();
         topMenuBar.init();
         setJMenuBar(topMenuBar);
+        // Account, task, and maintenance actions are not available until data migration
+        // and the real UI have completed initialization.
+        setMenuActionsEnabled(false);
 
         ComponentUtil.setPreferSizeAndLocateToCenter(this, 0.8, 0.88);
     }
@@ -57,6 +64,7 @@ public class MainFrame extends JFrame {
      * 添加事件监听（须在 EDT 调用）
      */
     public void addListeners() {
+        if (listenersInstalled) return;
         AboutListener.addListeners();
         MessageTypeListener.addListeners();
         HelpListener.addListeners();
@@ -69,5 +77,18 @@ public class MainFrame extends JFrame {
         TaskListener.addListeners();
         TabListener.addListeners();
         FrameListener.addListeners();
+        listenersInstalled = true;
+        setMenuActionsEnabled(true);
+    }
+
+    public boolean isReady() { return listenersInstalled; }
+
+    private void setMenuActionsEnabled(boolean enabled) {
+        JMenuBar menu = getJMenuBar();
+        if (menu == null) return;
+        for (int i = 0; i < menu.getMenuCount(); i++) {
+            JMenu item = menu.getMenu(i);
+            if (item != null) item.setEnabled(enabled);
+        }
     }
 }

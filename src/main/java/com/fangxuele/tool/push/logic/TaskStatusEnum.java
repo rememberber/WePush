@@ -15,7 +15,8 @@ public enum TaskStatusEnum {
     INIT(10, "初始化"),
     RUNNING(20, "运行中"),
     FINISH(30, "完成"),
-    STOP(40, "停止");
+    STOP(40, "已停止"),
+    INTERRUPTED(50, "中断·结果待核对"), FAILED(60, "执行失败");
 
     private int code;
 
@@ -25,6 +26,8 @@ public enum TaskStatusEnum {
     public static final int RUNNING_CODE = 20;
     public static final int FINISH_CODE = 30;
     public static final int STOP_CODE = 40;
+    public static final int INTERRUPTED_CODE = 50;
+    public static final int FAILED_CODE = 60;
 
     TaskStatusEnum(int code, String name) {
         this.code = code;
@@ -37,7 +40,7 @@ public enum TaskStatusEnum {
 
     public static String getDescByCode(Integer taskPeriod) {
         for (TaskStatusEnum taskStatusEnum : TaskStatusEnum.values()) {
-            if (taskStatusEnum.code == taskPeriod) {
+            if (taskPeriod != null && taskStatusEnum.code == taskPeriod) {
                 return taskStatusEnum.name;
             }
         }

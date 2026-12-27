@@ -197,6 +197,8 @@ public class TaskHisDetailDialog extends JDialog {
             dispose();
         });
 
+        failToPeopleButton.setEnabled(false);
+        failToPeopleButton.setToolTipText("请从任务历史使用“重试明确失败”，仅核验过的明确拒绝记录可以重试。");
         failToPeopleButton.addActionListener(e -> {
             ThreadUtil.execute(() -> {
                 PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
@@ -271,6 +273,7 @@ public class TaskHisDetailDialog extends JDialog {
             dispose();
         });
 
+        if(java.util.Objects.equals(tTaskHis.getStatus(),com.fangxuele.tool.push.logic.TaskStatusEnum.INTERRUPTED_CODE)) {noSendToPeopleButton.setEnabled(false);noSendToPeopleButton.setToolTipText("中断历史的未发送记录须人工核对，不能直接创建为人群");}
         noSendToPeopleButton.addActionListener(e -> {
             ThreadUtil.execute(() -> {
                 PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
@@ -397,7 +400,12 @@ public class TaskHisDetailDialog extends JDialog {
         BufferedReader logReader = null;
 
         pushMsgName.setText(tMsg.getMsgName());
-        pushTotalCountLabel.setText("总量：" + tTaskHis.getTotalCnt());
+        pushTotalCountLabel.setText("总量：" + tTaskHis.getTotalCnt()+" · 待核对："+java.util.Objects.requireNonNullElse(tTaskHis.getUnknownCnt(),0));
+        if(tTaskHis.getUnknownFilePath()!=null){
+            pushTotalCountLabel.setToolTipText("右键打开结果待核对文件（不要重复发送）");
+            JPopupMenu menu=new JPopupMenu();JMenuItem openUnknown=new JMenuItem("打开结果待核对明细");menu.add(openUnknown);pushTotalCountLabel.setComponentPopupMenu(menu);
+            openUnknown.addActionListener(e->{try{java.nio.file.Path file=java.nio.file.Path.of(tTaskHis.getUnknownFilePath());java.nio.file.Path root=java.nio.file.Path.of(com.fangxuele.tool.push.util.SystemUtil.CONFIG_HOME,"data","push_his").toRealPath();if(java.nio.file.Files.isSymbolicLink(file)||!java.nio.file.Files.isRegularFile(file)||!file.toRealPath().getParent().equals(root))throw new java.io.IOException("文件位置不安全");Desktop.getDesktop().open(file.toFile());}catch(Exception failure){JOptionPane.showMessageDialog(this,"结果明细不可用");}});
+        }
         pushTotalProgressBar.setMaximum(tTaskHis.getTotalCnt());
 
         if (taskRunThread != null && taskRunThread.running) {
@@ -421,7 +429,7 @@ public class TaskHisDetailDialog extends JDialog {
 
                     String line = null;
                     try {
-                        line = finalLogReader.readLine();
+                        line = finalLogReader==null?null:finalLogReader.readLine();
                     } catch (IOException e) {
                         e.printStackTrace();
                     }
@@ -434,7 +442,7 @@ public class TaskHisDetailDialog extends JDialog {
                     }
                     if (!taskRunThread.running || dialogClosed) {
                         try {
-                            finalLogReader.close();
+                            if(finalLogReader!=null)finalLogReader.close();
                         } catch (IOException e) {
                             e.printStackTrace();
                         }
@@ -450,11 +458,11 @@ public class TaskHisDetailDialog extends JDialog {
                         break;
                     }
 
-                    int totalSentCount = taskRunThread.getSuccessRecords().intValue() + taskRunThread.getFailRecords().intValue();
+                    int totalSentCount = taskRunThread.getSuccessRecords().intValue() + taskRunThread.getFailRecords().intValue() + taskRunThread.getUnknownRecords().intValue();
                     long currentTimeMillis = System.currentTimeMillis();
                     long lastTimeMillis = currentTimeMillis - taskRunThread.getStartTime();
                     String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormatter.Level.SECOND);
-                    long leftTimeMillis = (long) ((double) lastTimeMillis / (totalSentCount) * (tTaskHis.getTotalCnt() - totalSentCount));
+                    long leftTimeMillis = (long) ((double) lastTimeMillis / Math.max(1,totalSentCount) * Math.max(0,tTaskHis.getTotalCnt() - totalSentCount));
                     String formatBetweenLeft = DateUtil.formatBetween(leftTimeMillis, BetweenFormatter.Level.SECOND);
                     int tps = (totalSentCount - totalSentCountBefore) * 2;
                     totalSentCountBefore = totalSentCount;
@@ -481,9 +489,9 @@ public class TaskHisDetailDialog extends JDialog {
 
             pushSuccessCount.setText(String.valueOf(tTaskHis.getSuccessCnt()));
             pushFailCount.setText(String.valueOf(tTaskHis.getFailCnt()));
-            pushTotalProgressBar.setValue(tTaskHis.getSuccessCnt() + tTaskHis.getFailCnt());
+            pushTotalProgressBar.setValue(java.util.Objects.requireNonNullElse(tTaskHis.getSuccessCnt(),0)+java.util.Objects.requireNonNullElse(tTaskHis.getFailCnt(),0)+java.util.Objects.requireNonNullElse(tTaskHis.getUnknownCnt(),0));
 
-            long lastTimeMillis = DateUtil.parseDateTime(tTaskHis.getEndTime()).getTime() - DateUtil.parseDateTime(tTaskHis.getStartTime()).getTime();
+            long lastTimeMillis = tTaskHis.getEndTime()==null||tTaskHis.getStartTime()==null?0:Math.max(0,DateUtil.parseDateTime(tTaskHis.getEndTime()).getTime() - DateUtil.parseDateTime(tTaskHis.getStartTime()).getTime());
 
             // 耗时
             String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormatter.Level.SECOND);
@@ -493,7 +501,7 @@ public class TaskHisDetailDialog extends JDialog {
             if (lastTimeMillis == 0) {
                 tps = 0;
             } else {
-                tps = (int) ((tTaskHis.getSuccessCnt() + tTaskHis.getFailCnt()) / (lastTimeMillis / 1000));
+                tps = (int) ((tTaskHis.getSuccessCnt() + tTaskHis.getFailCnt()) / (Math.max(1,lastTimeMillis / 1000)));
             }
             tpsLabel.setText(tps + "");
 
@@ -571,10 +579,10 @@ public class TaskHisDetailDialog extends JDialog {
         pushTotalProgressBar.setStringPainted(true);
         pushUpPanel.add(pushTotalProgressBar, new GridConstraints(5, 9, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         final JLabel label1 = new JLabel();
-        label1.setText("成功");
+        label1.setText("已受理/模拟");
         pushUpPanel.add(label1, new GridConstraints(2, 1, 2, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         final JLabel label2 = new JLabel();
-        label2.setText("失败");
+        label2.setText("明确失败");
         pushUpPanel.add(label2, new GridConstraints(2, 3, 2, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
         final JSeparator separator1 = new JSeparator();
         separator1.setOrientation(1);

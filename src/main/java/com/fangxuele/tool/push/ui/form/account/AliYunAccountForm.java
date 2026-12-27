@@ -25,7 +25,7 @@ public class AliYunAccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField signTextField;
     private JTextField accessKeyIdTextField;
-    private JTextField accessKeySecretTextField;
+    private JPasswordField accessKeySecretTextField;
 
     private static AliYunAccountForm wxMpAccountForm;
 
@@ -147,7 +147,7 @@ public class AliYunAccountForm implements IAccountForm {
         panel1.add(signTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         accessKeyIdTextField = new JTextField();
         panel1.add(accessKeyIdTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_CAN_GROW, GridConstraints.SIZEPOLICY_FIXED, new Dimension(300, -1), new Dimension(300, -1), null, 0, false));
-        accessKeySecretTextField = new JTextField();
+        accessKeySecretTextField = new JPasswordField();
         panel1.add(accessKeySecretTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

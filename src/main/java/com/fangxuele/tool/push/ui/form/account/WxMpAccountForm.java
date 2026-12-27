@@ -36,21 +36,21 @@ import java.util.Locale;
 public class WxMpAccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField appIdTextField;
-    private JTextField appSecretTextField;
-    private JTextField tokenTextField;
-    private JTextField aesKeyTextField;
+    private JPasswordField appSecretTextField;
+    private JPasswordField tokenTextField;
+    private JPasswordField aesKeyTextField;
     private JCheckBox mpUseProxyCheckBox;
     private JPanel mpProxyPanel;
     private JComboBox mpProxyTypeComboBox;
     private JTextField mpProxyHostTextField;
     private JTextField mpProxyPortTextField;
     private JTextField mpProxyUserNameTextField;
-    private JTextField mpProxyPasswordTextField;
+    private JPasswordField mpProxyPasswordTextField;
     private JCheckBox useOutSideAccessTokenCheckBox;
     private JPanel mpOutSideAccessTokenPanel;
     private JRadioButton manualAtRadioButton;
     private JRadioButton apiAtRadioButton;
-    private JTextField accessTokenTextField;
+    private JPasswordField accessTokenTextField;
     private JTextField atExpiresInTextField;
     private JTextField atApiUrlTextField;
     private JLabel manualAtTipsLabel;
@@ -188,6 +188,11 @@ public class WxMpAccountForm implements IAccountForm {
     @Override
     public void clear() {
         UIUtil.clearForm(getInstance());
+        mpUseProxyCheckBox.setSelected(false);
+        mpProxyTypeComboBox.setSelectedItem(ProxyUtil.PROXY_TYPE_HTTP);
+        useOutSideAccessTokenCheckBox.setSelected(false);
+        manualAtRadioButton.setSelected(true);
+        toggleMpProxyPanel();
     }
 
     @Override
@@ -361,17 +366,17 @@ public class WxMpAccountForm implements IAccountForm {
         final JLabel label2 = new JLabel();
         label2.setText("Token");
         panel2.add(label2, new GridConstraints(2, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        tokenTextField = new JTextField();
+        tokenTextField = new JPasswordField();
         panel2.add(tokenTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label3 = new JLabel();
         label3.setText("AppSecret");
         panel2.add(label3, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        appSecretTextField = new JTextField();
+        appSecretTextField = new JPasswordField();
         panel2.add(appSecretTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label4 = new JLabel();
         label4.setText("AES Key");
         panel2.add(label4, new GridConstraints(3, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        aesKeyTextField = new JTextField();
+        aesKeyTextField = new JPasswordField();
         panel2.add(aesKeyTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JPanel panel3 = new JPanel();
         panel3.setLayout(new GridLayoutManager(4, 3, new Insets(0, 0, 0, 0), -1, -1));
@@ -415,7 +420,7 @@ public class WxMpAccountForm implements IAccountForm {
         label9.setText("密码");
         label9.setToolTipText("选填");
         mpProxyPanel.add(label9, new GridConstraints(4, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        mpProxyPasswordTextField = new JTextField();
+        mpProxyPasswordTextField = new JPasswordField();
         mpProxyPasswordTextField.setToolTipText("选填");
         mpProxyPanel.add(mpProxyPasswordTextField, new GridConstraints(4, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         useOutSideAccessTokenCheckBox = new JCheckBox();
@@ -436,7 +441,7 @@ public class WxMpAccountForm implements IAccountForm {
         final JLabel label10 = new JLabel();
         label10.setText("AccessToken");
         panel4.add(label10, new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        accessTokenTextField = new JTextField();
+        accessTokenTextField = new JPasswordField();
         panel4.add(accessTokenTextField, new GridConstraints(0, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label11 = new JLabel();
         label11.setText("有效期(秒)");

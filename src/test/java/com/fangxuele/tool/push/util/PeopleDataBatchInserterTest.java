@@ -36,6 +36,9 @@ public class PeopleDataBatchInserterTest {
         @Override public int updateByPrimaryKeySelective(TPeopleData record) { return 0; }
         @Override public int updateByPrimaryKey(TPeopleData record) { return 0; }
         @Override public List<TPeopleData> selectByPeopleIdLimit20(Integer peopleId) { return null; }
+        @Override public Long countVersionMismatch(Integer id,String version){return 0L;}
+        @Override public Long countSearch(Integer id,String keyword) { return 0L; }
+        @Override public List<TPeopleData> selectPage(Integer id,String keyword,int limit,long offset){return List.of();}
         @Override public Long countByPeopleId(Integer peopleId) { return 0L; }
         @Override public int deleteByPeopleId(Integer peopleId) { return 0; }
         @Override public List<TPeopleData> selectByPeopleId(Integer peopleId) { return null; }

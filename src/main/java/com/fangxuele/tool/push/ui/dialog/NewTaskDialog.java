@@ -84,6 +84,7 @@ public class NewTaskDialog extends JDialog {
     private JTextField maxThreadCntTextField;
     private JCheckBox intervalPushCheckBox;
     private JTextField intervalTextField;
+    private final JCheckBox scheduleEnabledCheckBox=new JCheckBox("启用计划（自动真实发送）");
 
     private static TTaskMapper taskMapper = MybatisUtil.getSqlSession().getMapper(TTaskMapper.class);
     private static TTaskExtMapper taskExtMapper = MybatisUtil.getSqlSession().getMapper(TTaskExtMapper.class);
@@ -317,6 +318,7 @@ public class NewTaskDialog extends JDialog {
         } else {
             scheduleTaskRadioButton.setSelected(true);
             schedulePanel.setVisible(true);
+            scheduleEnabledCheckBox.setSelected(java.util.Objects.equals(beforeTTask.getScheduleEnabled(),1));
         }
         // 任务时间
         if (beforeTTask.getPeriodType() != null) {
@@ -328,7 +330,7 @@ public class NewTaskDialog extends JDialog {
                 startPerDayTextField.setText(beforeTTask.getPeriodTime());
             } else if (beforeTTask.getPeriodType() == PeriodTypeEnum.RUN_PER_WEEK_TASK_CODE) {
                 runPerWeekRadioButton.setSelected(true);
-                startPerWeekTextField.setText(beforeTTask.getPeriodTime().split(",")[1]);
+                String[] weekly=beforeTTask.getPeriodTime().split(",",2); if(weekly.length==2){schedulePerWeekComboBox.setSelectedItem(weekly[0]);startPerWeekTextField.setText(weekly[1]);}
             } else if (beforeTTask.getPeriodType() == PeriodTypeEnum.CRON_TASK_CODE) {
                 cronRadioButton.setSelected(true);
                 cronTextField.setText(beforeTTask.getPeriodTime());
@@ -349,11 +351,22 @@ public class NewTaskDialog extends JDialog {
     }
 
     private void initUI() {
+        // Existing form is retained, add an opt-in control beside re-import.
+        schedulePanel.add(scheduleEnabledCheckBox,new GridConstraints(4,2,1,5,GridConstraints.ANCHOR_WEST,GridConstraints.FILL_NONE,GridConstraints.SIZEPOLICY_CAN_GROW,GridConstraints.SIZEPOLICY_FIXED,null,null,null,0,false));
+        scheduleEnabledCheckBox.setToolTipText("按本机时区执行；应用关闭、错过的时点或重叠会跳过，不补发");
+        startAtThisTimeTextField.setToolTipText("yyyy-MM-dd HH:mm:ss 本机时区");
+        startPerDayTextField.setToolTipText("HH:mm:ss；右键选择时间");startPerWeekTextField.setToolTipText("HH:mm:ss；右键选择时间");
+        installTimePicker(startAtThisTimeTextField,"yyyy-MM-dd HH:mm:ss");installTimePicker(startPerDayTextField,"HH:mm:ss");installTimePicker(startPerWeekTextField,"HH:mm:ss");
         scrollPane.getVerticalScrollBar().setUnitIncrement(15);
         scrollPane.getVerticalScrollBar().setDoubleBuffered(true);
         schedulePanel.setVisible(false);
         threadCntTextField.setText("8");
         maxThreadCntTextField.setText("100");
+    }
+
+    private void installTimePicker(JTextField field,String format){
+        JPopupMenu menu=new JPopupMenu();JMenuItem select=new JMenuItem("选择日期/时间…");menu.add(select);field.setComponentPopupMenu(menu);
+        select.addActionListener(e->{Date value=new Date();try{value=DateUtils.parseDateStrictly(field.getText(),format);}catch(Exception ignored){}JSpinner spinner=new JSpinner(new SpinnerDateModel(value,null,null,java.util.Calendar.MINUTE));spinner.setEditor(new JSpinner.DateEditor(spinner,format));if(JOptionPane.showConfirmDialog(this,spinner,"选择本机日期/时间",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION){try{spinner.commitEdit();field.setText(DateFormatUtils.format((Date)spinner.getValue(),format));}catch(ParseException ignored){JOptionPane.showMessageDialog(this,"时间格式无效");}}});
     }
 
     private void initData() {
@@ -577,7 +590,7 @@ public class NewTaskDialog extends JDialog {
         String cron = null;
         if (runAtThisTimeRadioButton.isSelected()) {
             String startAtThisTime = startAtThisTimeTextField.getText().trim();
-            Date date = DateUtils.parseDate(startAtThisTime, "yyyy-MM-dd HH:mm:ss");
+            Date date = DateUtils.parseDateStrictly(startAtThisTime, "yyyy-MM-dd HH:mm:ss");
             cron = DateFormatUtils.format(date, CRON_DATE_FORMAT);
         } else if (runPerDayRadioButton.isSelected()) {
             String startPerDay = startPerDayTextField.getText().replace("；", ";");
@@ -645,10 +658,12 @@ public class NewTaskDialog extends JDialog {
             task.setTaskMode(getTaskMode());
             task.setThreadCnt(Integer.parseInt(threadCntTextField.getText().trim()));
             task.setMaxThreadCnt(Integer.parseInt(maxThreadCntTextField.getText().trim()));
+            if(task.getThreadCnt()<1||task.getThreadCnt()>1000||(java.util.Objects.equals(task.getTaskMode(),TaskModeEnum.INFINITY_TASK_CODE)&&(task.getMaxThreadCnt()<task.getThreadCnt()||task.getMaxThreadCnt()>1000)))throw new IllegalArgumentException("线程数范围 1～1000，最大并发不小于初始并发");
             task.setTaskPeriod(getTaskPeriod());
             task.setPeriodType(getPeriodType());
             task.setPeriodTime(getPeriodTime());
             task.setCron(getCron());
+            task.setScheduleEnabled(task.getTaskPeriod()==TaskTypeEnum.SCHEDULE_TASK_CODE&&scheduleEnabledCheckBox.isSelected()?1:0);
             task.setReimportPeople(reimportCheckBox.isSelected() ? 1 : 0);
             task.setResultAlert(sendPushResultCheckBox.isSelected() ? 1 : 0);
             task.setAlertEmails(mailResultToTextField.getText().trim());
@@ -661,6 +676,10 @@ public class NewTaskDialog extends JDialog {
 
             final boolean scheduleTask = task.getTaskPeriod() == TaskTypeEnum.SCHEDULE_TASK_CODE;
             if (scheduleTask) {
+                new CronPattern(task.getCron());
+                if(task.getPeriodType()==PeriodTypeEnum.RUN_AT_THIS_TIME_TASK_CODE&&java.util.Objects.equals(task.getScheduleEnabled(),1)&&!DateUtils.parseDateStrictly(task.getPeriodTime(),"yyyy-MM-dd HH:mm:ss").after(new Date()))throw new IllegalArgumentException("启用的一次性定时必须选择未来时间");
+            }
+            if (scheduleTask && java.util.Objects.equals(task.getScheduleEnabled(),1)) {
                 List<String> latest5RunTimeList = Lists.newArrayList();
                 Date now = new Date();
                 for (int i = 0; i < 5; i++) {
@@ -670,25 +689,25 @@ public class NewTaskDialog extends JDialog {
                     }
                     if (PeriodTypeEnum.RUN_PER_DAY_TASK_CODE == task.getPeriodType()) {
                         Date date = CronPatternUtil.nextDateAfter(new CronPattern(task.getCron()), DateUtils.addDays(now, i), true);
-                        latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
+                        if(date!=null) latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
                         continue;
                     }
                     if (PeriodTypeEnum.RUN_PER_WEEK_TASK_CODE == task.getPeriodType()) {
                         Date date = CronPatternUtil.nextDateAfter(new CronPattern(task.getCron()), DateUtils.addDays(now, i * 7), true);
-                        latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
+                        if(date!=null) latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
                         continue;
                     }
                     if (PeriodTypeEnum.CRON_TASK_CODE == task.getPeriodType()) {
                         Date date = CronPatternUtil.nextDateAfter(new CronPattern(task.getCron()), DateUtils.addDays(now, i), true);
-                        latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
+                        if(date!=null) latest5RunTimeList.add(DateFormatUtils.format(date, "yyyy-MM-dd HH:mm:ss"));
                     }
                 }
 
                 int isSchedulePush = JOptionPane.showConfirmDialog(App.mainFrame,
-                        "将按" +
+                        "渠道："+msgTypeComboBox.getSelectedItem()+"\n账号："+accountComboBox.getSelectedItem()+"\n消息："+msgComboBox.getSelectedItem()+"\n人群："+peopleComboBox.getSelectedItem()+"\n将按" +
                                 task.getCron() +
                                 "表达式触发推送\n\n" +
-                                "最近5次运行时间:\n" +
+                                "本机时区。会真实发送；错过及重叠时点跳过，不补发。\n最近5次运行时间:\n" +
                                 String.join("\n", latest5RunTimeList), "确认定时推送？",
                         JOptionPane.YES_NO_OPTION);
                 if (isSchedulePush != JOptionPane.YES_OPTION || StringUtils.isEmpty(task.getCron())) {
@@ -707,9 +726,11 @@ public class NewTaskDialog extends JDialog {
 
     private void saveTaskAsync(TTask task, String title, String nowDateForSqlite, boolean scheduleTask) {
         UiThreadUtil.runOffUi(() -> {
-            try {
+            com.fangxuele.tool.push.logic.TaskExecutionGuard.Lease lease = beforeTTask == null ? null : com.fangxuele.tool.push.logic.TaskExecutionGuard.tryAcquire(beforeTTask.getId());
+            try (lease) {
+                if(beforeTTask!=null && lease==null) throw new IllegalStateException("任务正在运行或准备中，请稍后修改");
                 TTask sameTitleTask = taskExtMapper.selectByTitle(title);
-                if (sameTitleTask != null && beforeTTask == null) {
+                if (sameTitleTask != null && (beforeTTask == null || !java.util.Objects.equals(sameTitleTask.getId(), beforeTTask.getId()))) {
                     UiThreadUtil.runOnUi(() -> {
                         buttonOK.setEnabled(true);
                         JOptionPane.showMessageDialog(this, "存在同名任务！", "提示",
@@ -718,15 +739,7 @@ public class NewTaskDialog extends JDialog {
                     return;
                 }
 
-                if (beforeTTask != null) {
-                    Scheduler oldScheduler = TaskListener.scheduledTaskMap.get(beforeTTask.getId());
-                    if (oldScheduler != null) {
-                        if (oldScheduler.isStarted()) {
-                            oldScheduler.stop();
-                        }
-                        TaskListener.scheduledTaskMap.remove(beforeTTask.getId());
-                    }
-                }
+                if(beforeTTask!=null) TaskListener.stopSchedule(beforeTTask.getId());
 
                 if (beforeTTask == null) {
                     task.setCreateTime(nowDateForSqlite);
@@ -737,23 +750,7 @@ public class NewTaskDialog extends JDialog {
                     taskMapper.updateByPrimaryKey(task);
                 }
 
-                if (scheduleTask) {
-                    Scheduler scheduler = new Scheduler();
-                    scheduler.setMatchSecond(true);
-                    scheduler.schedule(task.getCron(), (Task) () -> {
-                        if (task.getTaskMode() == TaskModeEnum.FIX_THREAD_TASK_CODE) {
-                            TaskRunThread taskRunThread = new TaskRunThread(task.getId(), 0);
-                            taskRunThread.setFixRateScheduling(true);
-                            taskRunThread.start();
-                        } else if (task.getTaskMode() == TaskModeEnum.INFINITY_TASK_CODE) {
-                            InfinityTaskRunThread infinityTaskRunThread = new InfinityTaskRunThread(task.getId(), 0);
-                            infinityTaskRunThread.setFixRateScheduling(true);
-                            infinityTaskRunThread.start();
-                        }
-                    });
-                    scheduler.start();
-                    TaskListener.scheduledTaskMap.put(task.getId(), scheduler);
-                }
+                TaskListener.refreshSchedule(task);
 
                 UiThreadUtil.runOnUi(() -> {
                     TaskForm.initTaskListTable();

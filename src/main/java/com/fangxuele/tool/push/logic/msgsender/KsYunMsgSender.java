@@ -68,7 +68,7 @@ public final class KsYunMsgSender implements IMsgSender {
             }
             Map<String, String> business = maker.makeMsg(data);
             if (dryRun) {
-                result.setSuccess(true);
+                result.simulated();
                 result.setInfo("试运行：模板参数校验通过，未发送短信");
                 return result;
             }
@@ -87,6 +87,7 @@ public final class KsYunMsgSender implements IMsgSender {
             parameters.put("Signature", signature(parameters, account.getAccessKeySecret()));
             FormBody.Builder body = new FormBody.Builder();
             parameters.forEach(body::add);
+            result.markDispatched();
             var response = OkHttpRequestUtil.execute(client,
                     new Request.Builder().url(endpoint).post(body.build()).build());
             result.setHttpStatus(response.statusCode());
@@ -94,11 +95,9 @@ public final class KsYunMsgSender implements IMsgSender {
             JSONObject json = JSON.parseObject(response.body());
             result.setSuccess(response.isSuccessful() && json != null && json.get("Error") == null
                     && json.getString("Sid") != null && !json.getString("Sid").isBlank());
-            result.setInfo(result.isSuccess() ? "Sid=" + json.getString("Sid")
-                    : "金山云短信请求失败（HTTP " + response.statusCode() + "）：" + response.body());
+            if (!result.isSuccess()) result.responseFailure(json != null && json.getJSONObject("Error") != null);
         } catch (Exception problem) {
-            result.setInfo("金山云短信发送失败：" + problem.getClass().getSimpleName());
-            if (problem instanceof IllegalArgumentException) result.setInfo(problem.getMessage());
+            result.failure(problem);
         }
         return result;
     }

@@ -1,6 +1,8 @@
 package com.fangxuele.tool.push.ui.form;
 
 import com.fangxuele.tool.push.ui.form.account.AccountFormFactory;
+import com.fangxuele.tool.push.App;
+import com.fangxuele.tool.push.logic.MessageTypeEnum;
 import com.fangxuele.tool.push.ui.form.account.IAccountForm;
 import com.fangxuele.tool.push.util.UndoUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -32,9 +34,16 @@ public class AccountEditForm {
     private JPanel accountEditorPanel;
     private JScrollPane accountEditScrollPane;
 
+    private final JLabel context = new JLabel("新建账号");
+    private final JLabel guidance = new JLabel("填写当前渠道的账号配置；保存后可进入消息步骤。");
+    private final JCheckBox revealSecrets = new JCheckBox("显示敏感字段");
+    private String loadedAccountName;
+    private String loadedFields;
+    private final java.util.Map<JPasswordField, Character> echoChars = new java.util.WeakHashMap<>();
     private static AccountEditForm accountEditForm;
 
     private AccountEditForm() {
+        buildModernLayout();
         UndoUtil.register(this);
     }
 
@@ -43,6 +52,81 @@ public class AccountEditForm {
             accountEditForm = new AccountEditForm();
         }
         return accountEditForm;
+    }
+
+    private void buildModernLayout() {
+        accountEditPanel.removeAll();
+        accountEditPanel.setLayout(new BorderLayout(0, 10));
+        accountEditPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        JPanel header = new JPanel(new BorderLayout(0, 6));
+        context.setFont(context.getFont().deriveFont(Font.BOLD, context.getFont().getSize2D() + 4));
+        header.add(context, BorderLayout.NORTH);
+        JPanel name = new JPanel(new BorderLayout(8, 0));
+        name.add(accountNameLabel, BorderLayout.WEST);
+        name.add(accountNameField, BorderLayout.CENTER);
+        accountNameField.putClientProperty("JTextField.placeholderText", "例如：生产通知账号");
+        header.add(name, BorderLayout.CENTER);
+        header.add(guidance, BorderLayout.SOUTH);
+        accountEditPanel.add(header, BorderLayout.NORTH);
+        accountEditScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        accountEditPanel.add(accountEditScrollPane, BorderLayout.CENTER);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        actions.add(revealSecrets);
+        JButton next = new JButton("前往消息 →");
+        next.addActionListener(e -> MainWindow.getInstance().getTabbedPane().setSelectedComponent(MainWindow.getInstance().getMessagePanel()));
+        actions.add(next); actions.add(accountSaveButton);
+        accountEditPanel.add(actions, BorderLayout.SOUTH);
+        revealSecrets.setToolTipText("仅临时显示当前账号字段。切换账号或渠道会重新遮盖。");
+        revealSecrets.addActionListener(e -> setSecretVisibility(revealSecrets.isSelected()));
+        accountEditPanel.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && !accountEditPanel.isShowing()) {
+                revealSecrets.setSelected(false);
+                setSecretVisibility(false);
+            }
+        });
+    }
+
+    private void setSecretVisibility(boolean visible) {
+        for (JPasswordField field : echoChars.keySet()) {
+            Character original = echoChars.get(field);
+            field.setEchoChar(visible ? (char) 0 : original == null || original == 0 ? '•' : original);
+        }
+    }
+    private void updateSecretFields(Component component) {
+        if (component instanceof JPasswordField field) {
+            echoChars.putIfAbsent(field, field.getEchoChar());
+            field.setEchoChar(echoChars.get(field) == 0 ? '•' : echoChars.get(field));
+        }
+        if (component instanceof Container container)
+            for (Component child : container.getComponents()) updateSecretFields(child);
+    }
+    private void resetSecretVisibility() {
+        revealSecrets.setSelected(false);
+        setSecretVisibility(false);
+        echoChars.clear();
+        updateSecretFields(accountEditorPanel);
+        revealSecrets.setEnabled(!echoChars.isEmpty());
+    }
+
+    public boolean hasUnsavedChanges() {
+        return loadedFields != null && (!java.util.Objects.equals(loadedAccountName == null ? "" : loadedAccountName, accountNameField.getText())
+                || !loadedFields.equals(com.fangxuele.tool.push.ui.component.MessageEditorSupport.fingerprint(accountEditorPanel)));
+    }
+
+    public boolean confirmDiscard(Component parent) {
+        if (!hasUnsavedChanges()) return true;
+        Object[] choices = {"继续编辑", "放弃未保存修改"};
+        return JOptionPane.showOptionDialog(parent, "当前账号有未保存修改，是否放弃？", "未保存账号",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, choices, choices[0]) == 1;
+    }
+
+    public static void markCopy(String name) {
+        AccountEditForm form = getInstance();
+        form.loadedAccountName = null;
+        form.accountNameField.setText(name);
+        form.context.setText(MessageTypeEnum.getName(App.config.getMsgType()) + " · 副本草稿");
+        form.resetSecretVisibility();
+        form.accountNameField.requestFocusInWindow();
     }
 
     /**
@@ -55,9 +139,15 @@ public class AccountEditForm {
         accountEditForm.getAccountEditScrollPane().getVerticalScrollBar().setDoubleBuffered(true);
 
         accountEditForm.getAccountNameField().setText(selectedAccountName);
+        accountEditForm.context.setText(MessageTypeEnum.getName(App.config.getMsgType()) +
+                (selectedAccountName == null ? " · 新建账号" : " · 正在编辑账号"));
         IAccountForm accountForm = AccountFormFactory.getAccountForm();
         accountForm.clear();
         accountForm.init(selectedAccountName);
+        accountEditForm.resetSecretVisibility();
+        accountEditForm.loadedAccountName = selectedAccountName;
+        accountEditForm.loadedFields = com.fangxuele.tool.push.ui.component.MessageEditorSupport.fingerprint(accountEditForm.accountEditorPanel);
+        UndoUtil.clearHistory(accountEditForm.accountEditPanel);
 
         accountEditForm.getAccountSaveButton().setIcon(new FlatSVGIcon("icon/save.svg"));
     }
@@ -66,15 +156,19 @@ public class AccountEditForm {
      * 清空表单
      */
     public static void clear() {
-        AccountEditForm.getInstance().getAccountNameField().setText("");
-        AccountFormFactory.getAccountForm().clear();
+        init(null);
     }
 
     public static void switchMainPanel() {
         accountEditForm = getInstance();
+        accountEditForm.loadedAccountName = null;
+        accountEditForm.loadedFields = null;
         accountEditForm.getAccountEditorPanel().removeAll();
         GridConstraints gridConstraintsRow0 = new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, null, null, null, 0, false);
         accountEditForm.getAccountEditorPanel().add(AccountFormFactory.getAccountMainPanelAndInit(null), gridConstraintsRow0);
+        accountEditForm.getAccountEditorPanel().revalidate();
+        accountEditForm.getAccountEditorPanel().repaint();
+        accountEditForm.resetSecretVisibility();
 
     }
 

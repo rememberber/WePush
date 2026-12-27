@@ -42,15 +42,15 @@ public class WxMpSubscribeMsgSender implements IMsgSender {
             WxMpSubscribeMessage wxMessageTemplate = wxMpSubscribeMsgMaker.makeMsg(msgData);
             wxMessageTemplate.setToUser(openId);
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 wxMpService.getSubscribeMsgService().send(wxMessageTemplate);
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.wxFailure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 

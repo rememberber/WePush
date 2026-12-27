@@ -27,16 +27,16 @@ import java.util.Locale;
 public class WxMaAccountForm implements IAccountForm {
     private JPanel mainPanel;
     private JTextField appIdTextField;
-    private JTextField appSecretTextField;
-    private JTextField tokenTextField;
-    private JTextField aesKeyTextField;
+    private JPasswordField appSecretTextField;
+    private JPasswordField tokenTextField;
+    private JPasswordField aesKeyTextField;
     private JCheckBox maUseProxyCheckBox;
     private JPanel maProxyPanel;
     private JComboBox maProxyTypeComboBox;
     private JTextField maProxyHostTextField;
     private JTextField maProxyPortTextField;
     private JTextField maProxyUserNameTextField;
-    private JTextField maProxyPasswordTextField;
+    private JPasswordField maProxyPasswordTextField;
 
     private static WxMaAccountForm wxMpAccountForm;
 
@@ -125,6 +125,9 @@ public class WxMaAccountForm implements IAccountForm {
     @Override
     public void clear() {
         UIUtil.clearForm(getInstance());
+        maUseProxyCheckBox.setSelected(false);
+        maProxyTypeComboBox.setSelectedItem(ProxyUtil.PROXY_TYPE_HTTP);
+        toggleMaProxyPanel();
     }
 
     @Override
@@ -189,17 +192,17 @@ public class WxMaAccountForm implements IAccountForm {
         final JLabel label2 = new JLabel();
         label2.setText("Token");
         panel2.add(label2, new GridConstraints(2, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        tokenTextField = new JTextField();
+        tokenTextField = new JPasswordField();
         panel2.add(tokenTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label3 = new JLabel();
         label3.setText("AppSecret");
         panel2.add(label3, new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        appSecretTextField = new JTextField();
+        appSecretTextField = new JPasswordField();
         panel2.add(appSecretTextField, new GridConstraints(1, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JLabel label4 = new JLabel();
         label4.setText("AES Key");
         panel2.add(label4, new GridConstraints(3, 0, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_NONE, GridConstraints.SIZEPOLICY_FIXED, GridConstraints.SIZEPOLICY_FIXED, null, null, null, 0, false));
-        aesKeyTextField = new JTextField();
+        aesKeyTextField = new JPasswordField();
         panel2.add(aesKeyTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         final JPanel panel3 = new JPanel();
         panel3.setLayout(new GridLayoutManager(2, 2, new Insets(0, 0, 0, 0), -1, -1));
@@ -240,7 +243,7 @@ public class WxMaAccountForm implements IAccountForm {
         maProxyPanel.add(maProxyPortTextField, new GridConstraints(2, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
         maProxyUserNameTextField = new JTextField();
         maProxyPanel.add(maProxyUserNameTextField, new GridConstraints(3, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
-        maProxyPasswordTextField = new JTextField();
+        maProxyPasswordTextField = new JPasswordField();
         maProxyPanel.add(maProxyPasswordTextField, new GridConstraints(4, 1, 1, 1, GridConstraints.ANCHOR_WEST, GridConstraints.FILL_HORIZONTAL, GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_FIXED, null, new Dimension(150, -1), null, 0, false));
     }
 

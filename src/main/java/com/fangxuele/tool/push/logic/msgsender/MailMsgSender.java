@@ -65,23 +65,25 @@ public class MailMsgSender implements IMsgSender {
             MailMsg mailMsg = mailMsgMaker.makeMsg(msgData);
             List<String> tos = Lists.newArrayList();
             tos.add(msgData[0]);
+            List<String> ccList = null;
+            if (StringUtils.isNotBlank(mailMsg.getMailCc())) {
+                ccList = Lists.newArrayList();
+                ccList.add(mailMsg.getMailCc());
+            }
+            File[] attachments = mailMsg.getMailFiles()==null ? null : mailMsg.getMailFiles().toArray(new File[0]);
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                // Build MIME and validate addresses locally; no SMTP connection/authentication.
+                ClassicMailTransport.message(mailAccount, tos, ccList, mailMsg.getMailTitle(), mailMsg.getMailContent(), attachments);
+                sendResult.simulated();
                 return sendResult;
             } else {
-                List<String> ccList = null;
-                if (StringUtils.isNotBlank(mailMsg.getMailCc())) {
-                    ccList = Lists.newArrayList();
-                    ccList.add(mailMsg.getMailCc());
-                }
-                ClassicMailTransport.send(mailAccount, tos, ccList, mailMsg.getMailTitle(), mailMsg.getMailContent(),
-                        mailMsg.getMailFiles()==null?null:mailMsg.getMailFiles().toArray(new File[0]));
+                sendResult.markDispatched();
+                ClassicMailTransport.send(mailAccount, tos, ccList, mailMsg.getMailTitle(), mailMsg.getMailContent(), attachments);
                 sendResult.setSuccess(true);
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;
@@ -102,12 +104,12 @@ public class MailMsgSender implements IMsgSender {
         SendResult sendResult = new SendResult();
 
         try {
+            sendResult.markDispatched();
             ClassicMailTransport.send(getMailAccount(), tos, null, title, content, files);
             sendResult.setSuccess(true);
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(e.toString());
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;
@@ -135,14 +137,14 @@ public class MailMsgSender implements IMsgSender {
         SendResult sendResult = new SendResult();
 
         try {
+            sendResult.markDispatched();
             ClassicMailTransport.send(ClassicMailTransport.account(emailAccountConfig), List.of(tos), null,
                     "这是一封来自WePush的测试邮件",
                     "<h1>恭喜，配置正确，邮件发送成功！</h1><p>来自WePush，一款专注于批量推送的小而美的工具。</p>", null);
             sendResult.setSuccess(true);
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(e.toString());
+            sendResult.failure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
         }
 
         return sendResult;

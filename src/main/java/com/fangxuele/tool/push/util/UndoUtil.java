@@ -2,64 +2,61 @@ package com.fangxuele.tool.push.util;
 
 import lombok.extern.slf4j.Slf4j;
 
+import javax.swing.*;
 import javax.swing.text.JTextComponent;
 import javax.swing.undo.UndoManager;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
 import java.lang.reflect.Field;
 
-/**
- * <pre>
- * 撤销/重做工具
- * </pre>
- *
- * @author <a href="https://github.com/rememberber">Zhou Bo</a>
- * @since 2019/8/9.
- */
+/** Per-document, idempotent undo registration. Password fields intentionally excluded. */
 @Slf4j
-public class UndoUtil {
+public final class UndoUtil {
+    private static final String UNDO = "wepush.editor.undo";
+    private UndoUtil() {}
 
-    /**
-     * 给对象中的文本框和文本域添加撤销/重做事件
-     *
-     * @param object
-     */
     public static void register(Object object) {
-        Class strClass = object.getClass();
-        Field[] declaredFields = strClass.getDeclaredFields();
-        for (Field field : declaredFields) {
-            if (JTextComponent.class.isAssignableFrom(field.getType())) {
-                UndoManager undoManager = new UndoManager();
-                try {
-                    field.setAccessible(true);
-                    ((JTextComponent) field.get(object)).getDocument().addUndoableEditListener(undoManager);
-                    ((JTextComponent) field.get(object)).addKeyListener(new KeyListener() {
-                        @Override
-                        public void keyReleased(KeyEvent arg0) {
-                        }
-
-                        @Override
-                        public void keyPressed(KeyEvent evt) {
-                            if (evt.isControlDown() && evt.getKeyCode() == KeyEvent.VK_Z) {
-                                if (undoManager.canUndo()) {
-                                    undoManager.undo();
-                                }
-                            }
-                            if (evt.isControlDown() && evt.getKeyCode() == KeyEvent.VK_Y) {
-                                if (undoManager.canRedo()) {
-                                    undoManager.redo();
-                                }
-                            }
-                        }
-
-                        @Override
-                        public void keyTyped(KeyEvent arg0) {
-                        }
-                    });
-                } catch (IllegalAccessException e) {
-                    log.error(e.toString());
-                }
+        for (Field field : object.getClass().getDeclaredFields()) {
+            if (!JTextComponent.class.isAssignableFrom(field.getType()) || JPasswordField.class.isAssignableFrom(field.getType())) continue;
+            try {
+                field.setAccessible(true);
+                Object value = field.get(object);
+                if (value instanceof JTextComponent text && !(text instanceof JPasswordField)) install(text);
+            } catch (IllegalAccessException e) {
+                log.warn("undo registration unavailable for an editor field");
             }
+        }
+    }
+
+    private static void install(JTextComponent field) {
+        if (field.getClientProperty(UNDO) instanceof UndoManager) return;
+        UndoManager manager = new UndoManager();
+        field.putClientProperty(UNDO, manager);
+        field.getDocument().addUndoableEditListener(manager);
+        field.getActionMap().put("wepush.undo", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (manager.canUndo()) manager.undo(); }
+        });
+        field.getActionMap().put("wepush.redo", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (manager.canRedo()) manager.redo(); }
+        });
+        InputMap keys = field.getInputMap();
+        for (int modifier : new int[]{InputEvent.CTRL_DOWN_MASK, InputEvent.META_DOWN_MASK}) {
+            keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, modifier), "wepush.undo");
+            keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_Y, modifier), "wepush.redo");
+            keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, modifier | InputEvent.SHIFT_DOWN_MASK), "wepush.redo");
+        }
+    }
+
+    /** Do not let undo resurrect values belonging to a previously loaded resource. */
+    public static void clearHistory(Component component) {
+        if (component instanceof JTextComponent text && text.getClientProperty(UNDO) instanceof UndoManager manager) {
+            manager.discardAllEdits();
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) clearHistory(child);
         }
     }
 }

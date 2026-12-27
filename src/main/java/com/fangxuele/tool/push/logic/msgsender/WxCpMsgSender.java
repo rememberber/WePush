@@ -66,21 +66,19 @@ public class WxCpMsgSender implements IMsgSender {
             WxCpMessage wxCpMessage = wxCpMsgMaker.makeMsg(msgData);
             wxCpMessage.setToUser(openId);
             if (dryRun == 1) {
-                sendResult.setSuccess(true);
+                sendResult.simulated();
                 return sendResult;
             } else {
+                sendResult.markDispatched();
                 WxCpMessageSendResult wxCpMessageSendResult = wxCpService.getMessageService().send(wxCpMessage);
                 if (wxCpMessageSendResult.getErrCode() != 0 || StringUtils.isNoneEmpty(wxCpMessageSendResult.getInvalidUser())) {
-                    sendResult.setSuccess(false);
-                    sendResult.setInfo(wxCpMessageSendResult.toString());
-                    log.error(wxCpMessageSendResult.toString());
+                    sendResult.unknown("企业微信部分拒绝或失败，无法确认完整送达，请核对供应商记录，勿直接重发");
                     return sendResult;
                 }
             }
         } catch (Exception e) {
-            sendResult.setSuccess(false);
-            sendResult.setInfo(e.getMessage());
-            log.error(ExceptionUtils.getStackTrace(e));
+            sendResult.wxFailure(e);
+            log.warn("供应商提交失败：{}", sendResult.getInfo());
             return sendResult;
         }
 
@@ -111,6 +109,7 @@ public class WxCpMsgSender implements IMsgSender {
 
             OkHttpClient sharedClient = HttpClientRegistry.get(MessageTypeEnum.WX_CP_CODE, accountId);
             WxCpService wxCpService = new SharedClientWxCpService(sharedClient);
+            wxCpService.setMaxRetryTimes(0); // never replay system-busy submissions blindly
             wxCpService.setWxCpConfigStorage(configStorage);
             return wxCpService;
         });

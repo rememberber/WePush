@@ -15,7 +15,8 @@ import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.ui.listener.PeopleManageListener;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -75,7 +76,9 @@ public class ImportByNum extends JDialog {
             return;
         }
 
-        Integer num = Integer.valueOf(importNumTextField.getText());
+        Integer num;
+        try { num=Integer.valueOf(importNumTextField.getText().trim()); }
+        catch(NumberFormatException ex){JOptionPane.showMessageDialog(App.mainFrame,"请输入有效整数");return;}
 
         if (num <= 0) {
             JOptionPane.showMessageDialog(App.mainFrame, "数量必须大于0！", "提示",
@@ -88,88 +91,21 @@ public class ImportByNum extends JDialog {
     }
 
     private void importFromNum(Integer num, Boolean clear, Boolean silence) {
-        PeopleEditForm peopleEditForm = PeopleEditForm.getInstance();
-        JProgressBar progressBar = peopleEditForm.getMemberTabImportProgressBar();
-        JLabel memberCountLabel = peopleEditForm.getMemberTabCountLabel();
-
-        int currentImported = 0;
-        String now = SqliteUtil.nowDateForSqlite();
-        String dataVersion = UUID.fastUUID().toString(true);
-
-        // 保存导入配置
-        TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(PeopleManageListener.selectedPeopleId);
-
-        TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
-        tPeopleImportConfig.setPeopleId(PeopleManageListener.selectedPeopleId);
-        tPeopleImportConfig.setLastWay(String.valueOf(PeopleImportWayEnum.BY_NUM_CODE));
-        tPeopleImportConfig.setAppVersion(UiConsts.APP_VERSION);
-        tPeopleImportConfig.setLastDataVersion(dataVersion);
-        tPeopleImportConfig.setModifiedTime(now);
-
-        if (beforePeopleImportConfig != null) {
-            tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-            peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-        } else {
-            tPeopleImportConfig.setCreateTime(now);
-            peopleImportConfigMapper.insert(tPeopleImportConfig);
-        }
-
+        boolean silent=Boolean.TRUE.equals(silence);
         try {
-            int importNum = num;
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> {
-                    progressBar.setVisible(true);
-                    progressBar.setMaximum(importNum);
-                });
+            if(num==null||num<=0||num>500000)throw new IllegalArgumentException("数量必须在 1 至 500000 之间");
+            String now=SqliteUtil.nowDateForSqlite(),version=UUID.fastUUID().toString(true);
+            TPeopleImportConfig cfg=new TPeopleImportConfig();cfg.setPeopleId(peopleId);
+            cfg.setLastWay(String.valueOf(PeopleImportWayEnum.BY_NUM_CODE));cfg.setLastWayConfig(String.valueOf(num));
+            cfg.setLastDataVersion(version);cfg.setAppVersion(UiConsts.APP_VERSION);cfg.setModifiedTime(now);
+            try(AudienceImportStage stage=new AudienceImportStage(cfg,silent)){
+                for(int i=0;i<num;i++)stage.add(ImportByFile.dataRow(peopleId,new String[]{String.valueOf(i)},version,now));
+                stage.commit();
             }
-
-            try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
-                for (int i = 0; i < importNum; i++) {
-                    String[] array = new String[1];
-                    array[0] = String.valueOf(i);
-
-                    TPeopleData tPeopleData = new TPeopleData();
-                    tPeopleData.setPeopleId(PeopleManageListener.selectedPeopleId);
-                    tPeopleData.setPin(array[0]);
-                    tPeopleData.setVarData(JSONUtil.toJsonStr(array));
-                    tPeopleData.setAppVersion(UiConsts.APP_VERSION);
-                    tPeopleData.setDataVersion(dataVersion);
-                    tPeopleData.setCreateTime(now);
-                    tPeopleData.setModifiedTime(now);
-
-                    batcher.add(tPeopleData);
-
-                    currentImported++;
-                    if (!silence && UiThreadUtil.shouldUpdateImportProgress(currentImported)) {
-                        int count = currentImported;
-                        UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
-                    }
-                }
-            }
-            if (!silence) {
-                int finalCount = currentImported;
-                UiThreadUtil.runOnUi(() -> {
-                    memberCountLabel.setText(String.valueOf(finalCount));
-                    PeopleEditForm.initDataTable(PeopleManageListener.selectedPeopleId);
-                    JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
-                });
-            }
-        } catch (Exception e1) {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + e1.getMessage(), "失败",
-                        JOptionPane.ERROR_MESSAGE));
-            }
-            logger.error(e1);
-            e1.printStackTrace();
-        } finally {
-            if (!silence) {
-                UiThreadUtil.runOnUi(() -> {
-                    progressBar.setMaximum(100);
-                    progressBar.setValue(100);
-                    progressBar.setIndeterminate(false);
-                    progressBar.setVisible(false);
-                });
-            }
+            if(!silent)UiThreadUtil.runOnUi(()->{PeopleEditForm.refreshIfSelected(peopleId);JOptionPane.showMessageDialog(App.mainFrame,"导入完成！");});
+        }catch(Exception e){
+            if(silent)throw new IllegalStateException("数量来源刷新失败，原人群保持不变",e);
+            UiThreadUtil.runOnUi(()->AudienceImportReport.showFailure(App.mainFrame,e));
         }
     }
 
@@ -226,8 +162,8 @@ public class ImportByNum extends JDialog {
     }
 
     public void reImport() {
-        TPeopleImportConfig tPeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
-        importFromNum(0, true, true);
+        TPeopleImportConfig tPeopleImportConfig = AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
+        importFromNum(Integer.parseInt(tPeopleImportConfig.getLastWayConfig()), true, true);
         dispose();
 
     }

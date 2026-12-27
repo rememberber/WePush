@@ -155,7 +155,7 @@
         <include refid="Base_Column_List"/>
         from t_people_data
         where people_id = #{peopleId,jdbcType=INTEGER}
-        order by modified_time desc
+        order by modified_time desc, id desc
         limit 20
     </select>
     <select id="countByPeopleId" resultType="java.lang.Long">
@@ -173,7 +173,7 @@
         <include refid="Base_Column_List"/>
         from t_people_data
         where people_id = #{peopleId,jdbcType=INTEGER}
-        order by modified_time desc
+        order by modified_time desc, id desc
     </select>
 
     <select id="selectByPeopleIdAndKeyword" resultMap="BaseResultMap">
@@ -182,6 +182,18 @@
         from t_people_data
         where people_id = #{peopleId,jdbcType=INTEGER}
         and var_data like #{keyWord,jdbcType=VARCHAR}
-        order by modified_time desc
+        order by modified_time desc, id desc
+    </select>
+    <select id="countVersionMismatch" resultType="java.lang.Long">
+        select count(*) from t_people_data where people_id=#{peopleId} and (data_version is null or data_version != #{version})
+    </select>
+    <select id="countSearch" resultType="java.lang.Long">
+        select count(*) from t_people_data where people_id=#{peopleId}
+        and (instr(lower(coalesce(pin,'')), lower(#{keyword})) &gt; 0 or instr(lower(coalesce(var_data,'')),lower(#{keyword})) &gt; 0)
+    </select>
+    <select id="selectPage" resultMap="BaseResultMap">
+        select <include refid="Base_Column_List"/> from t_people_data where people_id=#{peopleId}
+        and (instr(lower(coalesce(pin,'')), lower(#{keyword})) &gt; 0 or instr(lower(coalesce(var_data,'')),lower(#{keyword})) &gt; 0)
+        order by id desc limit #{limit} offset #{offset}
     </select>
 </mapper>

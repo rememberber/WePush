@@ -39,7 +39,7 @@ public class PeopleDataBatchInserter implements AutoCloseable {
         if (buffer.isEmpty()) {
             return;
         }
-        mapper.insertBatch(buffer);
+        if (mapper.insertBatch(buffer) != buffer.size()) throw new IllegalStateException("人群批量写入数量不一致");
         insertedCount += buffer.size();
         buffer.clear();
     }

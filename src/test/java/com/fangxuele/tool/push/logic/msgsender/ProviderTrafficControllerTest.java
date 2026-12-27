@@ -20,7 +20,7 @@ public class ProviderTrafficControllerTest {
     @After
     public void tearDown() {
         System.clearProperty("wepush.http.maxConcurrency." + MESSAGE_TYPE);
-        ProviderTrafficController.invalidate(MESSAGE_TYPE, ACCOUNT_ID);
+        ProviderTrafficController.resetAll();
     }
 
     @Test

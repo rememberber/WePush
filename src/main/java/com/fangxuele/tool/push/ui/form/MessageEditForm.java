@@ -1,6 +1,8 @@
 package com.fangxuele.tool.push.ui.form;
 
 import com.fangxuele.tool.push.logic.MessageTypeEnum;
+import com.fangxuele.tool.push.App;
+import com.fangxuele.tool.push.ui.component.MessageEditorSupport;
 import com.fangxuele.tool.push.ui.form.msg.*;
 import com.fangxuele.tool.push.util.UndoUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -36,9 +38,18 @@ public class MessageEditForm {
     private JLabel previewUserHelpLabel;
     private JScrollPane msgEditScrollPane;
 
+    private final JLabel context = new JLabel("新建消息");
+    private final JButton localPreviewButton = new JButton("本地预览");
+    private final JButton variableButton = new JButton("插入变量…");
+    private javax.swing.text.JTextComponent focusedEditor;
+    private Integer loadedMessageId;
+    private String loadedName = "";
+    private String loadedFields;
+    private String loadedPreviewTarget = "";
     private static MessageEditForm messageEditForm;
 
     private MessageEditForm() {
+        buildModernLayout();
         UndoUtil.register(this);
     }
 
@@ -47,6 +58,131 @@ public class MessageEditForm {
             messageEditForm = new MessageEditForm();
         }
         return messageEditForm;
+    }
+
+    private void buildModernLayout() {
+        messageEditPanel.removeAll();
+        messageEditPanel.setLayout(new BorderLayout(0, 8));
+        messageEditPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        JPanel header = new JPanel(new BorderLayout(0, 6));
+        JPanel title = new JPanel(new BorderLayout(8, 0));
+        msgTypeName.setFont(msgTypeName.getFont().deriveFont(Font.BOLD, 20f));
+        msgTypeName.setForeground(UIManager.getColor("Label.foreground"));
+        title.add(msgTypeName, BorderLayout.WEST);
+        title.add(context, BorderLayout.CENTER);
+        header.add(title, BorderLayout.NORTH);
+        JPanel name = new JPanel(new BorderLayout(8, 0));
+        msgNameField.putClientProperty("JTextField.placeholderText", "例如：系统告警模板");
+        name.add(msgNameLabel, BorderLayout.WEST);
+        name.add(msgNameField, BorderLayout.CENTER);
+        header.add(name, BorderLayout.CENTER);
+        JLabel hint = new JLabel("编辑消息 → 本地预览 → 保存 → 准备目标人群");
+        header.add(hint, BorderLayout.SOUTH);
+        messageEditPanel.add(header, BorderLayout.NORTH);
+        msgEditScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        messageEditPanel.add(msgEditScrollPane, BorderLayout.CENTER);
+        JPanel actions = new JPanel(new BorderLayout(0, 5));
+        JPanel primary = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+        variableButton.setToolTipText("将模板变量插入光标位置，也可使用 Ctrl+Space");
+        variableButton.addActionListener(e -> MessageEditorSupport.showVariables(variableButton, focusedEditor));
+        localPreviewButton.setToolTipText("本地替换样例变量，不发送请求或消息");
+        localPreviewButton.addActionListener(e -> MessageEditorSupport.showPreview(messageEditPanel, msgEditorPanel));
+        JButton next = new JButton("目标人群 →");
+        next.addActionListener(e -> MainWindow.getInstance().getTabbedPane().setSelectedComponent(MainWindow.getInstance().getPeoplePanel()));
+        JButton task = new JButton("推送任务 →");
+        task.addActionListener(e -> MainWindow.getInstance().getTabbedPane().setSelectedComponent(MainWindow.getInstance().getTaskPanel()));
+        primary.add(variableButton); primary.add(localPreviewButton);
+        primary.add(msgSaveButton); primary.add(next); primary.add(task);
+        actions.add(primary, BorderLayout.NORTH);
+        JPanel real = new JPanel(new BorderLayout(8, 0));
+        JPanel realLabel = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
+        realLabel.add(previewMemberLabel); realLabel.add(previewUserHelpLabel);
+        previewUserField.putClientProperty("JTextField.placeholderText", "真实目标/变量（; 分隔多条，| 分隔列）");
+        real.add(realLabel, BorderLayout.WEST); real.add(previewUserField, BorderLayout.CENTER);
+        previewMsgButton.setText("实际测试发送");
+        previewMsgButton.setToolTipText("会实际调用渠道；只能发送已保存的模板，且必须再次确认");
+        previewMsgButton.setEnabled(false);
+        MessageEditorSupport.installChangeTracking(msgNameField, this::deferContextRefresh);
+        real.add(previewMsgButton, BorderLayout.EAST);
+        actions.add(real, BorderLayout.CENTER);
+        messageEditPanel.add(actions, BorderLayout.SOUTH);
+    }
+
+    public static void updateContext() {
+        MessageEditForm form = getInstance();
+        Object account = MessageManageForm.getInstance().getAccountComboBox().getSelectedItem();
+        form.context.setText("账号：" + (account == null ? "未配置" : account) +
+                (form.loadedMessageId == null ? " · 新建草稿" : form.isSavedSelection(form.loadedMessageId) ? " · 已保存消息" : " · 有未保存修改"));
+        form.refreshTestButton();
+    }
+
+    public static void clearDraft() {
+        MessageEditForm form = getInstance();
+        form.loadedMessageId = null;
+        form.loadedName = "";
+        form.loadedPreviewTarget = "";
+        form.focusedEditor = null;
+        form.msgNameField.setText("");
+        form.previewUserField.setText("");
+        MsgFormFactory.getMsgForm().clearAllField();
+        form.loadedFields = MessageEditorSupport.fingerprint(form.msgEditorPanel);
+        UndoUtil.clearHistory(form.messageEditPanel);
+        updateContext();
+    }
+
+    public static void markCopy(String name) {
+        MessageEditForm form = getInstance();
+        form.loadedMessageId = null;
+        form.loadedName = "";
+        form.loadedFields = MessageEditorSupport.fingerprint(form.msgEditorPanel);
+        form.loadedPreviewTarget = "";
+        form.msgNameField.setText(name);
+        form.previewUserField.setText("");
+        updateContext();
+        form.msgNameField.requestFocusInWindow();
+    }
+
+    public boolean isSavedSelection(Integer id) {
+        return id != null && id.equals(loadedMessageId)
+                && loadedName.equals(msgNameField.getText())
+                && java.util.Objects.equals(loadedFields, MessageEditorSupport.fingerprint(msgEditorPanel));
+    }
+
+    public boolean hasUnsavedChanges() {
+        if (loadedFields == null) return false;
+        return !loadedName.equals(msgNameField.getText())
+                || !loadedPreviewTarget.equals(previewUserField.getText())
+                || !loadedFields.equals(MessageEditorSupport.fingerprint(msgEditorPanel));
+    }
+
+    public boolean confirmDiscard(Component parent) {
+        if (!MessageEditorSupport.commitTableEdits(msgEditorPanel)) return false;
+        if (!hasUnsavedChanges()) return true;
+        Object[] choices = {"继续编辑", "放弃未保存修改"};
+        return JOptionPane.showOptionDialog(parent, "当前消息有未保存修改，是否放弃？", "未保存消息",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, choices, choices[0]) == 1;
+    }
+
+    public void refreshTestButton() {
+        Integer selectedId = MessageManageForm.getInstance().getListSupport().selectedId();
+        previewMsgButton.setEnabled(isSavedSelection(selectedId)
+                && MessageManageForm.selectedAccountId() != null
+                && !Boolean.TRUE.equals(previewMsgButton.getClientProperty("wepush.test.busy")));
+    }
+
+    private boolean contextRefreshPending;
+    private void deferContextRefresh() {
+        if (contextRefreshPending) return;
+        contextRefreshPending = true;
+        SwingUtilities.invokeLater(() -> {
+            contextRefreshPending = false;
+            updateContext();
+        });
+    }
+
+    public void setTestBusy(boolean busy) {
+        previewMsgButton.putClientProperty("wepush.test.busy", busy);
+        refreshTestButton();
     }
 
     /**
@@ -58,7 +194,17 @@ public class MessageEditForm {
         messageEditForm.getMsgEditScrollPane().getVerticalScrollBar().setUnitIncrement(15);
         messageEditForm.getMsgEditScrollPane().getVerticalScrollBar().setDoubleBuffered(true);
 
+        if (msgId == null) {
+            clearDraft();
+            return;
+        }
         MsgFormFactory.getMsgForm().init(msgId);
+        messageEditForm.loadedMessageId = msgId;
+        messageEditForm.loadedName = messageEditForm.msgNameField.getText();
+        messageEditForm.loadedFields = MessageEditorSupport.fingerprint(messageEditForm.msgEditorPanel);
+        messageEditForm.loadedPreviewTarget = messageEditForm.previewUserField.getText();
+        UndoUtil.clearHistory(messageEditForm.messageEditPanel);
+        updateContext();
 
         messageEditForm.getMsgSaveButton().setIcon(new FlatSVGIcon("icon/save.svg"));
         messageEditForm.getPreviewMsgButton().setIcon(new FlatSVGIcon("icon/send.svg"));
@@ -73,6 +219,10 @@ public class MessageEditForm {
     public static void switchMsgType(int msgType) {
         messageEditForm = getInstance();
         messageEditForm.getMsgEditorPanel().removeAll();
+        messageEditForm.getMsgEditorPanel().setLayout(new GridLayoutManager(1, 1, new Insets(0, 0, 0, 0), -1, -1));
+        messageEditForm.loadedMessageId = null;
+        messageEditForm.loadedFields = null;
+        messageEditForm.focusedEditor = null;
         GridConstraints gridConstraintsRow0 = new GridConstraints(0, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, null, null, null, 0, false);
         GridConstraints gridConstraintsRow1 = new GridConstraints(1, 0, 1, 1, GridConstraints.ANCHOR_CENTER, GridConstraints.FILL_BOTH, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, GridConstraints.SIZEPOLICY_CAN_SHRINK | GridConstraints.SIZEPOLICY_WANT_GROW, null, null, null, 0, false);
 
@@ -164,6 +314,11 @@ public class MessageEditForm {
                 break;
         }
 
+        MessageEditorSupport.installVariables(messageEditForm.msgEditorPanel, editor -> messageEditForm.focusedEditor = editor);
+        MessageEditorSupport.installChangeTracking(messageEditForm.msgEditorPanel, messageEditForm::deferContextRefresh);
+        messageEditForm.msgEditorPanel.revalidate();
+        messageEditForm.msgEditorPanel.repaint();
+        messageEditForm.previewMsgButton.setText(msgType == MessageTypeEnum.HTTP_CODE ? "实际发送请求" : "实际测试发送");
         messageEditForm.getMsgSaveButton().setIcon(new FlatSVGIcon("icon/save.svg"));
         messageEditForm.getPreviewMsgButton().setIcon(new FlatSVGIcon("icon/send.svg"));
         messageEditForm.getPreviewUserHelpLabel().setIcon(new FlatSVGIcon("icon/help.svg"));

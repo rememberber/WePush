@@ -19,7 +19,8 @@ import com.fangxuele.tool.push.ui.dialog.importway.config.WxCpImportConfig;
 import com.fangxuele.tool.push.ui.form.PeopleEditForm;
 import com.fangxuele.tool.push.util.ComponentUtil;
 import com.fangxuele.tool.push.util.MybatisUtil;
-import com.fangxuele.tool.push.util.PeopleDataBatchInserter;
+import com.fangxuele.tool.push.util.AudienceImportStage;
+import com.fangxuele.tool.push.util.AudienceImportReport;
 import com.fangxuele.tool.push.util.SqliteUtil;
 import com.fangxuele.tool.push.util.UiThreadUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
@@ -68,22 +69,22 @@ public class ImportByWxCp extends JDialog {
     /**
      * 企业号标签名称->标签ID
      */
-    private static Map<String, String> wxCpTagNameToIdMap = Maps.newHashMap();
+    private Map<String, String> wxCpTagNameToIdMap = Maps.newHashMap();
 
     /**
      * 企业号标签ID>标签名称
      */
-    private static Map<String, String> wxCpIdToTagNameMap = Maps.newHashMap();
+    private Map<String, String> wxCpIdToTagNameMap = Maps.newHashMap();
 
     /**
      * 企业号部门名称->部门ID
      */
-    private static Map<String, Long> wxCpDeptNameToIdMap = Maps.newHashMap();
+    private Map<String, Long> wxCpDeptNameToIdMap = Maps.newHashMap();
 
     /**
      * 企业号部门ID>部门名称
      */
-    private static Map<Long, String> wxCpIdToDeptNameMap = Maps.newHashMap();
+    private Map<Long, String> wxCpIdToDeptNameMap = Maps.newHashMap();
 
     public ImportByWxCp(Integer peopleId) {
         super(App.mainFrame, "通过微信企业通讯录导入");
@@ -148,7 +149,6 @@ public class ImportByWxCp extends JDialog {
                     String tagId = wxCpTagNameToIdMap.get(wxCpTagsComboBox.getSelectedItem());
 
                     // 保存导入配置
-                    TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
                     TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
                     tPeopleImportConfig.setPeopleId(peopleId);
@@ -162,23 +162,15 @@ public class ImportByWxCp extends JDialog {
                     wxCpImportConfig.setTagId(tagId);
                     tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-                    if (beforePeopleImportConfig != null) {
-                        tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                        peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                    } else {
-                        tPeopleImportConfig.setCreateTime(now);
-                        peopleImportConfigMapper.insert(tPeopleImportConfig);
-                    }
-
                     // 获取用户
                     List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getTagService().listUsersByTagId(tagId);
-                    try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+                    try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, false)) {
                         for (WxCpUser wxCpUser : wxCpUsers) {
                             Long[] depIds = wxCpUser.getDepartIds();
                             List<String> deptNameList = Lists.newArrayList();
                             if (depIds != null) {
                                 for (Long depId : depIds) {
-                                    deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                                    deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                                 }
                             }
                             String[] dataArray = new String[]{wxCpUser.getUserId(), wxCpUser.getName(), String.join("/", deptNameList)};
@@ -197,19 +189,18 @@ public class ImportByWxCp extends JDialog {
                             importedCount++;
                             if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
                                 int count = importedCount;
-                                UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
+                                UiThreadUtil.runOnUi(() -> progressBar.setString("已暂存 " + count + " 条"));
                             }
                         }
+                        batcher.commit();
                     }
                     int finalCount = importedCount;
                     UiThreadUtil.runOnUi(() -> {
-                        memberCountLabel.setText(String.valueOf(finalCount));
-                        PeopleEditForm.initDataTable(peopleId);
+                        PeopleEditForm.refreshIfSelected(peopleId);
                         JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
                     });
                 } catch (Exception ex) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + ex, "失败",
-                            JOptionPane.ERROR_MESSAGE));
+                    UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,ex));
                     logger.error(ex.toString());
                 } finally {
                     UiThreadUtil.runOnUi(() -> {
@@ -268,7 +259,6 @@ public class ImportByWxCp extends JDialog {
                     Long deptId = wxCpDeptNameToIdMap.get(wxCpDeptsComboBox.getSelectedItem());
 
                     // 保存导入配置
-                    TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
                     TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
                     tPeopleImportConfig.setPeopleId(peopleId);
@@ -282,18 +272,10 @@ public class ImportByWxCp extends JDialog {
                     wxCpImportConfig.setDepId(deptId);
                     tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-                    if (beforePeopleImportConfig != null) {
-                        tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                        peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                    } else {
-                        tPeopleImportConfig.setCreateTime(now);
-                        peopleImportConfigMapper.insert(tPeopleImportConfig);
-                    }
-
 
                     // 获取用户
                     List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getUserService().listByDepartment(deptId, true, 0);
-                    try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+                    try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, false)) {
                         for (WxCpUser wxCpUser : wxCpUsers) {
                             String statusStr = "";
                             if (wxCpUser.getStatus() == 1) {
@@ -307,7 +289,7 @@ public class ImportByWxCp extends JDialog {
                             List<String> deptNameList = Lists.newArrayList();
                             if (depIds != null) {
                                 for (Long depId : depIds) {
-                                    deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                                    deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                                 }
                             }
                             String[] dataArray = new String[]{wxCpUser.getUserId(),
@@ -330,19 +312,18 @@ public class ImportByWxCp extends JDialog {
                             importedCount++;
                             if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
                                 int count = importedCount;
-                                UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
+                                UiThreadUtil.runOnUi(() -> progressBar.setString("已暂存 " + count + " 条"));
                             }
                         }
+                        batcher.commit();
                     }
                     int finalCount = importedCount;
                     UiThreadUtil.runOnUi(() -> {
-                        memberCountLabel.setText(String.valueOf(finalCount));
-                        PeopleEditForm.initDataTable(peopleId);
+                        PeopleEditForm.refreshIfSelected(peopleId);
                         JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
                     });
                 } catch (Exception ex) {
-                    UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + ex, "失败",
-                            JOptionPane.ERROR_MESSAGE));
+                    UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,ex));
                     logger.error(ex.toString());
                 } finally {
                     UiThreadUtil.runOnUi(() -> {
@@ -400,7 +381,6 @@ public class ImportByWxCp extends JDialog {
             String dataVersion = UUID.fastUUID().toString(true);
 
             // 保存导入配置
-            TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
             TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
             tPeopleImportConfig.setPeopleId(peopleId);
@@ -413,14 +393,6 @@ public class ImportByWxCp extends JDialog {
             wxCpImportConfig.setUserType(1);
             tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-            if (beforePeopleImportConfig != null) {
-                tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-            } else {
-                tPeopleImportConfig.setCreateTime(now);
-                peopleImportConfigMapper.insert(tPeopleImportConfig);
-            }
-
             // 获取最小部门id
             List<WxCpDepart> wxCpDepartList = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getDepartmentService().list(null);
             long minDeptId = Long.MAX_VALUE;
@@ -431,7 +403,7 @@ public class ImportByWxCp extends JDialog {
             }
             // 获取用户
             List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getUserService().listByDepartment(minDeptId, true, 0);
-            try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+            try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, false)) {
                 for (WxCpUser wxCpUser : wxCpUsers) {
                     String statusStr = "";
                     if (wxCpUser.getStatus() == 1) {
@@ -445,7 +417,7 @@ public class ImportByWxCp extends JDialog {
                     List<String> deptNameList = Lists.newArrayList();
                     if (depIds != null) {
                         for (Long depId : depIds) {
-                            deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                            deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                         }
                     }
                     String[] dataArray = new String[]{wxCpUser.getUserId(),
@@ -470,20 +442,19 @@ public class ImportByWxCp extends JDialog {
                     importedCount++;
                     if (UiThreadUtil.shouldUpdateImportProgress(importedCount)) {
                         int count = importedCount;
-                        UiThreadUtil.runOnUi(() -> memberCountLabel.setText(String.valueOf(count)));
+                        UiThreadUtil.runOnUi(() -> progressBar.setString("已暂存 " + count + " 条"));
                     }
                 }
+                batcher.commit();
             }
 
             int finalCount = importedCount;
             UiThreadUtil.runOnUi(() -> {
-                memberCountLabel.setText(String.valueOf(finalCount));
-                PeopleEditForm.initDataTable(peopleId);
+                PeopleEditForm.refreshIfSelected(peopleId);
                 JOptionPane.showMessageDialog(App.mainFrame, "导入完成！", "完成", JOptionPane.INFORMATION_MESSAGE);
             });
         } catch (Exception ex) {
-            UiThreadUtil.runOnUi(() -> JOptionPane.showMessageDialog(App.mainFrame, "导入失败！\n\n" + ex, "失败",
-                    JOptionPane.ERROR_MESSAGE));
+            UiThreadUtil.runOnUi(() -> AudienceImportReport.showFailure(App.mainFrame,ex));
             logger.error(ExceptionUtils.getStackTrace(ex));
         } finally {
             UiThreadUtil.runOnUi(() -> {
@@ -586,21 +557,23 @@ public class ImportByWxCp extends JDialog {
     }
 
     public void reImport() {
-        TPeopleImportConfig peopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
+        TPeopleImportConfig peopleImportConfig = AudienceImportStage.requireReplayable(peopleImportConfigMapper.selectByPeopleId(peopleId));
         String lastWayConfig = peopleImportConfig.getLastWayConfig();
         WxCpImportConfig wxCpImportConfigBefore = JSONUtil.toBean(lastWayConfig, WxCpImportConfig.class);
-        if (wxCpImportConfigBefore == null) {
-            return;
+        if (wxCpImportConfigBefore == null || wxCpImportConfigBefore.getUserType() == null || wxCpImportConfigBefore.getUserType() < 1 || wxCpImportConfigBefore.getUserType() > 3) {
+            throw new IllegalStateException("自动刷新失败或来源为空；原数据保持不变");
         }
 
         try {
+            wxCpIdToDeptNameMap.clear();
+            for(WxCpDepart dept:WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getDepartmentService().list(null))
+                wxCpIdToDeptNameMap.put(dept.getId(),dept.getName());
             if (wxCpImportConfigBefore.getUserType() == 1) {
                 int importedCount = 0;
                 String now = SqliteUtil.nowDateForSqlite();
                 String dataVersion = UUID.fastUUID().toString(true);
 
                 // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
                 TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
                 tPeopleImportConfig.setPeopleId(peopleId);
@@ -613,14 +586,6 @@ public class ImportByWxCp extends JDialog {
                 wxCpImportConfig.setUserType(1);
                 tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
                 // 获取最小部门id
                 List<WxCpDepart> wxCpDepartList = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getDepartmentService().list(null);
                 long minDeptId = Long.MAX_VALUE;
@@ -632,9 +597,7 @@ public class ImportByWxCp extends JDialog {
                 // 获取用户
                 List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getUserService().listByDepartment(minDeptId, true, 0);
 
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+                try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, true)) {
                     for (WxCpUser wxCpUser : wxCpUsers) {
                         String statusStr = "";
                         if (wxCpUser.getStatus() == 1) {
@@ -648,7 +611,7 @@ public class ImportByWxCp extends JDialog {
                         List<String> deptNameList = Lists.newArrayList();
                         if (depIds != null) {
                             for (Long depId : depIds) {
-                                deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                                deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                             }
                         }
                         String[] dataArray = new String[]{wxCpUser.getUserId(),
@@ -672,6 +635,7 @@ public class ImportByWxCp extends JDialog {
 
                         importedCount++;
                     }
+                    batcher.commit();
                 }
             } else if (wxCpImportConfigBefore.getUserType() == 2) {
                 int importedCount = 0;
@@ -682,7 +646,6 @@ public class ImportByWxCp extends JDialog {
                 String tagId = wxCpImportConfigBefore.getTagId();
 
                 // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
                 TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
                 tPeopleImportConfig.setPeopleId(peopleId);
@@ -696,26 +659,16 @@ public class ImportByWxCp extends JDialog {
                 wxCpImportConfig.setTagId(tagId);
                 tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
                 // 获取用户
                 List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getTagService().listUsersByTagId(tagId);
 
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+                try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, true)) {
                     for (WxCpUser wxCpUser : wxCpUsers) {
                         Long[] depIds = wxCpUser.getDepartIds();
                         List<String> deptNameList = Lists.newArrayList();
                         if (depIds != null) {
                             for (Long depId : depIds) {
-                                deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                                deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                             }
                         }
                         String[] dataArray = new String[]{wxCpUser.getUserId(), wxCpUser.getName(), String.join("/", deptNameList)};
@@ -733,6 +686,7 @@ public class ImportByWxCp extends JDialog {
 
                         importedCount++;
                     }
+                    batcher.commit();
                 }
             } else if (wxCpImportConfigBefore.getUserType() == 3) {
                 int importedCount = 0;
@@ -743,7 +697,6 @@ public class ImportByWxCp extends JDialog {
                 Long deptId = wxCpImportConfigBefore.getDepId();
 
                 // 保存导入配置
-                TPeopleImportConfig beforePeopleImportConfig = peopleImportConfigMapper.selectByPeopleId(peopleId);
 
                 TPeopleImportConfig tPeopleImportConfig = new TPeopleImportConfig();
                 tPeopleImportConfig.setPeopleId(peopleId);
@@ -757,21 +710,11 @@ public class ImportByWxCp extends JDialog {
                 wxCpImportConfig.setDepId(deptId);
                 tPeopleImportConfig.setLastWayConfig(JSONUtil.toJsonStr(wxCpImportConfig));
 
-                if (beforePeopleImportConfig != null) {
-                    tPeopleImportConfig.setId(beforePeopleImportConfig.getId());
-                    peopleImportConfigMapper.updateByPrimaryKeySelective(tPeopleImportConfig);
-                } else {
-                    tPeopleImportConfig.setCreateTime(now);
-                    peopleImportConfigMapper.insert(tPeopleImportConfig);
-                }
-
 
                 // 获取用户
                 List<WxCpUser> wxCpUsers = WxCpMsgSender.getWxCpService(tPeople.getAccountId()).getUserService().listByDepartment(deptId, true, 0);
 
-                peopleDataMapper.deleteByPeopleId(peopleId);
-
-                try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
+                try (AudienceImportStage batcher = new AudienceImportStage(tPeopleImportConfig, true)) {
                     for (WxCpUser wxCpUser : wxCpUsers) {
                         String statusStr = "";
                         if (wxCpUser.getStatus() == 1) {
@@ -785,7 +728,7 @@ public class ImportByWxCp extends JDialog {
                         List<String> deptNameList = Lists.newArrayList();
                         if (depIds != null) {
                             for (Long depId : depIds) {
-                                deptNameList.add(wxCpIdToDeptNameMap.get(depId));
+                                deptNameList.add(wxCpIdToDeptNameMap.getOrDefault(depId,String.valueOf(depId)));
                             }
                         }
                         String[] dataArray = new String[]{wxCpUser.getUserId(),
@@ -809,10 +752,11 @@ public class ImportByWxCp extends JDialog {
 
                         importedCount++;
                     }
+                    batcher.commit();
                 }
             }
         } catch (Exception e) {
-            logger.error(ExceptionUtils.getStackTrace(e));
+            throw new IllegalStateException("人群自动刷新失败，已取消本次执行", e);
         }
     }
 }

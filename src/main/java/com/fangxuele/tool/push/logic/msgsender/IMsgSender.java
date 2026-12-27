@@ -40,7 +40,24 @@ public interface IMsgSender {
     default List<SendResult> sendBatch(List<String[]> batch) {
         List<SendResult> results = new ArrayList<>(batch.size());
         for (String[] msgData : batch) {
-            results.add(send(msgData));
+            if (Thread.currentThread().isInterrupted()) {
+                SendResult result = new SendResult();
+                result.setInfo("任务已取消，未提交");
+                results.add(result);
+                continue;
+            }
+            try {
+                SendResult result = send(msgData);
+                if (result == null) {
+                    result = new SendResult();
+                    result.unknown("供应商未返回结果，勿直接重发");
+                }
+                results.add(result);
+            } catch (RuntimeException failure) {
+                SendResult result = new SendResult();
+                result.unknown("供应商提交结果未知，勿直接重发");
+                results.add(result);
+            }
         }
         return results;
     }

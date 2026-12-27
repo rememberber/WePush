@@ -40,7 +40,8 @@ public class MailTestDialog extends JDialog {
         super(App.mainFrame, "测试E-Mail服务器设置");
         setContentPane(contentPane);
         setModal(true);
-        getRootPane().setDefaultButton(buttonOK);
+        buttonOK.setText("实际发送测试邮件");
+        getRootPane().setDefaultButton(buttonCancel);
 
         if (SystemUtil.isMacOs() && SystemInfo.isMacFullWindowContentSupported) {
             this.getRootPane().putClientProperty("apple.awt.fullWindowContent", true);
@@ -79,27 +80,39 @@ public class MailTestDialog extends JDialog {
         if (StringUtils.isBlank(mailToTextField.getText())) {
             mailToTextField.grabFocus();
         } else {
-            String mailTo = mailToTextField.getText();
-            buttonOK.setEnabled(false);
+            String mailTo;
+            try {
+                var addresses=jakarta.mail.internet.InternetAddress.parse(mailToTextField.getText().trim(),true);
+                if(addresses.length!=1)throw new jakarta.mail.internet.AddressException("仅支持一个测试邮箱");
+                addresses[0].validate();mailTo=addresses[0].getAddress();
+            } catch(jakarta.mail.internet.AddressException invalid) {
+                JOptionPane.showMessageDialog(this,"请输入一个有效的测试邮件地址。","地址无效",JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            if(JOptionPane.showConfirmDialog(this,"将真实发送一封测试邮件至：\n"+mailTo+"\n\n此操作不会修改已保存配置。","确认真实邮件测试",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
+            if(!com.fangxuele.tool.push.update.ClassicUpdateGuard.startTask()) {
+                JOptionPane.showMessageDialog(this,"程序正在维护或更新，暂不能发送。");return;
+            }
+            buttonOK.setEnabled(false);buttonCancel.setEnabled(false);
             UiThreadUtil.runOffUi(() -> {
-                MailMsgSender mailMsgSender = new MailMsgSender();
-                SendResult sendResult = mailMsgSender.sendTestMail(emailAccountConfig, mailTo);
-                UiThreadUtil.runOnUi(() -> {
-                    dispose();
-                    if (sendResult.isSuccess()) {
-                        JOptionPane.showMessageDialog(App.mainFrame, "发送成功！", "成功",
-                                JOptionPane.INFORMATION_MESSAGE);
-                    } else {
-                        JOptionPane.showMessageDialog(App.mainFrame, "发送失败！\n\n" + sendResult.getInfo(), "失败",
-                                JOptionPane.ERROR_MESSAGE);
-                    }
-                });
+                String status;
+                try {
+                    SendResult result=new MailMsgSender().sendTestMail(emailAccountConfig,mailTo);
+                    status=switch(result.getOutcome()){
+                        case ACCEPTED -> "邮件服务器已接受，尚不代表终端实际收件。";
+                        case UNKNOWN -> "提交结果未知，请先核对服务器记录，不要直接再次发送。";
+                        default -> "测试未确认成功，请检查邮箱、SMTP 认证和网络设置。";
+                    };
+                } catch(Exception error){status="测试结果未确认，请检查日志与邮件服务器记录。";}
+                finally {com.fangxuele.tool.push.update.ClassicUpdateGuard.finishTask();}
+                String message=status;
+                UiThreadUtil.runOnUi(() -> {dispose();JOptionPane.showMessageDialog(App.mainFrame,message,"邮件测试结果",JOptionPane.INFORMATION_MESSAGE);});
             });
         }
     }
 
     private void onCancel() {
-        // add your code here if necessary
+        if(!buttonOK.isEnabled())return; // A submitted test cannot be cancelled safely.
         dispose();
     }
 
