@@ -152,12 +152,43 @@ public class TaskForm {
     }
 
 
+    private static void responsiveActions(JPanel panel, JButton... buttons) {
+        panel.removeAll();
+        GridLayout layout = new GridLayout(0, 3, 4, 4);
+        panel.setLayout(layout);
+        panel.setMinimumSize(new Dimension(0, 0));
+        for (JButton button : buttons) panel.add(button);
+        Runnable adjust = () -> {
+            int width = panel.getWidth();
+            if (width <= 0) return;
+            int preferred = 1;
+            for (JButton button : buttons) preferred = Math.max(preferred, button.getPreferredSize().width);
+            int columns = Math.max(1, Math.min(4, (width + 4) / (preferred + 4)));
+            if (columns != layout.getColumns()) {
+                layout.setColumns(columns);
+                panel.revalidate();
+                panel.repaint();
+            }
+        };
+        panel.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) { adjust.run(); }
+            @Override public void componentShown(java.awt.event.ComponentEvent event) { adjust.run(); }
+        });
+        SwingUtilities.invokeLater(adjust);
+    }
+
     private TaskForm() {
-        JPanel taskTools=(JPanel)newTaskButton.getParent();taskTools.removeAll();taskTools.setLayout(new GridLayout(2,4,4,4));
+        JPanel taskTools=(JPanel)newTaskButton.getParent();
         startButton.setText("真实发送");
-        for(JButton button:new JButton[]{newTaskButton,modifyButton,copyTaskButton,deleteButton,startDryRunButton,startButton,toggleScheduleButton})taskTools.add(button);
-        JPanel historyTools=(JPanel)taskHisDetailButton.getParent();historyTools.removeAll();historyTools.setLayout(new GridLayout(1,4,4,4));
-        for(JButton button:new JButton[]{taskHisDetailButton,retryFailedButton,stopButton,hisDeleteButton})historyTools.add(button);
+        responsiveActions(taskTools,newTaskButton,modifyButton,copyTaskButton,deleteButton,startDryRunButton,startButton,toggleScheduleButton);
+        JPanel historyTools=(JPanel)taskHisDetailButton.getParent();
+        responsiveActions(historyTools,taskHisDetailButton,retryFailedButton,stopButton,hisDeleteButton);
+        // Windows with larger UI fonts can otherwise force both split panes wider
+        // than the entire window, hiding destructive/stop controls at the edge.
+        mainPanel.setMinimumSize(new Dimension(0,0));
+        mainSplitPane.setMinimumSize(new Dimension(0,0));
+        mainSplitPane.getLeftComponent().setMinimumSize(new Dimension(0,0));
+        mainSplitPane.getRightComponent().setMinimumSize(new Dimension(0,0));
         retryFailedButton.setToolTipText("仅新版本已核验的明确失败记录；不会重试未知结果或重复提交");
         mainSplitPane.setResizeWeight(0.46);
         // Compact header: use the theme's default label foreground rather than fixed yellow.

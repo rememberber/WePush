@@ -107,7 +107,19 @@ public final class ClassicNativeUiSmoke {
                     final int index=tab;
                     onUi(()->{tabs.setSelectedIndex(index);App.mainFrame.validate();});
                     Thread.sleep(180);
-                    onUi(()->shot(App.mainFrame.getContentPane(),output.resolve(size[0]+"-tab-"+index+".png")));
+                    onUi(()->{
+                        Container content=App.mainFrame.getContentPane();
+                        if(index==5) {
+                            TaskForm task=TaskForm.getInstance();
+                            for(JButton action:new JButton[]{task.getNewTaskButton(),task.getModifyButton(),task.getCopyTaskButton(),task.getDeleteButton(),task.getStartDryRunButton(),task.getStartButton(),task.getToggleScheduleButton(),task.getTaskHisDetailButton(),task.getRetryFailedButton(),task.getStopButton(),task.getHisDeleteButton()}) {
+                                Rectangle relative=SwingUtilities.convertRectangle(action.getParent(),action.getBounds(),content);
+                                require(action.isShowing() && relative.width>0 && relative.height>0 &&
+                                    new Rectangle(0,0,content.getWidth(),content.getHeight()).contains(relative),
+                                    "Task toolbar action clipped: "+action.getText()+" at "+size[0]);
+                            }
+                        }
+                        shot(content,output.resolve(size[0]+"-tab-"+index+".png"));
+                    });
                 }
             }
 

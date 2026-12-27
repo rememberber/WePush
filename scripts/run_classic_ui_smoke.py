@@ -5,9 +5,13 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import tempfile
 
 def main():
+    # Hosted Windows stdout can default to cp1252 even though the Java log is UTF-8.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--classpath-file", default="target/classic-test-classpath.txt")
     parser.add_argument("--output", default="target/classic-ui-check")
