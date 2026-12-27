@@ -6,8 +6,8 @@
 
 | 版型 | 功能 | 发行文件 |
 | --- | --- | --- |
-| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.0-<os>-<arch>` |
-| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.0-<os>-<arch>` |
+| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.1-<os>-<arch>` |
+| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.1-<os>-<arch>` |
 
 发行包含 macOS arm64 ZIP、Windows x64 ZIP 和 Linux x64 TAR.GZ。Windows 需系统 WebView2 Runtime，Linux 需 WebKitGTK 4.1（例如 Ubuntu 的 `libwebkit2gtk-4.1-0`）与 GTK 3；macOS 使用系统 WKWebView。Full 不另装 Java，Lite 选择精简后端时需要本机 Java 25+。两版只有安装 AI MCP/Skill 时才需要 Node.js 24+，一般发送业务不依赖 Node。
 
@@ -26,6 +26,14 @@
 Tauri 原生更新模块复用已固定的官方 Ed25519 公钥，验证签名发行元数据和 SHA-256，之后才接受同版型/系统/架构的 Tauri 资产。已下载文件安装前再次核验；用户明确确认后安全停止自有便携后端，在同文件系统内保留旧程序并替换、重启。新版提前退出时恢复旧程序；如果仍运行却未确认就绪，保留旧程序备份并提示人工处理，不强行杀进程。macOS 走系统打开机制；未公证的程序可能仍受 Gatekeeper 限制。没有 Apple 开发者证书不影响 Ed25519 验签本身，但这不能代替 Apple 身份证明或公证。
 
 旧 Electron 发行物命名不同，不能直接使用现有旧壳更新器安装 Tauri。首次必须按上节手动迁移。若新壳后续正式版本不可用或签名失败，拒绝安装；不回退到单纯 SHA 校验。
+
+### 更新残留自动清理（1.7.1 起）
+
+- 客户端正常加载主界面后，在后台执行清理；持续运行期间每 24 小时检查一次，不依赖自动检查新版本开关，不联网、不弹窗。更新下载、校验或安装期间跳过。
+- `updates-tauri` 中只清理超过 24 小时的 UUID 命名不完整下载、偏好临时文件，以及已安装或已被更高版本替代的官方发行包。仍可安装的最新版下载包、更新偏好与最后安装结果保留。
+- 仅处理与当前安装位置和 profile 对应、具有本地更新计划的同级 `.wepush-update-*` 暂存目录。更新成功后原助手仍尽力回收旧 App；若 Windows 等系统锁定文件，后续按完成记录自动重试，7 天后清理剩余已确认的旧程序、解压目录和更新助手。失败但已恢复原程序的暂存目录也可在 7 天后清理。确认超时、回滚未完成、来源无法识别或缺少明确完成凭据且仍含旧 App 的目录，保留供人工恢复。
+- 不删除手动保留的 Electron/Classic 应用、任意 Downloads 或系统临时文件、数据库、密钥、Token、Artifact、便携数据备份或后端回滚目录。不会跨目录跟随符号链接、Windows junction；锁定或权限不足时留待下次，不提权、不强删。
+
 
 ## 开发和验收
 

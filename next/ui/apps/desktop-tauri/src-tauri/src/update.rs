@@ -13,7 +13,7 @@ use std::{
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const BASE: &str = "https://github.com/rememberber/WePush/releases";
@@ -22,6 +22,8 @@ const KEY: &str = "MCowBQYDK2VwAyEAhA5tGnKYYhv1THgZ5P7MnFXbr3z0B1Q0dpwtTPOCyhA="
 const DOMAIN: &[u8] = b"WePush Next release metadata v1\0";
 const MAX: u64 = 2 * 1024 * 1024 * 1024;
 const MARKER: &str = "wepush-next-package.json";
+const CLEAN_PERIOD: Duration = Duration::from_secs(24 * 60 * 60);
+const STAGE_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string().chars().take(500).collect()
@@ -324,6 +326,8 @@ struct Inner {
     candidate: Option<Candidate>,
     archive: Option<Archive>,
     last_attempt: Option<Instant>,
+    ui_ready: bool,
+    last_cleanup: Option<Instant>,
 }
 #[derive(Clone)]
 pub struct UpdateManager {
@@ -369,10 +373,13 @@ impl UpdateManager {
                 candidate: None,
                 archive: None,
                 last_attempt: None,
+                ui_ready: false,
+                last_cleanup: None,
             })),
         };
         let m = this.clone();
         std::thread::spawn(move || loop {
+            m.cleanup_if_due();
             let due = {
                 let i = m.inner.lock().unwrap();
                 i.state.supported
@@ -386,6 +393,31 @@ impl UpdateManager {
             std::thread::sleep(Duration::from_secs(60));
         });
         this
+    }
+    // Same mutex as check/download/prepare_install; never remove an active archive
+    // or race a new update. Run only after the real renderer confirms readiness,
+    // independently of the user's network update preferences.
+    fn cleanup_if_due(&self) {
+        let mut i = self.inner.lock().unwrap();
+        if !i.ui_ready
+            || matches!(
+                i.state.status.as_str(),
+                "checking" | "downloading" | "installing"
+            )
+            || i.last_cleanup.is_some_and(|t| t.elapsed() < CLEAN_PERIOD)
+        {
+            return;
+        }
+        i.last_cleanup = Some(Instant::now());
+        let now = SystemTime::now();
+        let current = &i.state.current_version;
+        let newest = i.candidate.as_ref().map(|c| c.version.as_str());
+        clean_cache(&self.root, current, newest, now);
+        if let Ok((target, exe, edition)) = installed_target(current) {
+            if edition == self.edition {
+                clean_stages(&self.root, &target, &exe, now);
+            }
+        }
     }
     pub fn state(&self) -> Value {
         let mut i = self.inner.lock().unwrap();
@@ -562,19 +594,6 @@ impl UpdateManager {
         })();
         match result {
             Ok(a) => {
-                if let Ok(entries) = fs::read_dir(&self.root) {
-                    for entry in entries.flatten() {
-                        let name = entry.file_name();
-                        let superseded = name
-                            .to_str()
-                            .and_then(|n| n.strip_prefix("pending-"))
-                            .and_then(version)
-                            .is_some_and(|n| n < version(&candidate.version).unwrap());
-                        if superseded && entry.file_type().is_ok_and(|t| t.is_dir()) {
-                            let _ = fs::remove_dir_all(entry.path());
-                        }
-                    }
-                }
                 let mut i = self.inner.lock().unwrap();
                 i.state.status = "ready".into();
                 i.state.percent = Some(100);
@@ -644,6 +663,228 @@ impl UpdateManager {
     }
     pub fn mark_ready(&self) {
         mark_ready();
+        let mut i = self.inner.lock().unwrap();
+        if !i.ui_ready {
+            i.ui_ready = true;
+            drop(i);
+            let m = self.clone();
+            std::thread::spawn(move || m.cleanup_if_due());
+        }
+    }
+}
+
+// Silent, best-effort maintenance; no broad scan of /tmp, Downloads, Applications,
+// backend data/backups, or arbitrary directories supplied by the renderer.
+fn plain(path: &Path, directory: bool) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions as well as symlinks.
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    !meta.file_type().is_symlink()
+        && if directory {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        }
+}
+fn aged(path: &Path, now: SystemTime, age: Duration) -> bool {
+    fs::symlink_metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| now.duration_since(t).ok())
+        .is_some_and(|d| d >= age)
+}
+fn uuid_name(s: &str) -> bool {
+    uuid::Uuid::parse_str(s).is_ok_and(|id| id.to_string() == s)
+}
+fn small_text(path: &Path, max: u64) -> Option<String> {
+    if !plain(path, false) {
+        return None;
+    }
+    String::from_utf8(bounded(File::open(path).ok()?, max).ok()?).ok()
+}
+fn clean_cache(root: &Path, current: &str, newest: Option<&str>, now: SystemTime) {
+    let Some(current) = version(current) else {
+        return;
+    };
+    if !plain(root, true) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let path = entry.path();
+        if name.strip_prefix("preferences-").is_some_and(uuid_name)
+            && plain(&path, false)
+            && aged(&path, now, CLEAN_PERIOD)
+        {
+            let _ = fs::remove_file(path);
+            continue;
+        }
+        let Some(v) = name.strip_prefix("pending-") else {
+            continue;
+        };
+        let Some(number) = version(v) else { continue };
+        if !plain(&path, true) {
+            continue;
+        }
+        let obsolete = number <= current || newest.and_then(version).is_some_and(|n| number < n);
+        let Ok(files) = fs::read_dir(&path) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let fname = file.file_name();
+            let Some(fname) = fname.to_str() else {
+                continue;
+            };
+            let f = file.path();
+            if !plain(&f, false) || !aged(&f, now, CLEAN_PERIOD) {
+                continue;
+            }
+            let partial = fname.strip_suffix(".partial").is_some_and(uuid_name);
+            let archive = obsolete
+                && ["full", "lite"]
+                    .iter()
+                    .any(|edition| asset_name(v, edition).as_deref() == Some(fname));
+            if partial || archive {
+                let _ = fs::remove_file(f);
+            }
+        }
+        // Non-empty directories, unknown files and non-regular entries survive.
+        let _ = fs::remove_dir(path);
+    }
+}
+fn clean_stages(root: &Path, target: &Path, exe: &Path, now: SystemTime) {
+    let Some(parent) = target.parent() else {
+        return;
+    };
+    if !plain(root, true) || !plain(parent, true) || !plain(target, true) {
+        return;
+    }
+    let Ok(canonical_root) = root.canonicalize() else {
+        return;
+    };
+    if canonical_root.starts_with(target) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let stage = entry.path();
+        if !stage
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(".wepush-update-") && n.len() > 15)
+            || !plain(&stage, true)
+        {
+            continue;
+        }
+        let Some(text) = small_text(&stage.join("plan.json"), 16 * 1024) else {
+            continue;
+        };
+        let Ok(plan) = serde_json::from_str::<Plan>(&text) else {
+            continue;
+        };
+        if plan.stage != stage
+            || plan.target != target
+            || plan.exe != exe
+            || !plan.staged.starts_with(stage.join("extracted"))
+            || !uuid_name(&plan.token)
+            || plan.result.file_name().and_then(|x| x.to_str()) != Some("last-install.txt")
+            || plan
+                .result
+                .parent()
+                .and_then(|p| p.canonicalize().ok())
+                .as_ref()
+                != Some(&canonical_root)
+            || canonical_root.starts_with(&stage)
+        {
+            continue;
+        }
+        let previous = stage.join("previous");
+        // If a previous app exists, only a positive, durable helper completion
+        // proves it is no longer needed. Missing/late readiness alone cannot
+        // resolve an interrupted installation or a timed-out rollback.
+        let previous_exists = !matches!(fs::symlink_metadata(&previous), Err(e) if e.kind() == io::ErrorKind::NotFound);
+        let receipt = stage.join("completed");
+        let completion = small_text(&receipt, 128);
+        let ready = stage.join("ready");
+        let ready_ok = small_text(&ready, 128).as_deref() == Some(plan.token.as_str());
+        let success = completion.as_deref() == Some(format!("success:{}", plan.token).as_str())
+            && ready_ok
+            && aged(&receipt, now, STAGE_RETENTION);
+        let failed = completion.as_deref() == Some(format!("failed:{}", plan.token).as_str())
+            && !previous_exists
+            && aged(&receipt, now, STAGE_RETENTION);
+        // v1.7.0 did not write a completion receipt. Only reclaim a confirmed
+        // legacy stage if the old helper already removed its rollback backup.
+        let legacy = !previous_exists
+            && completion.is_none()
+            && ready_ok
+            && aged(&ready, now, STAGE_RETENTION);
+        if !(success || failed || legacy) {
+            continue;
+        }
+        // Refuse unknown or linked entries; don't delete a directory merely on
+        // its prefix. remove_dir_all itself does not follow nested symlinks.
+        let Ok(entries) = fs::read_dir(&stage) else {
+            continue;
+        };
+        let mut valid = true;
+        let mut payloads = Vec::new();
+        for entry in entries {
+            let Ok(entry) = entry else {
+                valid = false;
+                break;
+            };
+            let p = entry.path();
+            let name = entry.file_name();
+            match name.to_str() {
+                Some("previous" | "extracted" | "failed-new") if plain(&p, true) => {
+                    payloads.push((p, true))
+                }
+                Some("wepush-update-helper" | "wepush-update-helper.exe") if plain(&p, false) => {
+                    payloads.push((p, false))
+                }
+                Some("plan.json" | "ready" | "completed") if plain(&p, false) => {}
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if !valid {
+            continue;
+        }
+        // Preserve the ownership/proof files until all bulky/locked payloads
+        // have been removed. Windows sharing violations are retried next time.
+        if payloads.into_iter().any(|(p, dir)| {
+            if dir {
+                fs::remove_dir_all(p).is_err()
+            } else {
+                fs::remove_file(p).is_err()
+            }
+        }) {
+            continue;
+        }
+        for name in ["ready", "completed", "plan.json"] {
+            let p = stage.join(name);
+            if plain(&p, false) {
+                let _ = fs::remove_file(p);
+            }
+        }
+        let _ = fs::remove_dir(&stage);
     }
 }
 
@@ -995,11 +1236,9 @@ fn perform_install(plan: &Plan) -> Result<()> {
                 if fs::read_to_string(&ready).ok().as_deref() == Some(plan.token.as_str()) {
                     report(plan, "更新安装成功，新版客户端已启动。");
                     let _ = fs::remove_dir_all(&backup);
-                    // Unix can unlink the running helper; Windows leaves the small
-                    // stage behind if an executable is locked. Never discard a backup.
-                    if !backup.exists() {
-                        let _ = fs::remove_dir_all(&plan.stage);
-                    }
+                    // The helper writes its completion receipt before exiting.
+                    // Periodic maintenance can retry locked files without losing
+                    // ownership/readiness evidence (especially on Windows).
                     return Ok(());
                 }
                 if child.try_wait().map_err(err)?.is_some() {
@@ -1053,11 +1292,25 @@ pub fn run_helper_if_requested() -> bool {
             return Err("更新计划路径无效".into());
         }
         let r = perform_install(&plan);
-        if let Err(e) = r {
-            report(&plan, &e);
-            return Err(e);
+        if let Err(ref e) = r {
+            report(&plan, e);
         }
-        Ok(())
+        // Last write by the helper: bound outcome to this exact plan. Failure
+        // never authorizes deleting a still-present previous application.
+        let completion = format!(
+            "{}:{}",
+            if r.is_ok() { "success" } else { "failed" },
+            plan.token
+        );
+        if let Ok(mut file) = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(stage.join("completed"))
+        {
+            let _ = file.write_all(completion.as_bytes());
+            let _ = file.sync_all();
+        }
+        r
     })();
     if let Err(e) = result {
         eprintln!("WePush updater: {e}");
@@ -1111,6 +1364,184 @@ pub fn mark_ready() {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    #[test]
+    fn cleanup_only_reclaims_known_stale_cache_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("updates-tauri");
+        fs::create_dir(&root).unwrap();
+        let archive = |v: &str| {
+            let dir = root.join(format!("pending-{v}"));
+            fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(asset_name(v, "full").unwrap());
+            fs::write(&path, b"archive").unwrap();
+            path
+        };
+        let installed = archive("1.7.0");
+        let superseded = archive("1.7.1");
+        let future = archive("1.7.2");
+        let partial = future
+            .parent()
+            .unwrap()
+            .join(format!("{}.partial", uuid::Uuid::new_v4()));
+        let prefs = root.join(format!("preferences-{}", uuid::Uuid::new_v4()));
+        let unknown = installed.parent().unwrap().join("user-file.txt");
+        let actual_prefs = root.join("preferences.json");
+        let result = root.join("last-install.txt");
+        let database = tmp.path().join("wepush-next.db");
+        for path in [
+            &partial,
+            &prefs,
+            &unknown,
+            &actual_prefs,
+            &result,
+            &database,
+        ] {
+            fs::write(path, b"keep or clean according to ownership").unwrap();
+        }
+        clean_cache(&root, "1.7.0", Some("1.7.2"), SystemTime::now());
+        for path in [&installed, &superseded, &future, &partial, &prefs] {
+            assert!(path.exists());
+        }
+        let then = SystemTime::now() + CLEAN_PERIOD + Duration::from_secs(60);
+        clean_cache(&root, "1.7.0", Some("1.7.2"), then);
+        for path in [&installed, &superseded, &partial, &prefs] {
+            assert!(!path.exists());
+        }
+        for path in [&future, &unknown, &actual_prefs, &result, &database] {
+            assert!(path.exists());
+        }
+        assert!(!superseded.parent().unwrap().exists());
+        clean_cache(&root, "1.7.0", Some("1.7.2"), then);
+        assert!(future.exists());
+    }
+    #[test]
+    fn cleanup_only_removes_proven_completed_stages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().canonicalize().unwrap();
+        let root = parent.join("updates-tauri");
+        let target = parent.join("WePush Next.app");
+        let exe = Path::new("wepush-next-tauri");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join(exe), b"current").unwrap();
+        let make =
+            |name: &str, previous: bool, ready: bool, receipt: Option<&str>, foreign: bool| {
+                let stage = parent.join(format!(".wepush-update-{name}"));
+                fs::create_dir(&stage).unwrap();
+                let plan = Plan {
+                    target: if foreign {
+                        parent.join("another.app")
+                    } else {
+                        target.clone()
+                    },
+                    exe: exe.to_owned(),
+                    staged: stage.join("extracted/WePush Next.app"),
+                    stage: stage.clone(),
+                    result: root.join("last-install.txt"),
+                    parent: 0,
+                    token: uuid::Uuid::new_v4().to_string(),
+                };
+                fs::write(stage.join("plan.json"), serde_json::to_vec(&plan).unwrap()).unwrap();
+                fs::write(stage.join("wepush-update-helper"), b"helper").unwrap();
+                if previous {
+                    fs::create_dir(stage.join("previous")).unwrap();
+                    fs::write(stage.join("previous/old-app"), b"recovery").unwrap();
+                }
+                if ready {
+                    fs::write(stage.join("ready"), &plan.token).unwrap();
+                }
+                if let Some(receipt) = receipt {
+                    fs::write(stage.join("completed"), format!("{receipt}:{}", plan.token))
+                        .unwrap();
+                }
+                stage
+            };
+        let confirmed = make("confirmed", true, true, Some("success"), false);
+        let restored = make("restored", false, false, Some("failed"), false);
+        let legacy = make("legacy", false, true, None, false);
+        let legacy_backup = make("legacy-backup", true, true, None, false);
+        let unknown = make("unknown", true, false, None, false);
+        let failure = make("failure", true, false, Some("failed"), false);
+        let no_ready = make("no-ready", true, false, Some("success"), false);
+        let foreign = make("foreign", true, true, Some("success"), true);
+        let user = make("user", false, true, Some("success"), false);
+        fs::write(user.join("keep-me"), b"unrecognized user file").unwrap();
+        let unowned = parent.join(".wepush-update-unowned");
+        fs::create_dir(&unowned).unwrap();
+        let wrong_token = make("wrong-token", false, true, Some("success"), false);
+        fs::write(wrong_token.join("ready"), "not the token").unwrap();
+        clean_stages(&root, &target, exe, SystemTime::now());
+        assert!(confirmed.exists() && restored.exists() && legacy.exists());
+        let then = SystemTime::now() + STAGE_RETENTION + Duration::from_secs(60);
+        clean_stages(&root, &target, exe, then);
+        assert!(!confirmed.exists() && !restored.exists() && !legacy.exists());
+        for path in [
+            legacy_backup,
+            unknown,
+            failure,
+            no_ready,
+            foreign,
+            user,
+            unowned,
+            wrong_token,
+        ] {
+            assert!(path.exists(), "must preserve {}", path.display());
+        }
+        assert_eq!(fs::read(target.join(exe)).unwrap(), b"current");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_refuses_linked_cache_and_stage_directories() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("updates-tauri");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let file = outside.join(asset_name("1.7.0", "full").unwrap());
+        fs::write(&file, b"unrelated").unwrap();
+        symlink(&outside, root.join("pending-1.7.0")).unwrap();
+        let partial = root.join("pending-1.7.1");
+        fs::create_dir(&partial).unwrap();
+        let link = partial.join(format!("{}.partial", uuid::Uuid::new_v4()));
+        symlink(&file, &link).unwrap();
+        let target = tmp.path().join("WePush Next.app");
+        fs::create_dir(&target).unwrap();
+        let stage = tmp.path().join(".wepush-update-link");
+        symlink(&outside, &stage).unwrap();
+        let then = SystemTime::now() + STAGE_RETENTION + Duration::from_secs(60);
+        clean_cache(&root, "1.7.1", None, then);
+        clean_stages(&root, &target, Path::new("app"), then);
+        assert_eq!(fs::read(&file).unwrap(), b"unrelated");
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(fs::symlink_metadata(&stage)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+    #[test]
+    fn cleanup_scheduler_waits_for_renderer_and_idle_updater() {
+        let tmp = tempfile::tempdir().unwrap();
+        let m = UpdateManager::new(tmp.path().to_owned(), "1.7.0".into());
+        m.cleanup_if_due();
+        assert!(m.inner.lock().unwrap().last_cleanup.is_none());
+        {
+            let mut i = m.inner.lock().unwrap();
+            i.ui_ready = true;
+            i.state.status = "installing".into();
+            assert!(!i.state.preferences.auto_check);
+        }
+        m.cleanup_if_due();
+        assert!(m.inner.lock().unwrap().last_cleanup.is_none());
+        m.inner.lock().unwrap().state.status = "idle".into();
+        m.cleanup_if_due();
+        let first = m.inner.lock().unwrap().last_cleanup.unwrap();
+        m.cleanup_if_due();
+        assert_eq!(m.inner.lock().unwrap().last_cleanup.unwrap(), first);
+    }
     #[test]
     fn signed_manifest_rejects_tampering() {
         let key = SigningKey::from_bytes(&[7; 32]);

@@ -38,7 +38,7 @@ services:
       - ./secrets:/source:ro
       - service-secrets:/target
   service-1: &service
-    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.7.0}
+    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.7.1}
     stop_grace_period: 45s
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]

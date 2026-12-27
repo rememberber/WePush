@@ -1,12 +1,16 @@
 # WePush Next 升级与回滚指南
 
-本文以 `1.5.0` 升级到 `1.7.0` 为当前路径，也适用于 `0.1.0-beta.1` 或 `1.0.0` 经稳定版升级和后续 `1.x` Minor/Patch 升级。完整兼容承诺见[《兼容性策略》](compatibility-policy.md)。
+本文以 `1.5.0` 升级到 `1.7.1` 为当前路径，也适用于 `0.1.0-beta.1` 或 `1.0.0` 经稳定版升级和后续 `1.x` Minor/Patch 升级。完整兼容承诺见[《兼容性策略》](compatibility-policy.md)。
 
-`1.7.0` 沿用 `1.2.0` 的 Java 25 基线，新增 V18 独立回执核验表。精简包部署与 Java SDK 使用方须先将系统 Java 升级至 25+；完整包使用随包提供的 Java 25 运行时。旧版发布说明中的 Java 21 要求仅适用于 `1.1.0` 及更早版本。
+`1.7.1` 沿用 `1.2.0` 的 Java 25 基线，保留 1.7.0 的 V18 独立回执核验表。精简包部署与 Java SDK 使用方须先将系统 Java 升级至 25+；完整包使用随包提供的 Java 25 运行时。旧版发布说明中的 Java 21 要求仅适用于 `1.1.0` 及更早版本。
 
 ## 1.7.0 的特别注意
 
 V18 新增核验回执表。升级前暂停发送与调度、正常停止后端，并备份完整数据库、Master Key、Artifact、Agent 元数据与插件。若从 1.7.0 回滚到 1.5.0，须恢复升级前完整备份，不能只回滚程序。1.5.0 的旧更新器尚不具备发行签名能力；首次采用新信任机制时，建议依照[发行安全](release-security.md)独立验证签名和构建来源后再手动安装。新的更新器不会对 1.7.0 及以上版本降级为仅 SHA-256 校验。
+
+## 1.7.1 的特别注意
+
+1.7.0 Tauri Full/Lite 可以通过同版型签名更新升级到 1.7.1。服务数据沿用 V18，不新增迁移。新版仅静默清理已确认更新留下的程序暂存及过期缓存，未确认回滚的备份仍保留；详见 [1.7.1 发行说明](releases/1.7.1.md)。
 
 ## Desktop 自动检查和一键更新
 
@@ -23,7 +27,7 @@ V18 新增核验回执表。升级前暂停发送与调度、正常停止后端�
 
 1. 确认当前版本至少为 `0.1.0-beta.1`，推荐先处于 `1.3.2`，且 Installation Health 为 `UP`。使用精简包或 Java SDK 时，先安装 Java 25+。
 2. 确认磁盘有足够空间同时容纳当前数据、备份和新发行包；建议可用空间不低于数据目录大小的两倍加发行包大小。
-3. 从 GitHub Release 下载正确平台/架构的 `1.7.0` 包和 `SHA256SUMS`，完成 SHA-256 校验。
+3. 从 GitHub Release 下载正确平台/架构的 `1.7.1` 包和 `SHA256SUMS`，完成 SHA-256 校验。
 4. 阅读 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。macOS/Windows 发行物没有商业代码签名。
 5. 暂停新 Schedule 或选择业务低峰。正在运行的外部发送必须先完成或由操作员确认结果处理方式。
 
@@ -35,21 +39,21 @@ Linux：
 
 ```bash
 sudo /opt/wepush-next/current/install/linux/upgrade.sh \
-  wepush-next-1.7.0-linux-x64.tar.gz <sha256>
+  wepush-next-1.7.1-linux-x64.tar.gz <sha256>
 ```
 
 macOS：
 
 ```bash
 sudo /Library/WePushNext/current/install/macos/upgrade.sh \
-  wepush-next-1.7.0-macos-arm64.zip <sha256>
+  wepush-next-1.7.1-macos-arm64.zip <sha256>
 ```
 
 Windows（管理员 PowerShell）：
 
 ```powershell
 & "$env:ProgramFiles\WePush Next\current\install\windows\upgrade.ps1" `
-  -Archive .\wepush-next-1.7.0-windows-x64.zip `
+  -Archive .\wepush-next-1.7.1-windows-x64.zip `
   -ExpectedSha256 <sha256>
 ```
 
@@ -57,10 +61,10 @@ Windows（管理员 PowerShell）：
 
 - `GET /actuator/health/readiness` 返回 `UP`。
 - `GET /actuator/health/installation` 显示数据库迁移和内置 Provider Dry Run 通过。
-- `GET /api/v1/system/info` 返回 `1.7.0`。
+- `GET /api/v1/system/info` 返回 `1.7.1`。
 - Installation Health 显示 Flyway 当前版本为 V18；`workspace_policy`、`account_auth_circuit` 和 `artifact_multipart_upload` 已创建。新增核验回执表。
 - 原 Workspace、Account、Message、Audience、Job、Schedule、历史 Run 和 Artifact 可读取。
-- Agent 重新连接，Provider Catalog 完整；如使用超过 1 GiB Artifact 或运营商插件，确认 Agent 也为 `1.7.0` 并已配置本版本发行签名公钥。先执行 Dry Run，再用自有测试目标执行小规模真实发送。
+- Agent 重新连接，Provider Catalog 完整；如使用超过 1 GiB Artifact 或运营商插件，确认 Agent 也为 `1.7.1` 并已配置本版本发行签名公钥。先执行 Dry Run，再用自有测试目标执行小规模真实发送。
 - 需要 AI 助手时，在 Desktop **设置 → AI 助手接入** 重新安装 MCP/Skill，或使用发行包中的 `ai/wepush-ai.mjs`。旧的 `1.1.0` 安装包没有该安装器。
 - Server/HA 确认周期扫描持续工作，并在 PostgreSQL 日志/指标中检查通知链路；`LISTEN/NOTIFY` 失效不得阻断 Run、Agent 命令或 SSE 推进。
 - 备份文件仍保留在默认备份目录，且可用 Restore 的 `--validate-only` / `-ValidateOnly` 验证。
