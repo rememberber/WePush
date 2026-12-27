@@ -1,7 +1,6 @@
 package com.fangxuele.tool.push.logic.msgsender;
 
-import cn.hutool.extra.mail.MailAccount;
-import cn.hutool.extra.mail.MailUtil;
+import com.fangxuele.tool.push.logic.msgsender.ClassicMailTransport.Account;
 import com.alibaba.fastjson.JSON;
 import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.bean.account.EmailAccountConfig;
@@ -13,13 +12,12 @@ import com.fangxuele.tool.push.domain.TMsg;
 import com.fangxuele.tool.push.logic.msgmaker.MailMsgMaker;
 import com.fangxuele.tool.push.util.MybatisUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.compress.utils.Lists;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.io.File;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -41,9 +39,9 @@ public class MailMsgSender implements IMsgSender {
 
     private Integer dryRun;
 
-    private static Map<Integer, MailAccount> mailAccountMap = new HashMap<>();
+    private static Map<Integer, Account> mailAccountMap = new ConcurrentHashMap<>();
 
-    private MailAccount mailAccount;
+    private volatile Account mailAccount;
 
     public MailMsgSender() {
     }
@@ -76,11 +74,8 @@ public class MailMsgSender implements IMsgSender {
                     ccList = Lists.newArrayList();
                     ccList.add(mailMsg.getMailCc());
                 }
-                if (CollectionUtils.isEmpty(mailMsg.getMailFiles())) {
-                    MailUtil.send(mailAccount, tos, ccList, null, mailMsg.getMailTitle(), mailMsg.getMailContent(), true);
-                } else {
-                    MailUtil.send(mailAccount, tos, ccList, null, mailMsg.getMailTitle(), mailMsg.getMailContent(), true, mailMsg.getMailFiles().toArray(new File[0]));
-                }
+                ClassicMailTransport.send(mailAccount, tos, ccList, mailMsg.getMailTitle(), mailMsg.getMailContent(),
+                        mailMsg.getMailFiles()==null?null:mailMsg.getMailFiles().toArray(new File[0]));
                 sendResult.setSuccess(true);
             }
         } catch (Exception e) {
@@ -107,7 +102,7 @@ public class MailMsgSender implements IMsgSender {
         SendResult sendResult = new SendResult();
 
         try {
-            MailUtil.send(getMailAccount(), tos, title, content, true, files);
+            ClassicMailTransport.send(getMailAccount(), tos, null, title, content, files);
             sendResult.setSuccess(true);
         } catch (Exception e) {
             sendResult.setSuccess(false);
@@ -123,70 +118,26 @@ public class MailMsgSender implements IMsgSender {
      *
      * @return MailAccount
      */
-    private MailAccount getMailAccount() {
-        if (mailAccount == null) {
-            synchronized (MailMsgSender.class) {
-                if (mailAccount == null) {
-                    String mailHost = App.config.getMailHost();
-                    String mailPort = App.config.getMailPort();
-                    String mailFrom = App.config.getMailFrom();
-                    String mailUser = App.config.getMailUser();
-                    String mailPassword = App.config.getMailPassword();
-
-                    mailAccount = new MailAccount();
-                    mailAccount.setHost(mailHost);
-                    mailAccount.setPort(Integer.valueOf(mailPort));
-                    mailAccount.setAuth(true);
-                    mailAccount.setFrom(mailFrom);
-                    mailAccount.setUser(mailUser);
-                    mailAccount.setPass(mailPassword);
-                    mailAccount.setSslEnable(App.config.isMailUseSSL());
-                    mailAccount.setStarttlsEnable(App.config.isMailUseStartTLS());
-                }
-            }
-        }
-        return mailAccount;
+    private Account getMailAccount() {
+        if(mailAccount==null) synchronized(MailMsgSender.class){
+            if(mailAccount==null)mailAccount=new Account(App.config.getMailHost(),Integer.parseInt(App.config.getMailPort()),App.config.getMailFrom(),App.config.getMailUser(),App.config.getMailPassword(),App.config.isMailUseSSL(),App.config.isMailUseStartTLS());
+        }return mailAccount;
     }
 
-    private MailAccount getMailAccount(Integer accountId) {
-        if (mailAccountMap.containsKey(accountId)) {
-            return mailAccountMap.get(accountId);
-        } else {
-            TAccount tAccount = accountMapper.selectByPrimaryKey(accountId);
-            String accountConfig = tAccount.getAccountConfig();
-            EmailAccountConfig emailAccountConfig = JSON.parseObject(accountConfig, EmailAccountConfig.class);
-
-            MailAccount mailAccount = new MailAccount();
-            mailAccount.setHost(emailAccountConfig.getMailHost());
-            mailAccount.setPort(Integer.valueOf(emailAccountConfig.getMailPort()));
-            mailAccount.setAuth(true);
-            mailAccount.setFrom(emailAccountConfig.getMailFrom());
-            mailAccount.setUser(emailAccountConfig.getMailUser());
-            mailAccount.setPass(emailAccountConfig.getMailPassword());
-            mailAccount.setSslEnable(emailAccountConfig.isMailSSL());
-            mailAccount.setStarttlsEnable(emailAccountConfig.isMailStartTLS());
-
-            mailAccountMap.put(accountId, mailAccount);
-            return mailAccount;
-        }
+    private Account getMailAccount(Integer accountId) {
+        return mailAccountMap.computeIfAbsent(accountId,id->{
+            TAccount account=accountMapper.selectByPrimaryKey(id);
+            return ClassicMailTransport.account(JSON.parseObject(account.getAccountConfig(),EmailAccountConfig.class));
+        });
     }
 
     public SendResult sendTestMail(EmailAccountConfig emailAccountConfig, String tos) {
         SendResult sendResult = new SendResult();
 
         try {
-            MailAccount mailAccount = new MailAccount();
-            mailAccount.setHost(emailAccountConfig.getMailHost());
-            mailAccount.setPort(Integer.valueOf(emailAccountConfig.getMailPort()));
-            mailAccount.setAuth(true);
-            mailAccount.setFrom(emailAccountConfig.getMailFrom());
-            mailAccount.setUser(emailAccountConfig.getMailUser());
-            mailAccount.setPass(emailAccountConfig.getMailPassword());
-            mailAccount.setSslEnable(emailAccountConfig.isMailSSL());
-            mailAccount.setStarttlsEnable(emailAccountConfig.isMailStartTLS());
-
-            MailUtil.send(mailAccount, tos, "这是一封来自WePush的测试邮件",
-                    "<h1>恭喜，配置正确，邮件发送成功！</h1><p>来自WePush，一款专注于批量推送的小而美的工具。</p>", true);
+            ClassicMailTransport.send(ClassicMailTransport.account(emailAccountConfig), List.of(tos), null,
+                    "这是一封来自WePush的测试邮件",
+                    "<h1>恭喜，配置正确，邮件发送成功！</h1><p>来自WePush，一款专注于批量推送的小而美的工具。</p>", null);
             sendResult.setSuccess(true);
         } catch (Exception e) {
             sendResult.setSuccess(false);

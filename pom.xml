@@ -14,21 +14,16 @@
 
     <repositories>
         <repository>
-            <id>wepush-lib</id>
-            <name>WePush vendored libraries</name>
-            <url>file://${project.basedir}/lib-repo</url>
+            <id>central</id>
+            <name>Official Maven Central</name>
+            <url>https://repo.maven.apache.org/maven2</url>
+            <snapshots><enabled>false</enabled></snapshots>
         </repository>
         <repository>
-            <id>alimaven</id>
-            <url>https://maven.aliyun.com/repository/public</url>
-        </repository>
-        <repository>
-            <id>jitpack.io</id>
-            <url>https://jitpack.io</url>
-        </repository>
-        <repository>
-            <id>oss.sonatype.org</id>
-            <url>https://oss.sonatype.org/content/repositories/snapshots/</url>
+            <id>jetbrains-releases</id>
+            <name>JetBrains IntelliJ Platform releases (GUI forms runtime)</name>
+            <url>https://www.jetbrains.com/intellij-repository/releases</url>
+            <snapshots><enabled>false</enabled></snapshots>
         </repository>
     </repositories>
 
@@ -39,38 +34,46 @@
         <maven.compiler.target>${java.version}</maven.compiler.target>
 
         <java.version>25</java.version>
-        <logback.version>1.5.38</logback.version>
+        <logback.version>1.6.10</logback.version>
         <weixin-java-mp.version>4.8.0</weixin-java-mp.version>
         <weixin-java-cp.version>4.8.0</weixin-java-cp.version>
         <weixin-java-miniapp.version>4.8.0</weixin-java-miniapp.version>
-        <hutool-all.version>5.6.4</hutool-all.version>
-        <opencsv.version>5.2</opencsv.version>
-        <mysql-connector-java.version>5.1.47</mysql-connector-java.version>
-        <mssql-jdbc.version>12.8.1.jre11</mssql-jdbc.version>
-        <forms_rt.version>7.0.3</forms_rt.version>
-        <fastjson.version>1.2.74</fastjson.version>
-        <sun-mail.version>1.6.2</sun-mail.version>
-        <poi.version>4.1.2</poi.version>
-        <AppleJavaExtensions.version>1.4</AppleJavaExtensions.version>
-        <velocity-engine-core.version>2.3</velocity-engine-core.version>
-        <lombok.version>1.18.44</lombok.version>
-        <mybatis.version>3.5.19</mybatis.version>
-        <sqlite-jdbc.version>3.53.2.0</sqlite-jdbc.version>
-        <junit.version>4.13.1</junit.version>
-        <HikariCP.version>3.4.5</HikariCP.version>
-        <quartz.version>2.3.2</quartz.version>
-        <okhttp.version>5.4.0</okhttp.version>
-        <flatlaf.version>3.7.2</flatlaf.version>
-        <flatlaf-extras.version>3.7.2</flatlaf-extras.version>
-        <flatlaf-intellij-themes.version>3.7.2</flatlaf-intellij-themes.version>
-        <json-path.version>2.6.0</json-path.version>
-        <gson.version>2.13.1</gson.version>
+        <hutool-all.version>5.8.48</hutool-all.version>
+        <opencsv.version>5.12.0</opencsv.version>
+        <mysql-connector-java.version>26.10.0</mysql-connector-java.version>
+        <mssql-jdbc.version>13.6.3.jre11</mssql-jdbc.version>
+        <forms_rt.version>263.9005.122</forms_rt.version>
+        <fastjson.version>2.0.67</fastjson.version>
+        <angus-mail.version>2.0.5</angus-mail.version>
+        <jakarta-mail.version>2.1.5</jakarta-mail.version>
+        <angus-activation.version>2.0.3</angus-activation.version>
+        <jakarta-activation.version>2.1.4</jakarta-activation.version>
+        <juniversalchardet.version>2.5.2</juniversalchardet.version>
+        <sms-core.version>2.1.13.6</sms-core.version>
+        <commons-lang3.version>3.22.0</commons-lang3.version>
+        <commons-io.version>2.22.0</commons-io.version>
+        <commons-compress.version>1.28.0</commons-compress.version>
+        <slf4j.version>2.0.20</slf4j.version>
+        <bc.version>1.87</bc.version>
+        <poi.version>6.0.1</poi.version>
+        <velocity-engine-core.version>2.5</velocity-engine-core.version>
+        <lombok.version>1.18.48</lombok.version>
+        <mybatis.version>3.6.0</mybatis.version>
+        <sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
+        <junit.version>4.13.2</junit.version>
+        <okhttp.version>5.5.1</okhttp.version>
+        <flatlaf.version>3.8</flatlaf.version>
+        <flatlaf-extras.version>3.8</flatlaf-extras.version>
+        <flatlaf-intellij-themes.version>3.8</flatlaf-intellij-themes.version>
+        <json-path.version>3.0.0</json-path.version>
+        <gson.version>2.15.0</gson.version>
         <sms-client.version>0.1</sms-client.version>
-        <guava.version>33.3.1-jre</guava.version>
-        <netty.version>4.1.137.Final</netty.version>
+        <guava.version>33.8.0-jre</guava.version>
+        <netty.version>4.2.22.Final</netty.version>
         <commons-pool2.version>2.13.1</commons-pool2.version>
+        <HikariCP.version>7.1.0</HikariCP.version>
         <commons-beanutils.version>1.11.0</commons-beanutils.version>
-        <commons-codec.version>1.22.1</commons-codec.version>
+        <commons-codec.version>1.23.0</commons-codec.version>
     </properties>
 
     <dependencyManagement>
@@ -82,20 +85,62 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency><groupId>com.chinamobile.cmos</groupId><artifactId>sms-core</artifactId><version>${sms-core.version}</version></dependency>
+            <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>${slf4j.version}</version></dependency>
+            <dependency><groupId>org.slf4j</groupId><artifactId>jcl-over-slf4j</artifactId><version>${slf4j.version}</version></dependency>
+            <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>${bc.version}</version></dependency>
+            <dependency><groupId>org.bouncycastle</groupId><artifactId>bcpkix-jdk18on</artifactId><version>${bc.version}</version></dependency>
+            <dependency><groupId>org.bouncycastle</groupId><artifactId>bcutil-jdk18on</artifactId><version>${bc.version}</version></dependency>
+            <dependency><groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>${commons-lang3.version}</version></dependency>
+            <dependency><groupId>commons-io</groupId><artifactId>commons-io</artifactId><version>${commons-io.version}</version></dependency>
+            <dependency><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId><version>${commons-compress.version}</version></dependency>
+            <dependency><groupId>jakarta.mail</groupId><artifactId>jakarta.mail-api</artifactId><version>${jakarta-mail.version}</version></dependency>
+            <dependency><groupId>org.eclipse.angus</groupId><artifactId>angus-activation</artifactId><version>${angus-activation.version}</version></dependency>
+            <dependency><groupId>jakarta.activation</groupId><artifactId>jakarta.activation-api</artifactId><version>${jakarta-activation.version}</version></dependency>
+            <dependency><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId><version>1.4.0</version></dependency>
+            <dependency><groupId>com.google.protobuf</groupId><artifactId>protobuf-java</artifactId><version>4.37.1</version></dependency>
+            <dependency><groupId>org.apache.commons</groupId><artifactId>commons-text</artifactId><version>1.15.0</version></dependency>
+            <dependency><groupId>org.apache.commons</groupId><artifactId>commons-collections4</artifactId><version>4.6.0</version></dependency>
+            <dependency><groupId>org.dom4j</groupId><artifactId>dom4j</artifactId><version>2.2.0</version></dependency>
+            <dependency><groupId>io.github.x-stream</groupId><artifactId>mxparser</artifactId><version>1.2.3</version></dependency>
+            <dependency><groupId>org.jetbrains</groupId><artifactId>annotations</artifactId><version>26.1.0</version></dependency>
+            <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>9.11.1</version></dependency>
+            <dependency><groupId>net.minidev</groupId><artifactId>json-smart</artifactId><version>2.6.1</version></dependency>
+            <dependency><groupId>net.minidev</groupId><artifactId>accessors-smart</artifactId><version>2.6.1</version></dependency>
+            <dependency><groupId>com.github.weisj</groupId><artifactId>jsvg</artifactId><version>2.2.0</version></dependency>
+            <dependency><groupId>org.apache.xmlbeans</groupId><artifactId>xmlbeans</artifactId><version>5.4.1</version></dependency>
+            <dependency><groupId>com.github.virtuald</groupId><artifactId>curvesapi</artifactId><version>1.08</version></dependency>
+            <dependency><groupId>com.zaxxer</groupId><artifactId>SparseBitSet</artifactId><version>1.3</version></dependency>
+            <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.5.0</version></dependency>
+            <dependency><groupId>com.squareup.okio</groupId><artifactId>okio-jvm</artifactId><version>3.19.0</version></dependency>
+            <dependency><groupId>org.checkerframework</groupId><artifactId>checker-qual</artifactId><version>4.5.0</version></dependency>
+            <dependency><groupId>com.google.errorprone</groupId><artifactId>error_prone_annotations</artifactId><version>2.54.0</version></dependency>
+            <dependency><groupId>com.google.j2objc</groupId><artifactId>j2objc-annotations</artifactId><version>3.1</version></dependency>
+            <dependency><groupId>com.google.guava</groupId><artifactId>failureaccess</artifactId><version>1.0.3</version></dependency>
+            <dependency>
+                <groupId>com.github.binarywang</groupId><artifactId>weixin-java-common</artifactId><version>${weixin-java-mp.version}</version>
+                <exclusions><exclusion><groupId>org.slf4j</groupId><artifactId>jcl-over-slf4j</artifactId></exclusion></exclusions>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
     <dependencies>
+        <dependency><groupId>org.hamcrest</groupId><artifactId>hamcrest</artifactId><version>3.0</version><scope>test</scope></dependency>
+        <dependency><groupId>com.zaxxer</groupId><artifactId>HikariCP</artifactId><version>${HikariCP.version}</version></dependency>
+        <dependency><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId><version>${commons-compress.version}</version></dependency>
+        <dependency><groupId>commons-io</groupId><artifactId>commons-io</artifactId><version>${commons-io.version}</version></dependency>
+        <dependency><groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>${commons-lang3.version}</version></dependency>
         <dependency>
             <groupId>org.tomlj</groupId>
             <artifactId>tomlj</artifactId>
-            <version>1.1.1</version>
+            <version>2.2.0</version>
         </dependency>
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
             <version>${junit.version}</version>
             <scope>test</scope>
+            <exclusions><exclusion><groupId>org.hamcrest</groupId><artifactId>hamcrest-core</artifactId></exclusion></exclusions>
         </dependency>
 
         <!-- 防止 sms-core 将现有 WeChat SDK 使用的 Guava 33 降级为 16。 -->
@@ -254,8 +299,8 @@
         </dependency>
 
         <dependency>
-            <groupId>mysql</groupId>
-            <artifactId>mysql-connector-java</artifactId>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
             <version>${mysql-connector-java.version}</version>
         </dependency>
 
@@ -265,10 +310,10 @@
             <version>${mssql-jdbc.version}</version>
         </dependency>
 
-        <!--GUI Designer -> binary class files-->
+        <!-- Official current JetBrains runtime for the checked-in GUI Designer Java sources. -->
         <dependency>
-            <groupId>com.intellij</groupId>
-            <artifactId>forms_rt</artifactId>
+            <groupId>com.jetbrains.intellij.java</groupId>
+            <artifactId>java-gui-forms-rt</artifactId>
             <version>${forms_rt.version}</version>
         </dependency>
 
@@ -279,9 +324,9 @@
         </dependency>
 
         <dependency>
-            <groupId>com.sun.mail</groupId>
-            <artifactId>javax.mail</artifactId>
-            <version>${sun-mail.version}</version>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>${angus-mail.version}</version>
         </dependency>
 
         <dependency>
@@ -290,32 +335,11 @@
             <version>${poi.version}</version>
         </dependency>
 
+        <!-- Maintained character set detection, replacing four obsolete cpdetector artifacts. -->
         <dependency>
-            <groupId>com.apple</groupId>
-            <artifactId>AppleJavaExtensions</artifactId>
-            <version>${AppleJavaExtensions.version}</version>
-        </dependency>
-
-        <!--文件字符集格式检测-->
-        <dependency>
-            <groupId>net.sourceforge.cpdetector</groupId>
-            <artifactId>cpdetector</artifactId>
-            <version>1.0.10</version>
-        </dependency>
-        <dependency>
-            <groupId>net.sourceforge.cpdetector</groupId>
-            <artifactId>antlr</artifactId>
-            <version>2.7.4</version>
-        </dependency>
-        <dependency>
-            <groupId>net.sourceforge.cpdetector</groupId>
-            <artifactId>chardet</artifactId>
-            <version>1.0.0</version>
-        </dependency>
-        <dependency>
-            <groupId>net.sourceforge.cpdetector</groupId>
-            <artifactId>jargs</artifactId>
-            <version>1.0.0</version>
+            <groupId>com.github.albfernandez</groupId>
+            <artifactId>juniversalchardet</artifactId>
+            <version>${juniversalchardet.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.velocity</groupId>
@@ -337,16 +361,6 @@
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
             <version>${sqlite-jdbc.version}</version>
-        </dependency>
-        <!--        <dependency>-->
-        <!--            <groupId>com.zaxxer</groupId>-->
-        <!--            <artifactId>HikariCP</artifactId>-->
-        <!--            <version>${HikariCP.version}</version>-->
-        <!--        </dependency>-->
-        <dependency>
-            <groupId>org.quartz-scheduler</groupId>
-            <artifactId>quartz</artifactId>
-            <version>${quartz.version}</version>
         </dependency>
         <!-- Maven 需使用 okhttp-jvm：OkHttp 5.x 的 okhttp 主包在 Maven 下为空 -->
         <dependency>
@@ -419,7 +433,7 @@
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalResources>
-                                        <additionalResource>${name}.l4j.ini</additionalResource>
+                                        <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
                                 </configuration>
                             </execution>
@@ -457,7 +471,7 @@
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalResources>
-                                        <additionalResource>${name}.l4j.ini</additionalResource>
+                                        <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
                                 </configuration>
                             </execution>
@@ -495,7 +509,7 @@
                                         <macStartup>${packaging.mac.startup}</macStartup>
                                     </macConfig>
                                     <additionalResources>
-                                        <additionalResource>${name}.l4j.ini</additionalResource>
+                                        <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
                                 </configuration>
                             </execution>
@@ -529,7 +543,7 @@
                                     <platform>windows</platform>
                                     <createZipball>true</createZipball>
                                     <additionalResources>
-                                        <additionalResource>${name}.l4j.ini</additionalResource>
+                                        <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
                                 </configuration>
                             </execution>
@@ -563,7 +577,7 @@
                                     <platform>linux</platform>
                                     <createTarball>true</createTarball>
                                     <additionalResources>
-                                        <additionalResource>${name}.l4j.ini</additionalResource>
+                                        <additionalResource>${project.name}.l4j.ini</additionalResource>
                                     </additionalResources>
                                 </configuration>
                             </execution>
@@ -576,11 +590,17 @@
 
     <build>
         <plugins>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.7.0</version></plugin>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-resources-plugin</artifactId><version>3.5.0</version></plugin>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.5.1</version></plugin>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-clean-plugin</artifactId><version>3.5.0</version></plugin>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-install-plugin</artifactId><version>3.2.0</version></plugin>
+            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-deploy-plugin</artifactId><version>3.2.0</version></plugin>
 
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.13.0</version>
+                <version>3.16.0</version>
                 <configuration>
                     <release>${java.version}</release>
                     <encoding>UTF-8</encoding>
@@ -597,7 +617,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
-                <version>3.1.0</version>
+                <version>3.2.0</version>
                 <executions>
                     <execution>
                         <id>verify-packaging-jdk</id>
@@ -626,7 +646,7 @@
             <plugin>
                 <groupId>io.github.fvarrui</groupId>
                 <artifactId>javapackager</artifactId>
-                <version>1.7.5</version>
+                <version>1.7.6</version>
                 <configuration>
                     <outputDirectory>${packaging.outputDirectory}</outputDirectory>
                     <displayName>${project.name}</displayName>
@@ -645,7 +665,7 @@
             <plugin>
                 <groupId>org.mybatis.generator</groupId>
                 <artifactId>mybatis-generator-maven-plugin</artifactId>
-                <version>1.3.6</version>
+                <version>2.0.0</version>
                 <configuration>
                     <verbose>true</verbose>
                     <overwrite>true</overwrite>

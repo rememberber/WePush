@@ -6,7 +6,7 @@ import cn.hutool.core.thread.ThreadUtil;
 import cn.hutool.json.JSONUtil;
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
-import cn.hutool.poi.excel.ExcelUtil;
+import com.fangxuele.tool.push.util.ClassicExcelReader;
 import com.fangxuele.tool.push.App;
 import com.fangxuele.tool.push.dao.TPeopleDataMapper;
 import com.fangxuele.tool.push.dao.TPeopleImportConfigMapper;
@@ -224,7 +224,7 @@ public class ImportByFile extends JDialog {
                 try (PeopleDataBatchInserter batcher = new PeopleDataBatchInserter(peopleDataMapper)) {
                     final int[] imported = {0};
                     final boolean silenceImport = silence;
-                    ExcelUtil.readBySax(file, 0, (sheetIndex, rowIndex, rowList) -> {
+                    ClassicExcelReader.readFirstSheet(file, (sheetIndex, rowIndex, rowList) -> {
                         if (rowIndex == 0 || rowList == null || rowList.isEmpty()) {
                             return;
                         }

@@ -1,6 +1,6 @@
 package com.fangxuele.tool.push.ui.dialog;
 
-import cn.hutool.core.date.BetweenFormater;
+import cn.hutool.core.date.BetweenFormatter;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.thread.ThreadUtil;
@@ -453,9 +453,9 @@ public class TaskHisDetailDialog extends JDialog {
                     int totalSentCount = taskRunThread.getSuccessRecords().intValue() + taskRunThread.getFailRecords().intValue();
                     long currentTimeMillis = System.currentTimeMillis();
                     long lastTimeMillis = currentTimeMillis - taskRunThread.getStartTime();
-                    String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormater.Level.SECOND);
+                    String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormatter.Level.SECOND);
                     long leftTimeMillis = (long) ((double) lastTimeMillis / (totalSentCount) * (tTaskHis.getTotalCnt() - totalSentCount));
-                    String formatBetweenLeft = DateUtil.formatBetween(leftTimeMillis, BetweenFormater.Level.SECOND);
+                    String formatBetweenLeft = DateUtil.formatBetween(leftTimeMillis, BetweenFormatter.Level.SECOND);
                     int tps = (totalSentCount - totalSentCountBefore) * 2;
                     totalSentCountBefore = totalSentCount;
                     String successText = String.valueOf(taskRunThread.getSuccessRecords());
@@ -486,7 +486,7 @@ public class TaskHisDetailDialog extends JDialog {
             long lastTimeMillis = DateUtil.parseDateTime(tTaskHis.getEndTime()).getTime() - DateUtil.parseDateTime(tTaskHis.getStartTime()).getTime();
 
             // 耗时
-            String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormater.Level.SECOND);
+            String formatBetweenLast = DateUtil.formatBetween(lastTimeMillis, BetweenFormatter.Level.SECOND);
             pushLastTimeLabel.setText("".equals(formatBetweenLast) ? "0s" : formatBetweenLast);
 
             int tps;

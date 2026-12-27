@@ -25,7 +25,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMsgType(int msgType) {
-        setting.put("msg", "msgType", String.valueOf(msgType));
+        setting.putByGroup("msgType", "msg", String.valueOf(msgType));
     }
 
     public String getMsgName() {
@@ -33,7 +33,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMsgName(String msgName) {
-        setting.put("msg", "msgName", msgName);
+        setting.putByGroup("msgName", "msg", msgName);
     }
 
     public String getMemberSql() {
@@ -41,7 +41,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMemberSql(String memberSql) {
-        setting.put("member", "sql", memberSql);
+        setting.putByGroup("sql", "member", memberSql);
     }
 
     public boolean isDryRun() {
@@ -49,7 +49,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setDryRun(boolean dryRun) {
-        setting.put("push", "dryRun", String.valueOf(dryRun));
+        setting.putByGroup("dryRun", "push", String.valueOf(dryRun));
     }
 
     public boolean isAutoCheckUpdate() {
@@ -61,11 +61,11 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setAiIntegrationEnabled(boolean enabled) {
-        setting.put("ai.integration", "enabled", String.valueOf(enabled));
+        setting.putByGroup("enabled", "ai.integration", String.valueOf(enabled));
     }
 
     public void setAutoCheckUpdate(boolean autoCheckUpdate) {
-        setting.put("setting.normal", "autoCheckUpdate", String.valueOf(autoCheckUpdate));
+        setting.putByGroup("autoCheckUpdate", "setting.normal", String.valueOf(autoCheckUpdate));
     }
 
     public boolean isAutoDownloadUpdate() {
@@ -73,7 +73,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setAutoDownloadUpdate(boolean autoDownloadUpdate) {
-        setting.put("setting.normal", "autoDownloadUpdate", String.valueOf(autoDownloadUpdate));
+        setting.putByGroup("autoDownloadUpdate", "setting.normal", String.valueOf(autoDownloadUpdate));
     }
 
     public boolean isUseTray() {
@@ -81,7 +81,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setUseTray(boolean useTray) {
-        setting.put("setting.normal", "useTray", String.valueOf(useTray));
+        setting.putByGroup("useTray", "setting.normal", String.valueOf(useTray));
     }
 
     public boolean isCloseToTray() {
@@ -89,7 +89,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setCloseToTray(boolean closeToTray) {
-        setting.put("setting.normal", "closeToTray", String.valueOf(closeToTray));
+        setting.putByGroup("closeToTray", "setting.normal", String.valueOf(closeToTray));
     }
 
     public boolean isDefaultMaxWindow() {
@@ -97,7 +97,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setDefaultMaxWindow(boolean defaultMaxWindow) {
-        setting.put("setting.normal", "defaultMaxWindow", String.valueOf(defaultMaxWindow));
+        setting.putByGroup("defaultMaxWindow", "setting.normal", String.valueOf(defaultMaxWindow));
     }
 
     public boolean isUnifiedBackground() {
@@ -105,7 +105,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setUnifiedBackground(boolean unifiedBackground) {
-        setting.put("setting.normal", "unifiedBackground", String.valueOf(unifiedBackground));
+        setting.putByGroup("unifiedBackground", "setting.normal", String.valueOf(unifiedBackground));
     }
 
     public Integer getMaxThreads() {
@@ -113,7 +113,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMaxThreads(Integer maxThreads) {
-        setting.put("setting.normal", "maxThreads", String.valueOf(maxThreads));
+        setting.putByGroup("maxThreads", "setting.normal", String.valueOf(maxThreads));
     }
 
     public long getPushTotal() {
@@ -121,7 +121,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setPushTotal(long pushTotal) {
-        setting.put("setting.normal", "pushTotal", String.valueOf(pushTotal));
+        setting.putByGroup("pushTotal", "setting.normal", String.valueOf(pushTotal));
     }
 
     public String getBeforeVersion() {
@@ -129,7 +129,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setBeforeVersion(String beforeVersion) {
-        setting.put("setting.normal", "beforeVersion", beforeVersion);
+        setting.putByGroup("beforeVersion", "setting.normal", beforeVersion);
     }
 
     public String getMailHost() {
@@ -137,7 +137,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailHost(String mailHost) {
-        setting.put("setting.mail", "mailHost", mailHost);
+        setting.putByGroup("mailHost", "setting.mail", mailHost);
     }
 
     public String getMailPort() {
@@ -145,7 +145,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailPort(String mailPort) {
-        setting.put("setting.mail", "mailPort", mailPort);
+        setting.putByGroup("mailPort", "setting.mail", mailPort);
     }
 
     public String getMailFrom() {
@@ -153,7 +153,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailFrom(String mailFrom) {
-        setting.put("setting.mail", "mailFrom", mailFrom);
+        setting.putByGroup("mailFrom", "setting.mail", mailFrom);
     }
 
     public String getMailUser() {
@@ -161,7 +161,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailUser(String mailUser) {
-        setting.put("setting.mail", "mailUser", mailUser);
+        setting.putByGroup("mailUser", "setting.mail", mailUser);
     }
 
     public String getMailPassword() {
@@ -169,7 +169,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailPassword(String mailPassword) {
-        setting.put("setting.mail", "mailPassword", mailPassword);
+        setting.putByGroup("mailPassword", "setting.mail", mailPassword);
     }
 
     public boolean isMailUseStartTLS() {
@@ -177,7 +177,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailUseStartTLS(boolean mailUseStartTLS) {
-        setting.put("setting.mail", "mailUseStartTLS", String.valueOf(mailUseStartTLS));
+        setting.putByGroup("mailUseStartTLS", "setting.mail", String.valueOf(mailUseStartTLS));
     }
 
     public boolean isMailUseSSL() {
@@ -185,7 +185,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMailUseSSL(boolean mailUseSSL) {
-        setting.put("setting.mail", "mailUseSSL", String.valueOf(mailUseSSL));
+        setting.putByGroup("mailUseSSL", "setting.mail", String.valueOf(mailUseSSL));
     }
 
     public String getDbType() {
@@ -193,7 +193,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setDbType(String dbType) {
-        setting.put("setting.mysql", "dbType", dbType);
+        setting.putByGroup("dbType", "setting.mysql", dbType);
     }
 
     public String getMysqlUrl() {
@@ -201,7 +201,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMysqlUrl(String mysqlUrl) {
-        setting.put("setting.mysql", "url", mysqlUrl);
+        setting.putByGroup("url", "setting.mysql", mysqlUrl);
     }
 
     public String getMysqlUser() {
@@ -209,7 +209,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMysqlUser(String mysqlUser) {
-        setting.put("setting.mysql", "user", mysqlUser);
+        setting.putByGroup("user", "setting.mysql", mysqlUser);
     }
 
     public String getMysqlPassword() {
@@ -217,7 +217,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setMysqlPassword(String mysqlPassword) {
-        setting.put("setting.mysql", "password", mysqlPassword);
+        setting.putByGroup("password", "setting.mysql", mysqlPassword);
     }
 
     public String getTheme() {
@@ -225,7 +225,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setTheme(String theme) {
-        setting.put("setting.appearance", "theme", theme);
+        setting.putByGroup("theme", "setting.appearance", theme);
     }
 
     public String getFont() {
@@ -239,7 +239,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setFont(String font) {
-        setting.put("setting.appearance", "font", font);
+        setting.putByGroup("font", "setting.appearance", font);
     }
 
     public int getFontSize() {
@@ -247,7 +247,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public void setFontSize(int fontSize) {
-        setting.put("setting.appearance", "fontSize", String.valueOf(fontSize));
+        setting.putByGroup("fontSize", "setting.appearance", String.valueOf(fontSize));
     }
 
 }

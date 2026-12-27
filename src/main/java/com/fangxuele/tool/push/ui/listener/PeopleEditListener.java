@@ -228,12 +228,13 @@ public class PeopleEditListener {
                     String fileFullName = exportPath + File.separator + fileName;
                     if (fileType == ExportDialog.EXCEL) {
                         fileFullName += ".xlsx";
-                        BigExcelWriter writer = ExcelUtil.getBigWriter(fileFullName);
-                        writer.merge(JSONUtil.toList(peopleDataList.get(0).getVarData(), String.class).size() - 1, "人群数据列表导出");
-                        for (TPeopleData tPeopleData : peopleDataList) {
-                            writer.writeRow(JSONUtil.toList(tPeopleData.getVarData(), String.class));
+                        try (BigExcelWriter writer = ExcelUtil.getBigWriter(fileFullName)) {
+                            writer.merge(JSONUtil.toList(peopleDataList.get(0).getVarData(), String.class).size() - 1, "人群数据列表导出");
+                            for (TPeopleData tPeopleData : peopleDataList) {
+                                writer.writeRow(JSONUtil.toList(tPeopleData.getVarData(), String.class));
+                            }
+                            writer.flush();
                         }
-                        writer.flush();
                     } else if (fileType == ExportDialog.CSV) {
                         fileFullName += ".csv";
                         CSVWriter csvWriter = new CSVWriter(new FileWriter(FileUtil.touch(fileFullName)));

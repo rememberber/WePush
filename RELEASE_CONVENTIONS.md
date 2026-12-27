@@ -44,7 +44,7 @@
 
 ## 本地打包
 
-私有依赖已内置在项目本地 Maven 仓库 `lib-repo/` 中，无需额外安装步骤：
+Classic 依赖通过官方 Maven Central 和 JetBrains IntelliJ Platform Releases 解析，无需安装历史 `lib-repo/` 中的私有依赖。具体变更及兼容说明见 [Classic 依赖升级说明](docs/classic-dependency-upgrade.md)：
 
 ```bash
 python3 scripts/prepare_jdks.py --targets mac-arm64
