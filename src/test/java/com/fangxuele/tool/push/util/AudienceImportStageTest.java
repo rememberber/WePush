@@ -29,7 +29,17 @@ public class AudienceImportStageTest {
         Properties props=new Properties();props.setProperty("url",url);
         try(InputStream in=Resources.getResourceAsStream("mybatis-config.xml")){factory=new SqlSessionFactoryBuilder().build(in,props);}
     }
-    @After public void cleanup()throws Exception{Files.deleteIfExists(db);}
+    @After public void cleanup()throws Exception{
+        // SqlSession.close returns connections to the MyBatis pool, which still holds
+        // the SQLite file open. Windows correctly rejects deletion until the pool closes.
+        if(factory!=null && factory.getConfiguration().getEnvironment().getDataSource()
+                instanceof org.apache.ibatis.datasource.pooled.PooledDataSource pool) pool.forceCloseAll();
+        if(db!=null) {
+            Files.deleteIfExists(db);
+            Files.deleteIfExists(Path.of(db+"-wal"));
+            Files.deleteIfExists(Path.of(db+"-shm"));
+        }
+    }
     private static TPeopleImportConfig config(){
         TPeopleImportConfig c=new TPeopleImportConfig();c.setPeopleId(1);c.setLastWay("1");c.setLastDataVersion("v1");return c;
     }
