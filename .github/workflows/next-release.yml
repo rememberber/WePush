@@ -12,96 +12,69 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PNPM_VERSION: '11.22.0'
-
 jobs:
-  distribution:
-    name: Verified server distribution and SBOM
+  source:
+    name: Verify exact successful CI source
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_DB: wepush
-          POSTGRES_USER: wepush
-          POSTGRES_PASSWORD: wepush-test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U wepush"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
-    env:
-      WEPUSH_TEST_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/wepush
-      WEPUSH_TEST_POSTGRES_USERNAME: wepush
-      WEPUSH_TEST_POSTGRES_PASSWORD: wepush-test
-      WEPUSH_TEST_S3_ENDPOINT: http://127.0.0.1:9000
-      WEPUSH_TEST_S3_ACCESS_KEY: wepush-test
-      WEPUSH_TEST_S3_SECRET_KEY: wepush-test-secret
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      plan: ${{ steps.exact.outputs.plan }}
+      version: ${{ steps.exact.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve and validate exact commit and unexpired CI artifacts
+        id: exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=${GITHUB_REF_NAME#next-v}
+          next/scripts/validate-release.sh "$GITHUB_REF_NAME"
+          python3 next/scripts/ci-artifacts.py --version "$version" resolve --branch develop --branch master
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  plugins:
+    name: Sign and verify carrier provider plugins
+    needs: source
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install pinned pnpm
-        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
-      - name: Resolve and validate release version
-        id: metadata
+      - name: Download verified CI distribution for plugin verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEPUSH_CI_ARTIFACT_PLAN: ${{ needs.source.outputs.plan }}
+          VERSION: ${{ needs.source.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#next-v}
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          next/scripts/validate-release.sh "$GITHUB_REF_NAME"
-      - name: Start pinned MinIO
-        run: >-
-          docker run --detach --name wepush-next-minio -p 9000:9000
-          -e MINIO_ROOT_USER=wepush-test
-          -e MINIO_ROOT_PASSWORD=wepush-test-secret
-          ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z server /data
-      - name: Wait for MinIO
-        shell: bash
-        run: |
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null; then exit 0; fi
-            sleep 2
-          done
-          docker logs wepush-next-minio
-          exit 1
-      - name: Install UI dependencies
-        working-directory: next/ui
-        run: pnpm install --frozen-lockfile
-      - name: Audit UI dependency security (high and critical)
-        working-directory: next/ui
-        run: pnpm audit --audit-level high
-      - name: Verify and build WebUI
-        working-directory: next/ui
-        run: pnpm check
-      - name: Install Chromium and run browser E2E
-        working-directory: next/ui
-        run: |
-          pnpm --filter @wepush-next/web exec playwright install --with-deps chromium
-          pnpm --filter @wepush-next/web e2e
-      - name: Prepare pinned offline Windows service wrapper
-        run: next/scripts/prepare-winsw.sh
-      - name: Verify Java, PostgreSQL, S3 and build distributions
-        working-directory: next
-        run: ./mvnw --batch-mode --no-transfer-progress verify
-      - name: Verify MCP against isolated Service
-        working-directory: next/ui
-        run: pnpm --filter @wepush-next/ai-integration test:service
+          python3 next/scripts/ci-artifacts.py --version "$VERSION" download --group wepush-next-distribution --destination slim
+          (cd slim && sha256sum --check *.sha256)
+          mkdir extracted
+          tar -xzf "slim/wepush-next-$VERSION.tar.gz" -C extracted "wepush-next-$VERSION/lib/wepush-next-agent.jar"
       - name: Build, sign and verify carrier provider plugins
         working-directory: next
         shell: bash
         env:
-          VERSION: ${{ steps.metadata.outputs.version }}
+          VERSION: ${{ needs.source.outputs.version }}
           WEPUSH_PLUGIN_SIGNING_KEY_ID: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_ID }}
           WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64: ${{ secrets.WEPUSH_PLUGIN_SIGNING_KEY_PKCS8_BASE64 }}
           WEPUSH_PLUGIN_SIGNING_PUBLIC_KEY_X509_BASE64: ${{ secrets.WEPUSH_PLUGIN_SIGNING_PUBLIC_KEY_X509_BASE64 }}
@@ -121,7 +94,7 @@ jobs:
               -name "wepush-provider-$protocol-*.zip" -print -quit)
             test -n "$archive"
             WEPUSH_PLUGIN_TRUSTED_KEYS="${WEPUSH_PLUGIN_SIGNING_KEY_ID}:${WEPUSH_PLUGIN_SIGNING_PUBLIC_KEY_X509_BASE64}" \
-              java -jar agent/agent-app/target/wepush-next-agent.jar --verify-plugin "$archive" \
+              java -jar "../extracted/wepush-next-$VERSION/lib/wepush-next-agent.jar" --verify-plugin "$archive" \
               | grep -F '"valid":true'
           done
           trust_asset="wepush-provider-trusted-key-$VERSION.env"
@@ -130,192 +103,32 @@ jobs:
             > "provider-plugin-assets/$trust_asset"
           (cd provider-plugin-assets && sha256sum "$trust_asset" > "$trust_asset.sha256")
           (cd provider-plugin-assets && sha256sum --check *.sha256)
-      - name: Verify release archives
-        working-directory: next/distribution/target
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum --check *.sha256
-          tar_listing=$(tar -tzf "wepush-next-${{ steps.metadata.outputs.version }}.tar.gz")
-          grep -Eq '^wepush-next-[^/]+/ai/wepush-ai.mjs$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/web/ai/wepush-ai.mjs$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/UNSIGNED-NOTICE.md$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/docs/compatibility-policy.md$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/docs/upgrade-guide.md$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/docs/user-guide.md$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/sdk/embedded-java-[^/]+\.jar$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/sdk/provider-standard-[^/]+\.jar$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-x64\.exe$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/install/windows/WinSW-NOTICE\.txt$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/portable-control-stdin\.version$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/deployment/container/compose.quickstart.yaml$' <<< "$tar_listing"
-          grep -Eq '^wepush-next-[^/]+/deployment/templates/kubernetes/kustomization.yaml$' <<< "$tar_listing"
-          if grep -Eq '/deployment/container/(secrets/|\.env\.(quickstart|server)\.local)' <<< "$tar_listing"; then
-            echo 'Private container configuration must not be packaged' >&2
-            exit 1
-          fi
-          unzip -t "wepush-next-${{ steps.metadata.outputs.version }}.zip"
-      - name: Stage distribution assets
-        env:
-          VERSION: ${{ steps.metadata.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-assets
-          cp next/provider-plugin-assets/* release-assets/
-          cp next/distribution/target/*.tar.gz release-assets/
-          cp next/distribution/target/*.zip release-assets/
-          cp next/distribution/target/*.sha256 release-assets/
-          sdk_name="wepush-next-java-sdk-$VERSION"
-          mkdir -p "$sdk_name/embedded-java"
-          cp next/sdk/README.md "$sdk_name/"
-          cp next/sdk/embedded-java/README.md "$sdk_name/embedded-java/README.md"
-          cp next/pom.xml "$sdk_name/wepush-next-parent-$VERSION.pom"
-          cp next/service/service-api/pom.xml "$sdk_name/service-api-$VERSION.pom"
-          cp next/service/service-api/target/service-api-$VERSION.jar "$sdk_name/"
-          cp next/sdk/sdk-java/pom.xml "$sdk_name/sdk-java-$VERSION.pom"
-          cp next/sdk/sdk-java/target/sdk-java-$VERSION.jar "$sdk_name/"
-          cp next/core/core-api/pom.xml "$sdk_name/core-api-$VERSION.pom"
-          cp next/core/core-api/target/core-api-$VERSION.jar "$sdk_name/"
-          cp next/core/provider-spi/pom.xml "$sdk_name/provider-spi-$VERSION.pom"
-          cp next/core/provider-spi/target/provider-spi-$VERSION.jar "$sdk_name/"
-          cp next/core/engine/pom.xml "$sdk_name/engine-$VERSION.pom"
-          cp next/core/engine/target/engine-$VERSION.jar "$sdk_name/"
-          cp next/providers/provider-http/pom.xml "$sdk_name/provider-http-$VERSION.pom"
-          cp next/providers/provider-http/target/provider-http-$VERSION.jar "$sdk_name/"
-          cp next/providers/provider-standard/pom.xml "$sdk_name/provider-standard-$VERSION.pom"
-          cp next/providers/provider-standard/target/provider-standard-$VERSION.jar "$sdk_name/"
-          cp next/sdk/embedded-java/pom.xml "$sdk_name/embedded-java-$VERSION.pom"
-          cp next/sdk/embedded-java/target/embedded-java-$VERSION.jar "$sdk_name/"
-          cp next/service/service-api/src/main/resources/openapi/openapi.yaml "$sdk_name/"
-          cp LICENSE.txt next/UNSIGNED-NOTICE.md next/SECURITY.md next/THIRD-PARTY-NOTICES.md "$sdk_name/"
-          zip -qr "release-assets/$sdk_name.zip" "$sdk_name"
-      - name: Generate CycloneDX SBOM
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
-        with:
-          path: next
-          format: cyclonedx-json
-          output-file: release-assets/wepush-next-${{ steps.metadata.outputs.version }}-sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
       - uses: actions/upload-artifact@v4
         with:
-          name: wepush-next-distribution
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 30
-
-  desktop:
-    name: Tauri Desktop Full and Lite (${{ matrix.platform }})
-    needs: runtime
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: macos-latest
-            platform: macos
-          - os: windows-latest
-            platform: windows
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install pinned pnpm
-        run: npm install --global pnpm@${{ env.PNPM_VERSION }}
-      - name: Install UI dependencies
-        working-directory: next/ui
-        run: pnpm install --frozen-lockfile
-      - name: Resolve release metadata
-        id: metadata
-        run: |
-          node -e 'const fs=require("fs");const p=require("./next/ui/apps/desktop-tauri/package.json");fs.appendFileSync(process.env.GITHUB_OUTPUT,"version="+p.version+"\narch="+process.arch+"\n")'
-      - name: Validate release tag
-        shell: bash
-        run: next/scripts/validate-release.sh "$GITHUB_REF_NAME"
-      - uses: actions/download-artifact@v4
-        with:
-          name: wepush-next-runtime-${{ matrix.platform }}
-          path: portable-backend
-      - uses: ./.github/actions/next-desktop-backend
-      - uses: ./.github/actions/next-tauri-native
-      - name: Stage verified Tauri archives
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-assets
-          shopt -s nullglob
-          archives=(next/ui/apps/desktop-tauri/release/*.zip next/ui/apps/desktop-tauri/release/*.tar.gz next/ui/apps/desktop-tauri/release/*.dmg)
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            test "${#archives[@]}" -eq 4
-          else
-            test "${#archives[@]}" -eq 2
-          fi
-          cp "${archives[@]}" release-assets/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wepush-next-desktop-${{ matrix.platform }}-${{ steps.metadata.outputs.arch }}
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 30
-
-  runtime:
-    name: Bundled Java runtime (${{ matrix.platform }})
-    needs: distribution
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: macos-latest
-            platform: macos
-          - os: windows-latest
-            platform: windows
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: actions/download-artifact@v4
-        with:
-          name: wepush-next-distribution
-          path: slim
-      - uses: ./.github/actions/next-bundled-runtime
-        with:
-          source-directory: slim
-          output-directory: release-assets
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wepush-next-runtime-${{ matrix.platform }}
-          path: release-assets/*
+          name: wepush-next-signed-plugins
+          path: next/provider-plugin-assets/*
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
   container-images:
     name: Publish versioned container images
-    needs: [distribution, desktop, runtime]
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: wepush-next-distribution
-          path: slim
+      - name: Download exact verified CI distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEPUSH_CI_ARTIFACT_PLAN: ${{ needs.source.outputs.plan }}
+          VERSION: ${{ needs.source.outputs.version }}
+        shell: bash
+        run: python3 next/scripts/ci-artifacts.py --version "$VERSION" download --group wepush-next-distribution --destination slim
       - name: Prepare verified distribution
         shell: bash
         run: |
@@ -361,27 +174,45 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [distribution, desktop, runtime, container-images]
+    needs: [source, plugins, container-images]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Download exact verified distribution, runtimes and desktop packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEPUSH_CI_ARTIFACT_PLAN: ${{ needs.source.outputs.plan }}
+          VERSION: ${{ needs.source.outputs.version }}
+        shell: bash
+        run: python3 next/scripts/ci-artifacts.py --version "$VERSION" download --group all --destination release-assets
       - uses: actions/download-artifact@v4
         with:
-          pattern: wepush-next-*
-          path: release-assets
-          merge-multiple: true
+          name: wepush-next-signed-plugins
+          path: signed-plugins
+      - name: Verify and add signed carrier assets without replacing CI files
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd signed-plugins && sha256sum --check *.sha256)
+          for file in signed-plugins/*; do
+            name=$(basename "$file")
+            test -f "$file" && test ! -L "$file" && test ! -e "release-assets/$name"
+            cp "$file" release-assets/
+          done
       - name: Generate and verify unified checksums
         shell: bash
         run: |
           set -euo pipefail
           cd release-assets
+          sha256sum --check *.sha256
           find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
             sort -z | xargs -0 sha256sum | sed 's#  \./#  #' > SHA256SUMS
           sha256sum --check SHA256SUMS

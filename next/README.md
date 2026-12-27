@@ -4,15 +4,17 @@ WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以
 
 > 产品定位：WePush Next 是开源、可下载、可安装、由用户自行部署和运维的消息推送产品。项目不建设官方公共 SaaS、注册计费订阅、公共租户平台或云 KMS/Secret Manager 集成。正式范围和分版本计划见[《产品目标、边界与路线图》](docs/product-scope-and-roadmap.md)。
 
-> 当前版本：`1.7.2`（Tauri 稳定发行）。[下载 `next-v1.7.2`](https://github.com/rememberber/WePush/releases/tag/next-v1.7.2)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.2/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.7.2.md`](docs/releases/1.7.2.md)。
+> 当前版本：`1.7.3`（Tauri 稳定发行）。[下载 `next-v1.7.3`](https://github.com/rememberber/WePush/releases/tag/next-v1.7.3)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.3/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.7.3.md`](docs/releases/1.7.3.md)。
 
 第一次下载和使用请从[《WePush Next 对外使用指南》](docs/user-guide.md)开始。渠道账号、模板、Recipient、SecretRef、限流和错误语义见[《内置 Provider 指南》](docs/provider-guide.md)，渠道与旧版迁移范围见[Classic/Next 兼容矩阵](docs/classic-next-channel-matrix.md)，受理、送达与异常处理见[生产可靠性指南](docs/production-reliability.md)。
 
 `1.5.0` 聚焦渠道补齐、可靠性、容器部署、AI 助手工作流及工程质量，并优化便携式和系统后端独立启停体验。`1.4.0` 新增新建推送向导、可视化复杂表单、Excel/粘贴导入、Classic 安全迁移以及便携后端和 Workspace/Token 管理；延续 `1.3.3` 的 Desktop 自动检查与安全更新、Web 可选 Service 检查和 macOS 窗口拖拽修复；继续沿用 `1.3.2` 的依赖安全、统一构建门禁、三平台业务回归与便携式后端关停。继续保留 `1.3.1` 的 Classic 品牌与交互优化、`1.3.0` 的 Desktop 便携式后端和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
 
-## 1.7.2：macOS DMG 拖拽安装
+## 1.7.3：发行流程提速，保留 macOS DMG 安装
 
-macOS Apple Silicon Full/Lite 推荐下载 [Full DMG](https://github.com/rememberber/WePush/releases/download/next-v1.7.2/wepush-next-desktop-tauri-1.7.2-macos-arm64.dmg) / [Lite DMG](https://github.com/rememberber/WePush/releases/download/next-v1.7.2/wepush-next-desktop-tauri-lite-1.7.2-macos-arm64.dmg)，双击并将应用拖入 Applications。ZIP 保留为签名自动更新和备用手动安装格式；其他平台不变。无 Apple Developer ID/公证，遵循系统提示。详见 [1.7.2 发行说明](docs/releases/1.7.2.md)。
+同一 Git commit 的完整 CI 通过后，直接晋升已通过原生回归的发行物，不再为 master 和标签重复构建；签名校验与三平台测试要求不降低。
+
+macOS Apple Silicon Full/Lite 推荐下载 [Full DMG](https://github.com/rememberber/WePush/releases/download/next-v1.7.3/wepush-next-desktop-tauri-1.7.3-macos-arm64.dmg) / [Lite DMG](https://github.com/rememberber/WePush/releases/download/next-v1.7.3/wepush-next-desktop-tauri-lite-1.7.3-macos-arm64.dmg)，双击并将应用拖入 Applications。ZIP 保留为签名自动更新和备用手动安装格式；其他平台不变。无 Apple Developer ID/公证，遵循系统提示。详见 [1.7.3 发行说明](docs/releases/1.7.3.md)。
 
 ## 1.7.1：更新残留静默清理
 
@@ -42,23 +44,23 @@ Desktop 正常启动后及每 24 小时在后台清理过期安装包、下载�
 
 - **个人 Desktop**：下载对应平台的完整 Desktop 包，解压，启动便携后端，打开六步推送向导，先模拟测试再决定是否正式发送。
 - **本地服务器**：下载完整 Service 包（内置 Java 25）安装，关闭 Desktop 后仍可持续调度。
-- **Docker / Kubernetes**：采用固定版本的公开镜像 `ghcr.io/rememberber/wepush-next-service:1.7.2` 与 `ghcr.io/rememberber/wepush-next-agent:1.7.2`（Linux amd64/arm64），详见[容器部署指南](docs/deployment-and-operations.md)。
+- **Docker / Kubernetes**：采用固定版本的公开镜像 `ghcr.io/rememberber/wepush-next-service:1.7.3` 与 `ghcr.io/rememberber/wepush-next-agent:1.7.3`（Linux amd64/arm64），详见[容器部署指南](docs/deployment-and-operations.md)。
 - **已有 Classic**：先保存完整数据副本，使用 [Classic 迁移](docs/classic-migration.md) 预览；不要把旧数据库直接覆盖到 Next。
 
 ## 下载与安装
 
-正式发行物统一位于 [`next-v1.7.2` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.7.2)：
+正式发行物统一位于 [`next-v1.7.3` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.7.3)：
 
 | 使用方式 | 选择的发行物 |
 | --- | --- |
-| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.7.2-<os>-<arch>` 完整包，已包含 Java Runtime |
-| 已有 Java 25+ 或分组件部署 | `wepush-next-1.7.2.tar.gz` 或 `wepush-next-1.7.2.zip` 精简包 |
-| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-tauri-1.7.2-<os>-<arch>`（包含便携后端和 Java Runtime） |
-| Desktop Lite | `wepush-next-desktop-tauri-lite-1.7.2-<os>-<arch>`（纯客户端，使用独立后端） |
-| Java 集成 | `wepush-next-java-sdk-1.7.2.zip` |
-| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.7.2.zip` 及 `wepush-provider-trusted-key-1.7.2.env` |
+| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.7.3-<os>-<arch>` 完整包，已包含 Java Runtime |
+| 已有 Java 25+ 或分组件部署 | `wepush-next-1.7.3.tar.gz` 或 `wepush-next-1.7.3.zip` 精简包 |
+| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-tauri-1.7.3-<os>-<arch>`（包含便携后端和 Java Runtime） |
+| Desktop Lite | `wepush-next-desktop-tauri-lite-1.7.3-<os>-<arch>`（纯客户端，使用独立后端） |
+| Java 集成 | `wepush-next-java-sdk-1.7.3.zip` |
+| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.7.3.zip` 及 `wepush-provider-trusted-key-1.7.3.env` |
 
-下载后先验证 [发行签名元数据](docs/release-security.md) 与 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.7.2` Release Notes](docs/releases/1.7.2.md)。
+下载后先验证 [发行签名元数据](docs/release-security.md) 与 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.7.3` Release Notes](docs/releases/1.7.3.md)。
 
 完整包解压后执行统一 Standalone 安装入口：
 

@@ -6,8 +6,8 @@
 
 | 版型 | 功能 | 发行文件 |
 | --- | --- | --- |
-| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.2-<os>-<arch>` |
-| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.2-<os>-<arch>` |
+| Full | 内置 Java 25 与便携后端；可连接已运行的本地 Service | `wepush-next-desktop-tauri-1.7.3-<os>-<arch>` |
+| Lite | 不包含 Java 与 Service；连接已运行的本地 Service 或选取另行解压的官方后端 | `wepush-next-desktop-tauri-lite-1.7.3-<os>-<arch>` |
 
 发行包含 macOS arm64 ZIP、Windows x64 ZIP 和 Linux x64 TAR.GZ。自 1.7.2 起，macOS Apple Silicon 另外提供 Full/Lite DMG（推荐首次手动安装）：校验发行签名和文件 SHA-256，双击 DMG，将其中 **WePush Next.app** 拖到 **Applications**，推出镜像后从应用程序启动。ZIP 保留用于原生签名自动更新，也可手动解压安装。DMG 是安装载体，不等于 Apple 开发者签名或公证；未公证的 App 仍遵循系统安全提示，不需要关闭 Gatekeeper。Windows 需系统 WebView2 Runtime，Linux 需 WebKitGTK 4.1（例如 Ubuntu 的 `libwebkit2gtk-4.1-0`）与 GTK 3；macOS 使用系统 WKWebView。Full 不另装 Java，Lite 选择精简后端时需要本机 Java 25+。两版只有安装 AI MCP/Skill 时才需要 Node.js 24+，一般发送业务不依赖 Node。
 

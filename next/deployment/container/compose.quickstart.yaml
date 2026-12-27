@@ -1,7 +1,7 @@
 name: wepush-next
 services:
   service:
-    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.7.2}
+    image: ${WEPUSH_SERVICE_IMAGE:-ghcr.io/rememberber/wepush-next-service:1.7.3}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${WEPUSH_HTTP_PORT:-18990}:18990"

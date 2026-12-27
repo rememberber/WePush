@@ -2,6 +2,7 @@ name: WePush Next CI
 
 on:
   push:
+    branches: ['**']
     paths:
       - 'next/**'
       - '.github/workflows/next-ci.yml'
@@ -29,8 +30,34 @@ permissions:
   contents: read
 
 jobs:
+  reuse:
+    name: Check exact commit reuse
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reused: ${{ steps.exact.outputs.reused }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test artifact promotion policy (full verification is the default)
+        run: python3 next/scripts/test-ci-artifacts.py
+      - name: Reuse only fully verified develop CI for the same master commit
+        id: exact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version=$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' next/pom.xml | head -1)
+          python3 next/scripts/ci-artifacts.py --version "$version" resolve --branch develop --optional
+
   java:
     name: Java, SQLite and architecture
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +76,8 @@ jobs:
 
   postgres:
     name: PostgreSQL 18 migrations
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -80,11 +109,13 @@ jobs:
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           -pl service/service-app -am
-          -Dtest=PostgreSQLMigrationIntegrationTest
+          -Dtest=PostgreSQLMigrationIntegrationTest,PostgresNotificationBusIntegrationTest
           -Dsurefire.failIfNoSpecifiedTests=false test
 
   artifact-store:
     name: S3-compatible Artifact Store
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     runs-on: ubuntu-latest
     env:
       WEPUSH_TEST_S3_ENDPOINT: http://127.0.0.1:9000
@@ -121,6 +152,8 @@ jobs:
 
   ui:
     name: Web and Desktop UI
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,6 +182,8 @@ jobs:
 
   desktop-and-platform-scripts:
     name: Desktop and installers (${{ matrix.os }})
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -285,15 +320,63 @@ jobs:
             exit 1
           fi
           unzip -t "$zip_archive"
+      - name: Resolve and validate release metadata for promotable artifacts
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' next/pom.xml | head -1)
+          next/scripts/validate-release.sh "next-v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Stage verified distribution and Java SDK
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp next/distribution/target/*.tar.gz release-assets/
+          cp next/distribution/target/*.zip release-assets/
+          cp next/distribution/target/*.sha256 release-assets/
+          sdk_name="wepush-next-java-sdk-$VERSION"
+          mkdir -p "$sdk_name/embedded-java"
+          cp next/sdk/README.md "$sdk_name/"
+          cp next/sdk/embedded-java/README.md "$sdk_name/embedded-java/README.md"
+          cp next/pom.xml "$sdk_name/wepush-next-parent-$VERSION.pom"
+          cp next/service/service-api/pom.xml "$sdk_name/service-api-$VERSION.pom"
+          cp next/service/service-api/target/service-api-$VERSION.jar "$sdk_name/"
+          cp next/sdk/sdk-java/pom.xml "$sdk_name/sdk-java-$VERSION.pom"
+          cp next/sdk/sdk-java/target/sdk-java-$VERSION.jar "$sdk_name/"
+          cp next/core/core-api/pom.xml "$sdk_name/core-api-$VERSION.pom"
+          cp next/core/core-api/target/core-api-$VERSION.jar "$sdk_name/"
+          cp next/core/provider-spi/pom.xml "$sdk_name/provider-spi-$VERSION.pom"
+          cp next/core/provider-spi/target/provider-spi-$VERSION.jar "$sdk_name/"
+          cp next/core/engine/pom.xml "$sdk_name/engine-$VERSION.pom"
+          cp next/core/engine/target/engine-$VERSION.jar "$sdk_name/"
+          cp next/providers/provider-http/pom.xml "$sdk_name/provider-http-$VERSION.pom"
+          cp next/providers/provider-http/target/provider-http-$VERSION.jar "$sdk_name/"
+          cp next/providers/provider-standard/pom.xml "$sdk_name/provider-standard-$VERSION.pom"
+          cp next/providers/provider-standard/target/provider-standard-$VERSION.jar "$sdk_name/"
+          cp next/sdk/embedded-java/pom.xml "$sdk_name/embedded-java-$VERSION.pom"
+          cp next/sdk/embedded-java/target/embedded-java-$VERSION.jar "$sdk_name/"
+          cp next/service/service-api/src/main/resources/openapi/openapi.yaml "$sdk_name/"
+          cp LICENSE.txt next/UNSIGNED-NOTICE.md next/SECURITY.md next/THIRD-PARTY-NOTICES.md "$sdk_name/"
+          zip -qr "release-assets/$sdk_name.zip" "$sdk_name"
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          path: next
+          format: cyclonedx-json
+          output-file: release-assets/wepush-next-${{ steps.metadata.outputs.version }}-sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
       - uses: actions/upload-artifact@v4
         with:
           name: wepush-next-distribution
-          path: |
-            next/distribution/target/*.tar.gz
-            next/distribution/target/*.zip
-            next/distribution/target/*.sha256
+          path: release-assets/*
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   bundled-runtime-packages:
     name: Bundled Java runtime (${{ matrix.platform }})
@@ -327,8 +410,9 @@ jobs:
         with:
           name: wepush-next-runtime-${{ matrix.platform }}
           path: output/*
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   native-desktop-regression:
     name: Native Electron and Tauri regression (${{ matrix.platform }})
@@ -372,6 +456,30 @@ jobs:
         working-directory: next/ui/apps/web
         run: node e2e/desktop-update-macos-smoke.mjs
       - uses: ./.github/actions/next-tauri-native
+      - name: Resolve native architecture
+        id: metadata
+        run: |
+          node -e 'const fs=require("fs");fs.appendFileSync(process.env.GITHUB_OUTPUT,"arch="+process.arch+"\n")'
+      - name: Stage verified Tauri archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          shopt -s nullglob
+          archives=(next/ui/apps/desktop-tauri/release/*.zip next/ui/apps/desktop-tauri/release/*.tar.gz next/ui/apps/desktop-tauri/release/*.dmg)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "${#archives[@]}" -eq 4
+          else
+            test "${#archives[@]}" -eq 2
+          fi
+          cp "${archives[@]}" release-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wepush-next-desktop-${{ matrix.platform }}-${{ steps.metadata.outputs.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
 
 
   container-deployment:

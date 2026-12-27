@@ -2,6 +2,11 @@
 
 本文件仅记录 `next/` 产品线；Classic 继续独立演进。
 
+## 1.7.3 — 2026-12-27
+
+- 发布改为构建一次、对同一源提交做全量回归、复用真实验证过的发行包：可信 develop CI 保存服务器、SDK、SBOM、三平台 Java Runtime 和 Full/Lite 安装包，master 同一已通过提交仅做来源门禁、其他提交仍完整测试；标签不再触发重复普通 CI。
+- Release 精确核对同仓库提交 SHA、完整 CI job 成功、七组未过期产物 ID 和 GitHub SHA-256，拒绝外部分支、跳过测试、缺失或篡改产物。插件签名与双架构镜像并行，最终仍要求 30 附件、27 校验项、固定 Ed25519 验签及 GitHub 来源证明；PostgreSQL 通知总线纳入显式 CI 回归。
+
 ## 1.7.2 — 2026-12-27
 
 - macOS Apple Silicon 的 Tauri Full/Lite 增加原生 DMG，打开后拖入 Applications 即可安装。ZIP 继续作为现有签名自动更新与备用手动安装格式；不跨版型、不改变用户数据。两种 DMG 纳入统一 SHA-256、Ed25519 签名清单及 GitHub 来源证明，发布资产从 28 增加到 30。macOS 原生 CI 从 DMG 复制安装到隔离目录后运行 Full/Lite smoke；不覆盖实际安装。

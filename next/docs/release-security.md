@@ -1,8 +1,15 @@
 # 发行签名、来源证明与更新安全
 
+## 1.7.3 起：精确提交的 CI 产物晋升
+
+- 推送 develop（或在 develop/master 对该提交手动运行 CI）执行完整测试，保存七组产物 30 天。master 快进时只可复用同一仓库同一完整 SHA 的成功 develop CI；无法验证则完整运行。标签仅触发 Release，不重复运行普通 CI。禁止从 PR、fork、其他分支、跳过的 job 或不同提交晋升产物。
+- Release 的 source job 通过 GitHub Actions API 核对 CI workflow、同仓库、提交、完整的 16 项 job 成功状态及七组未过期的唯一产物 ID、大小和 SHA-256；下载前固化这一计划，下载中校验原始 ZIP 大小和 SHA-256，严格校验归档文件名并拒绝重复、符号链接、路径穿越和空文件。最终发布的是原生 smoke 和 updater archive test 通过后的确切桌面包，不是重新编译的副本。
+- 插件签名专用 job 从同一验证产物提取 Agent 验证四个签名插件，镜像 job 使用同一服务器包，两者并行；镜像版本标签可能先于最终 GitHub Release 出现。最终发布仍要求全部 job 成功、旁路及统一 SHA-256、精确 30 资产、27 清单项、Ed25519 验签和官方 Release workflow 的 GitHub 来源证明。私钥仅在签名步骤可用。
+- 发布顺序：先将准确版本 commit 推送 develop，等待完整 CI 全绿，再快进 master 并推送新标签。源 CI 不存在、过期、失败或产物不完整时不发布；在可信分支对同一 SHA 重新运行完整 CI（必要时使用 workflow_dispatch），确认全部成功和产物完整后重跑该 Release。不得把标签改到未经用户确认的其他提交。
+
 ## 1.6.0 起的发行约定
 
-1.7.0 及之后的稳定版本均提供 `SHA256SUMS`、`release-metadata.json` 和二进制 64 字节 Ed25519 `release-metadata.json.sig`。校验清单覆盖所有原有发行附件；签名元数据绑定固定仓库、完整发行标签、Git commit、Key ID 和清单 SHA-256。签名覆盖固定域分隔前缀及元数据原始字节，不允许替代清单或跨版本重放。Release job 生成并自检上述文件，再使用 GitHub Artifact Attestations 对发行附件作构建来源证明。原有 23 项附件在 P3 增加为 25 项；1.7.0 用 6 个 Tauri Full/Lite 资产替换 3 个 Electron 资产，合计 28 项（25 项 SHA256SUMS 记录）；正式工作流仍为 9 jobs。 1.7.2 增加 macOS Full/Lite DMG 两个手动安装资产（共 30 个附件、27 条 SHA256SUMS），两者也进入相同 Ed25519 签名和构建来源证明；OTA 资产选择仍仅匹配 ZIP，不升级到 DMG。容器镜像继续由原有 GHCR workflow 独立发布；本签名覆盖 Release 附件而非容器镜像的标签。
+1.7.0 及之后的稳定版本均提供 `SHA256SUMS`、`release-metadata.json` 和二进制 64 字节 Ed25519 `release-metadata.json.sig`。校验清单覆盖所有原有发行附件；签名元数据绑定固定仓库、完整发行标签、Git commit、Key ID 和清单 SHA-256。签名覆盖固定域分隔前缀及元数据原始字节，不允许替代清单或跨版本重放。Release job 生成并自检上述文件，再使用 GitHub Artifact Attestations 对发行附件作构建来源证明。原有 23 项附件在 P3 增加为 25 项；1.7.0 用 6 个 Tauri Full/Lite 资产替换 3 个 Electron 资产，合计 28 项（25 项 SHA256SUMS 记录）；1.7.0–1.7.2 的发行工作流为 9 jobs。 1.7.2 增加 macOS Full/Lite DMG 两个手动安装资产（共 30 个附件、27 条 SHA256SUMS），两者也进入相同 Ed25519 签名和构建来源证明；OTA 资产选择仍仅匹配 ZIP，不升级到 DMG。容器镜像继续由原有 GHCR workflow 独立发布；本签名覆盖 Release 附件而非容器镜像的标签。
 
 **签名不等于 OS 商业签名或公证。** Windows Authenticode、macOS Developer ID 与 Notarization 仍不在本次范围。
 
