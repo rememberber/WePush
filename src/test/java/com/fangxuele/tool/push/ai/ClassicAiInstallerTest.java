@@ -100,6 +100,16 @@ public class ClassicAiInstallerTest {
         assertTrue(tools.get(0).getAsJsonObject().get("description").getAsString().contains("查询"));
     }
 
+    @Test public void UnicodeConnectionPathUsesAsciiArgumentAndRoundTripsExactly() throws Exception {
+        Path home=temporary.newFolder("中文 quoted connection").toPath();Path expected=home.resolve("connection.json");
+        ClassicAiInstaller installer=installer(home,home.resolve(".codex"));
+        var args=JsonParser.parseString(installer.genericConfig()).getAsJsonObject().getAsJsonObject("mcpServers").getAsJsonObject("wepush-classic").getAsJsonArray("args");
+        assertEquals("--connection-base64",args.get(args.size()-3).getAsString());
+        String encoded=args.get(args.size()-2).getAsString();assertTrue(encoded.matches("[A-Za-z0-9_-]+"));
+        assertEquals(expected,ClassicAiCli.connectionPath("--connection-base64",encoded));assertEquals(expected,ClassicAiCli.connectionPath("--connection",expected.toString()));
+        assertThrows(IOException.class,()->ClassicAiCli.connectionPath("--connection-base64","%invalid%"));
+    }
+
     private ClassicAiInstaller installer(Path home, Path codex) {
         String java = Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString();
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));

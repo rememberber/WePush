@@ -24,11 +24,11 @@ public final class ClassicAiCli {
     public static void main(String[] args) throws Exception {
         PrintStream output = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
         System.setOut(System.err); // Third-party logging must never corrupt the stdio protocol.
-        if (args.length < 3 || !args[0].equals("--connection")) {
-            System.err.println("Usage: ClassicAiCli --connection <connection.json> mcp|tools|call <tool> (JSON arguments on stdin)");
+        if (args.length < 3 || !(args[0].equals("--connection") || args[0].equals("--connection-base64"))) {
+            System.err.println("Usage: ClassicAiCli --connection <connection.json> or --connection-base64 <UTF-8 path> mcp|tools|call <tool> (JSON arguments on stdin)");
             System.exit(2);
         }
-        ClassicAiCli cli = new ClassicAiCli(Path.of(args[1]));
+        ClassicAiCli cli = new ClassicAiCli(connectionPath(args[0], args[1]));
         switch (args[2]) {
             case "mcp" -> cli.serve(new InputStreamReader(System.in, StandardCharsets.UTF_8), output);
             case "tools" -> output.println(ClassicAiTools.list());
@@ -47,6 +47,17 @@ public final class ClassicAiCli {
             }
             default -> throw new IllegalArgumentException("未知命令");
         }
+    }
+
+    // Windows PowerShell/native Java command-line code pages may replace Chinese characters
+    // with '?'. ASCII Base64 preserves the UTF-8 path without exposing or encoding any token.
+    static Path connectionPath(String option,String value) throws IOException {
+        if (option.equals("--connection")) return Path.of(value);
+        if (!option.equals("--connection-base64") || value.length() > 32768) throw new IOException("Invalid connection argument");
+        try {
+            byte[] bytes=Base64.getUrlDecoder().decode(value);
+            return Path.of(StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString());
+        } catch(IllegalArgumentException | java.nio.charset.CharacterCodingException e) { throw new IOException("Invalid UTF-8 connection argument",e); }
     }
 
     JsonElement call(String name, JsonObject args) throws IOException, InterruptedException {

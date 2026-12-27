@@ -29,7 +29,7 @@ public final class ClassicAiInstaller {
         this.skill = home.resolve(".agents/skills/wepush-classic");
         this.config = codexHome.resolve("config.toml");
         this.java = java;
-        this.arguments = List.of("-Djava.awt.headless=true", "-cp", classpath, MAIN_CLASS, "--connection", connection.toString());
+        this.arguments = List.of("-Djava.awt.headless=true", "-cp", classpath, MAIN_CLASS, "--connection-base64", Base64.getUrlEncoder().withoutPadding().encodeToString(connection.toString().getBytes(StandardCharsets.UTF_8)));
     }
 
     public Path skillPath() { return skill; }
