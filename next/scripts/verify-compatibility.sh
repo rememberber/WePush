@@ -5,6 +5,23 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 next_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 cd "$next_root"
 
+# The signed plugin manifest and factory descriptor must carry the same version.
+# Check before Maven so a missed version bump fails ordinary CI, not just release.
+project_version=$(awk 'match($0, /<version>[^<]+<\/version>/) { print substr($0, RSTART + 9, RLENGTH - 19); exit }' pom.xml)
+factory=plugins/provider-carrier-common/src/main/java/com/fangxuele/wepush/next/plugin/carriersms/CarrierSmsProviderFactory.java
+if [[ -z "$project_version" ]] || ! grep -Fq "public static final String VERSION = \"$project_version\";" "$factory"; then
+  echo "Carrier SMS factory version must match the Next project version: $project_version" >&2
+  exit 1
+fi
+for protocol in cmpp smgp sgip smpp; do
+  props="plugins/provider-$protocol/src/main/resources/plugin.properties"
+  if ! grep -Fxq "plugin.version=$project_version" "$props"; then
+    echo "Carrier plugin manifest version mismatch: $props" >&2
+    exit 1
+  fi
+done
+echo "Carrier plugin descriptor and manifest versions are aligned: $project_version"
+
 hash_stream() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum | awk '{print $1}'
