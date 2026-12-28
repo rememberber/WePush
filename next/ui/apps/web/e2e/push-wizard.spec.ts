@@ -6,7 +6,7 @@ const common = { workspaceId, createdAt: timestamp, updatedAt: timestamp, versio
 const provider = { providerId: "smtp", displayName: "SMTP 邮件", implementationVersion: "1.0.0", capabilities: ["dry_run"], maximumConcurrency: 16,
   links: { accountSchema: "/api/v1/schemas/account", messageSchema: "/api/v1/schemas/message", recipientSchema: "/api/v1/schemas/recipient" } };
 
-async function fixture(page: Page, dryPass = true, twoWorkspaces = false) {
+async function fixture(page: Page, dryPass = true, twoWorkspaces = false, beforeRecipientSchema?: () => Promise<void>) {
   const schedules: Record<string, unknown>[] = [];
   const accounts: Record<string, unknown>[] = [], messages: Record<string, unknown>[] = [], audiences: Record<string, unknown>[] = [], jobs: Record<string, unknown>[] = [];
   const calls: Array<{ path: string; body: Record<string, unknown>; key?: string }> = [];
@@ -28,7 +28,7 @@ async function fixture(page: Page, dryPass = true, twoWorkspaces = false) {
     else if (path.endsWith("/overview")) response = { activeRuns: 0, totalRuns: 0, succeededRuns: 0, problemRuns: 0, active: [], recent: [], trend: [] };
     else if (path.endsWith("/schemas/account")) response = { type: "object", properties: { host: { type: "string", title: "服务器", default: "localhost" } }, required: ["host"] };
     else if (path.endsWith("/schemas/message")) response = { type: "object", properties: { subject: { type: "string", title: "主题", default: "测试消息" } }, required: ["subject"] };
-    else if (path.endsWith("/schemas/recipient")) response = { type: "object", properties: { email: { type: "string", format: "email" }, name: { type: "string" } }, required: ["email"], additionalProperties: true };
+    else if (path.endsWith("/schemas/recipient")) { await beforeRecipientSchema?.(); response = { type: "object", properties: { email: { type: "string", format: "email" }, name: { type: "string" } }, required: ["email"], additionalProperties: true }; }
     else if (path.endsWith("/accounts")) {
       if (method === "POST") { response = { ...common, ...body, id: "account_test" }; accounts.push(response as Record<string, unknown>); if (loseAccountResponse) { loseAccountResponse = false; await route.abort("failed"); return; } }
       else response = pageOf(accounts);
@@ -174,7 +174,11 @@ test("an account save with a lost response reloads the resource instead of creat
 });
 
 test("CSV file maps source columns, shows sample variable substitution and saves exactly validated recipients", async ({ page }) => {
-  const mock = await fixture(page);
+  let releaseSchema!: () => void;
+  let schemaRequested!: () => void;
+  const schemaGate = new Promise<void>(resolve => { releaseSchema = resolve; });
+  const schemaStarted = new Promise<void>(resolve => { schemaRequested = resolve; });
+  const mock = await fixture(page, true, false, async () => { schemaRequested(); await schemaGate; });
   await page.goto("/");
   await expect(page.getByText("Service 已连接")).toBeVisible();
   await page.getByRole("navigation", {name:"主导航"}).getByRole("button", {name:"新建推送", exact:true}).click();
@@ -186,7 +190,11 @@ test("CSV file maps source columns, shows sample variable substitution and saves
   await page.getByLabel("示例变量 name").fill("示例用户");
   await expect(page.locator(".template-preview pre")).toContainText("你好 示例用户");
   await page.getByRole("button",{name:"保存消息并继续"}).click();
-  await page.getByLabel("导入 CSV / TSV / TXT 文件").setInputFiles({name:"fixture.csv",mimeType:"text/csv",buffer:Buffer.from('Email,Title\r\n"one@example.invalid","甲,同学"\r\n"two@example.invalid","乙"')});
+  const csvInput = page.getByLabel("导入 CSV / TSV / TXT 文件");
+  await schemaStarted;
+  try { await expect(csvInput).toHaveCount(0); } finally { releaseSchema(); }
+  await expect(csvInput).toBeEnabled();
+  await csvInput.setInputFiles({name:"fixture.csv",mimeType:"text/csv",buffer:Buffer.from('Email,Title\r\n"one@example.invalid","甲,同学"\r\n"two@example.invalid","乙"')});
   await expect(page.getByLabel("名单列名")).toHaveValue("Email, Title");
   await page.getByLabel("名单列名").fill("email, name");
   await expect(page.getByText("有效名单")).toContainText("2");
