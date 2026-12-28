@@ -10,6 +10,8 @@ package com.fangxuele.tool.push.util;
  */
 public class ConfigUtil extends ConfigBaseUtil {
 
+    private static final boolean DEFAULT_AUTO_CHECK_UPDATE = true;
+    private static final boolean DEFAULT_AUTO_DOWNLOAD_UPDATE = true;
     private static ConfigUtil configUtil = new ConfigUtil();
 
     public static ConfigUtil getInstance() {
@@ -53,7 +55,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public boolean isAutoCheckUpdate() {
-        return setting.getBool("autoCheckUpdate", "setting.normal", true);
+        return setting.getBool("autoCheckUpdate", "setting.normal", DEFAULT_AUTO_CHECK_UPDATE);
     }
 
     public boolean isAiIntegrationEnabled() {
@@ -69,7 +71,7 @@ public class ConfigUtil extends ConfigBaseUtil {
     }
 
     public boolean isAutoDownloadUpdate() {
-        return setting.getBool("autoDownloadUpdate", "setting.normal", true);
+        return setting.getBool("autoDownloadUpdate", "setting.normal", DEFAULT_AUTO_DOWNLOAD_UPDATE);
     }
 
     public void setAutoDownloadUpdate(boolean autoDownloadUpdate) {
