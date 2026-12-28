@@ -1,96 +1,89 @@
 # WePush Next
 
-WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以按需拥有重复代码，彼此不建立共享业务源码依赖；Next 复用 Classic 品牌静态素材。
+[![Next 1.8.0](https://img.shields.io/badge/Next-1.8.0-green.svg)](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)
+[![MIT License](https://img.shields.io/github/license/rememberber/WePush.svg)](../LICENSE.txt)
 
-> 产品定位：WePush Next 是开源、可下载、可安装、由用户自行部署和运维的消息推送产品。项目不建设官方公共 SaaS、注册计费订阅、公共租户平台或云 KMS/Secret Manager 集成。正式范围和分版本计划见[《产品目标、边界与路线图》](docs/product-scope-and-roadmap.md)。
+> 当前版本：`1.8.0`（稳定发行）。WePush Next 是可下载、可安装、由用户自行部署和运维的消息推送产品，与 Classic 完全独立；它不会覆盖 Classic 的安装或数据。
 
-> 当前版本：`1.8.0`（稳定发行）。[下载 `next-v1.8.0`](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.8.0.md`](docs/releases/1.8.0.md)。
+轻量 Tauri Desktop 与 WebUI 共用 React 前端，Java 25 Service/Agent 负责消息任务、调度、运行控制与数据治理。个人可以本机便携运行，团队可以独立自建或集成 API/SDK。项目不建设承载用户数据的官方公共 SaaS、注册计费订阅或云 KMS；使用自己的渠道账户和额度。
 
-第一次下载和使用请从[《WePush Next 对外使用指南》](docs/user-guide.md)开始。渠道账号、模板、Recipient、SecretRef、限流和错误语义见[《内置 Provider 指南》](docs/provider-guide.md)，渠道与旧版迁移范围见[Classic/Next 兼容矩阵](docs/classic-next-channel-matrix.md)，受理、送达与异常处理见[生产可靠性指南](docs/production-reliability.md)。
+![Next 1.8.0 总览：合成运行趋势、连接状态和近期工作](docs/screenshots/1.8.0/overview-dark.png)
 
-`1.5.0` 聚焦渠道补齐、可靠性、容器部署、AI 助手工作流及工程质量，并优化便携式和系统后端独立启停体验。`1.4.0` 新增新建推送向导、可视化复杂表单、Excel/粘贴导入、Classic 安全迁移以及便携后端和 Workspace/Token 管理；延续 `1.3.3` 的 Desktop 自动检查与安全更新、Web 可选 Service 检查和 macOS 窗口拖拽修复；继续沿用 `1.3.2` 的依赖安全、统一构建门禁、三平台业务回归与便携式后端关停。继续保留 `1.3.1` 的 Classic 品牌与交互优化、`1.3.0` 的 Desktop 便携式后端和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
-
-## 1.8.0：任务可靠性与桌面连接
-
-- 运行中心修复终态 SSE 重连风暴、分页覆盖和过期请求；只读或断开连接时暂停写入，切换身份/工作区隔离数据。已提交的重试可安全幂等恢复；Dry Run 的后端重试保持模拟模式，未知结果先核验。
-- Tauri Full/Lite 支持命名连接配置（本机、远程 HTTPS），独立绑定凭证；本机启动、停止、备份和更新与远程 Service 生命周期隔离。
-- 总览优先指标与近期 Run，安全演练可折叠；紧凑资源列表、真实 OpenAPI 搜索和只读调试、设置分类。
-- 向导保留会话内草稿、模板与 CSV 预览；新建调度默认停用，明确时区和下次执行预览。增加规模化合成 Dry Run、恢复和原生发行门禁。
-
-详见 [1.8.0 发行说明](docs/releases/1.8.0.md) 与[桌面连接指南](docs/desktop-connections.md)。
-
-## 1.7.4：默认自动检查与静默下载
-
-Tauri Full/Lite 默认开启自动检查与静默校验下载，已关闭的选项保持不变，安装仍需明确确认。
-
-### 延续 1.7.3 的发行流程提速及 macOS DMG 安装
-
-同一 Git commit 的完整 CI 通过后，直接晋升已通过原生回归的发行物，不再为 master 和标签重复构建；签名校验与三平台测试要求不降低。
-
-macOS Apple Silicon Full/Lite 推荐下载 [Full DMG](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.dmg) / [Lite DMG](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.dmg)，双击并将应用拖入 Applications。ZIP 保留为签名自动更新和备用手动安装格式；其他平台不变。无 Apple Developer ID/公证，遵循系统提示。详见 [1.7.4 发行说明](docs/releases/1.7.4.md)。
-
-## 1.7.1：更新残留静默清理
-
-Desktop 正常启动后及每 24 小时在后台清理过期安装包、下载残片及已确认更新留下的旧程序与临时文件。保护未完成回滚、现有业务数据及用户备份；不联网、不弹窗、不提权。详见 [1.7.1 发行说明](docs/releases/1.7.1.md)。
-
-## 1.7.0：Tauri 桌面客户端
-
-- Tauri 2 / Rust / 系统 WebView 取代默认 Electron 桌面壳，共用 React 界面与 Java 25 Service；Classic 不受影响。
-- Full 内置便携后端与 Java，Lite 仅包含客户端，可连接已运行的本地 Service 或选取独立解压的后端。
-- 更新包使用独立名称和版型识别，签名校验后才允许确认安装；从 Electron 首次迁移需手动安装并显式恢复离线备份，Token 重新授权。
-- Tauri 需要 Windows WebView2 或 Linux WebKitGTK 4.1；macOS 使用系统 WKWebView。AI 安装需要本机 Node.js 24+；正常桌面推送无需额外 Node。
-- [迁移、构建、验证指南](docs/tauri-migration.md) · [1.7.0 版本说明](docs/releases/1.7.0.md)。
-
-## P3 能力随 1.7.0 交付
-
-原 1.6.0 候选未单独发行，以下能力随 1.7.0 一同交付：
-
-- 阿里云国内短信的官方只读回执核验（新增 V18 附加数据库表）；受理不等于送达，缺少可信证据仍为 UNKNOWN。
-- 生产长稳演练与聚合告警：提供 1h/24h 隔离运行方式，实际时长及测试结果必须单独记录。
-- 四个新增渠道的兼容 Classic 迁移、简单变量预览、默认停用任务与明确时区的日/周调度迁移。
-- 固定官方 Ed25519 信任锚、发行签名清单与 GitHub 构建来源证明；新更新器验签失败就拒绝下载或安装。
-- 三分钟安全演练、场景模板、脱敏诊断和自愿反馈入口。
-
-[P3 验收清单](docs/p3-acceptance.md) · [三分钟上手](docs/quickstart-3min.md) · [长稳与监控手册](docs/stability-runbook.md) · [发行与更新安全](docs/release-security.md)。正式发行以 GitHub Release 及签名清单为准。
-
-## 快速体验：个人或团队
-
-- **个人 Desktop**：Full 内置便携后端；Lite 连接现有本机或远程 HTTPS Service。先核对连接，打开六步推送向导，先模拟测试再决定是否正式发送。
-- **本地服务器**：下载完整 Service 包（内置 Java 25）安装，关闭 Desktop 后仍可持续调度。
-- **Docker / Kubernetes**：采用固定版本的公开镜像 `ghcr.io/rememberber/wepush-next-service:1.8.0` 与 `ghcr.io/rememberber/wepush-next-agent:1.8.0`（Linux amd64/arm64），详见[容器部署指南](docs/deployment-and-operations.md)。
-- **已有 Classic**：先保存完整数据副本，使用 [Classic 迁移](docs/classic-migration.md) 预览；不要把旧数据库直接覆盖到 Next。
+[三分钟上手](docs/quickstart-3min.md) · [完整用户指南](docs/user-guide.md) · [渠道配置指南](docs/provider-guide.md) · [Classic/Next 兼容矩阵](docs/classic-next-channel-matrix.md) · [1.8.0 发行说明](docs/releases/1.8.0.md)
 
 ## 下载与安装
 
-正式发行物统一位于 [`next-v1.8.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)：
+| 本机系统 | Full（内置 Java 25 和便携后端） | Lite（纯客户端，使用独立 Service） |
+| --- | --- | --- |
+| macOS Apple Silicon | [DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.zip) | [DMG](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.zip) |
+| Windows x64 | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-windows-x64.zip) | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-windows-x64.zip) |
+| Linux x64 | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-linux-x64.tar.gz) | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-linux-x64.tar.gz) |
 
-| 使用方式 | 选择的发行物 |
+macOS 双击已核验 DMG，将 WePush Next.app 拖入 Applications；Windows/Linux 解压完整目录后运行。Windows 需要 WebView2 Runtime，Linux 需要 WebKitGTK 4.1 与 GTK 3。macOS Intel 和 Linux ARM64 目前没有正式原生 Desktop 包；可连接自建 WebUI，或选用兼容 Java 25 的独立后端。Full 不另装 Java，普通桌面推送不需要 Node.js；仅 AI 助手接入需要 Node.js 24+。
+
+所有发行物统一位于 [next-v1.8.0 正式 Release](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)。**先验证固定 Ed25519 公钥的签名元数据，再核对同一官方清单和目标文件 SHA-256**；商业 OS 代码签名与发行元数据签名是不同的机制，不应以任意随包公钥替代信任锚。[发行签名、验证命令与来源证明](docs/release-security.md) · [OS 未商业签名说明](UNSIGNED-NOTICE.md)。
+
+### 独立 Service、OCI 和 SDK
+
+| 用途 | 发行物或入口 |
 | --- | --- |
-| 推荐的 Standalone 安装 | 与操作系统、架构匹配的 `wepush-next-1.8.0-<os>-<arch>` 完整包，已包含 Java Runtime |
-| 已有 Java 25+ 或分组件部署 | `wepush-next-1.8.0.tar.gz` 或 `wepush-next-1.8.0.zip` 精简包 |
-| Desktop 便携式使用 / 连接既有 Service | 与操作系统、架构匹配的 `wepush-next-desktop-tauri-1.8.0-<os>-<arch>`（包含便携后端和 Java Runtime） |
-| Desktop Lite | `wepush-next-desktop-tauri-lite-1.8.0-<os>-<arch>`（纯客户端，使用独立后端） |
-| Java 集成 | `wepush-next-java-sdk-1.8.0.zip` |
-| 运营商短信 Agent 插件 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.8.0.zip` 及 `wepush-provider-trusted-key-1.8.0.env` |
+| Standalone 完整包（含 Java 25） | [Linux x64](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-1.8.0-linux-x64.tar.gz) · [macOS arm64](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-1.8.0-macos-arm64.zip) · [Windows x64](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-1.8.0-windows-x64.zip) |
+| 已有 Java 25+ 或分组件部署 | [精简 TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-1.8.0.tar.gz) · [精简 ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-1.8.0.zip) |
+| Docker / Kubernetes（Linux amd64/arm64） | `ghcr.io/rememberber/wepush-next-service:1.8.0` · `ghcr.io/rememberber/wepush-next-agent:1.8.0` · [部署指南](docs/deployment-and-operations.md) |
+| Java 集成 | [Remote/Embedded Java SDK](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-java-sdk-1.8.0.zip) |
+| 运营商协议短信 Agent 扩展 | 同版 Release 的 `wepush-provider-{cmpp,smgp,sgip,smpp}-1.8.0.zip`、`wepush-provider-trusted-key-1.8.0.env` 及旁路 SHA-256；依照[部署指南](docs/deployment-and-operations.md)验签安装 |
 
-下载后先验证 [发行签名元数据](docs/release-security.md) 与 `SHA256SUMS`。安装运营商插件时，还必须校验信任公钥文件及各插件的旁路 `.sha256`；不要从插件 ZIP 或第三方页面获取替代公钥。完整资产说明和升级步骤见 [`1.8.0` Release Notes](docs/releases/1.8.0.md)。
+独立 Service 适合需要退出 Desktop 后仍持续执行的场景。便携后端随桌面正常退出而安全停止，不会停止外部或远程 Service。该项目只提供自建软件，不代管用户业务。
 
-完整包解压后执行统一 Standalone 安装入口：
+## 三分钟安全体验
 
-```bash
-# Linux / macOS
-sudo ./install/install.sh
-```
+1. Full 开启「本机 WePush Next Service → 启动便携式后端」；Lite 连接本机或可信远程 HTTPS Service。等待 **Service 已连接**。
+2. 总览展开「三分钟安全演练」，选系统告警或订单通知，预览合成模板及两条受众，点击「创建示例并仅演练」。本工作区需 Operator/Admin 权限。
+3. 在运行中心核对 Dry Run 成功 2/2。示例地址为保留的 `example.invalid`，不需要真实渠道账号，不建立调度，不外发消息。正式发送须使用独立真实资源并明确确认。
 
-```powershell
-# Windows 管理员 PowerShell
-Set-ExecutionPolicy -Scope Process Bypass
-& .\install\install.ps1
-```
+![三分钟安全演练的示例模板及合成数据（未执行任何写入）](docs/screenshots/1.8.0/practice-dark.png)
 
-安装完成前会检查 Service Readiness、Flyway 数据库版本和本地 Provider Dry Run。需要便携运行或已有 Java 25+ 时，可选择精简包；分组件部署仍可直接使用 `install/<os>/install.* service|agent|all`。
+<details>
+<summary>向导与运行中心截图</summary>
 
-对于希望容器化自建的用户，提供指定版本的 Service/Agent 镜像、Compose 快速部署及 Kubernetes 模板，见[部署与运维](docs/deployment-and-operations.md)。
+![Next 六步推送向导](docs/screenshots/1.8.0/wizard-dark.png)
+![Next Dry Run 明细与状态筛选](docs/screenshots/1.8.0/run-results-dark.png)
+
+</details>
+
+截图源自精确 1.8.0 发布版本的 WebUI，采用模拟 Service API，不访问任何真实渠道；桌面共用同一前端。[截图来源与复现](../docs/readme-screenshots.md)。
+
+经典客户端的数据不会自动迁移。若已有 Classic 本机资源，请先备份并通过[Classic 迁移助手](docs/classic-migration.md)预览，同名及不兼容项明确跳过，默认停用迁入账号和任务。
+
+## 当前能力与架构
+
+- **配置与业务：**14 个内置 Provider（HTTP、SMTP、飞书/钉钉/企微机器人、阿里云/金山云/腾讯云/华为云短信、微信公众号、小程序、企业微信应用、极光推送/短信）；CMPP/SMGP/SGIP/SMPP 独立签名插件。渠道参数与兼容边界以当前 Schema 和[Provider 指南](docs/provider-guide.md)为准。
+- **六步向导与治理：**账号、消息、变量及受众预览，文件或粘贴导入，会话内草稿；Workspace 与 Token 角色、分页、内容修订和审计；调度默认停用，核对时区与下次执行后启用。
+- **运行可靠性：**终态 SSE 停止重连、断流有界退避及 Last-Event-ID 回放；已加载分页保留。明确失败或未发送的正式任务项经确认才重试，UNKNOWN 只核验；兼容旧服务时从 Job 重新发起 Dry Run，避免误触正式投递。受理不等于送达，阿里云国内短信提供受限只读回执核对。
+- **桌面安全多连接：**Full/Lite 按本机或独立远程 HTTPS 源保存凭证，切换身份隔离会话；连接远程 Service 不会授予本机生命周期操作。可搜索 OpenAPI 实际契约与只读调试。
+- **可自建及扩展：**纯 Java Core/API 与 Provider SPI；SQLite/PostgreSQL/Flyway、Agent Lease/Fencing、安全 Secret Envelope、脱敏诊断、持久 Artifact、远端执行及 API/SDK 集成。详见[稳定性手册](docs/stability-runbook.md)。
+
+| 组件 | 主要职责 |
+| --- | --- |
+| [Core / Engine](core/) · [Provider SPI](providers/) | 纯 Java 执行内核、并发/重试/运行状态与消息渠道扩展；Core 不直接暴露网络 API |
+| [Service](service/) | 配置、调度、执行 API、Secret、Artifact、审计、WebUI 与 Agent 控制面，可内嵌 Engine |
+| [Agent](agent/) | 远程 Lease、相同 Core Engine 执行、事件与结果回传 |
+| [Remote Java SDK](sdk/sdk-java/) · [Embedded Java SDK](sdk/embedded-java/) | 通过公开 Service API 集成，或在业务 JVM 中直接运行 Engine |
+| [WebUI](ui/apps/web/) · [共享前端](ui/) | React/Vite/TypeScript 界面、Schema 渲染和 API 客户端 |
+| [Tauri Desktop](ui/apps/desktop-tauri/) | 默认桌面外壳，Rust + 系统 WebView、安全 Keyring、Full/Lite 独立签名更新；[Electron 源码](ui/apps/desktop/)仅保留历史回退/回归 |
+
+常用调用方式：WebUI / Desktop / Remote SDK → Service → 内嵌 Core，或 Service → Agent → Core → Provider；Embedded SDK 直接在业务进程内运行，无需 Service。
+
+[产品目标与边界](docs/product-scope-and-roadmap.md) · [架构概要](docs/architecture-and-high-level-design.md) · [详细设计](docs/detailed-design.md) · [ADR](docs/adr/) · [实现状态](docs/implementation-status.md)
+
+## 版本更新、安全与兼容性
+
+- 当前 1.8.0 延续 V18 数据库和 Java 25 基线。Tauri Full/Lite 默认开启自动检查和静默签名下载，已有关闭选择保持生效；安装仍须明确确认，同版型签名 ZIP 更新，不自动停机或升级远程 Service。
+- 老 Electron 与 Tauri 安装目录和凭据独立，首次跨壳升级必须[手动迁移、离线备份验证及重新认证](docs/tauri-migration.md)，不能由 Electron 更新器直接切换到 Tauri。
+- 更新助手安全替换、就绪确认及失败回滚，并静默清理已明确完成及到期的更新残留，不擅自清理业务数据与备份。独立 Web/Service 仅可选提示版本，服务器由管理员升级。
+- 1.8.0 相同提交的 CI 构建晋升后发布；完整原生三平台门禁 16/16，正式发行 4/4，30 项附件及签名清单通过验证。本机 100,000 条持久化合成 Dry Run 零真实发送；真实厂商投递、物理休眠和 1h/24h 长稳仍需相应环境验证。
+
+[版本发行与验收](docs/releases/1.8.0.md) · [1.x 兼容性策略](docs/compatibility-policy.md) · [升级回滚与备份](docs/upgrade-guide.md) · [发行安全](docs/release-security.md) · [变更记录](CHANGELOG.md) · [全部历史发行说明](docs/releases/)。1.6.0 为候选版本，P3 回执、迁移、可靠性和签名能力随 1.7.0 首次正式交付。自 1.7.0 默认 Tauri，自 1.7.1 清理更新残留，1.7.2 起 macOS 提供 DMG，1.7.3 起晋升同一 CI 产物，1.7.4 起默认自动检查与下载。
 
 ## AI 助手接入（MCP / Skill）
 
@@ -109,7 +102,7 @@ node ./wepush-ai.mjs install --target codex --url http://127.0.0.1:18990 --works
 
 完整工具列表、权限要求、其他客户端配置及排错见[《AI 助手接入指南》](docs/ai-integration.md)。Classic 的入口与执行范围见[《Classic 接入指南》](../docs/classic-ai-integration.md)。
 
-## 验证 Java 工程
+## 开发与本机验证（源码）
 
 ```bash
 cd next
@@ -120,11 +113,12 @@ cd next
 
 ## Desktop 首次启动（便携式后端）
 
-个人电脑建议使用 Desktop 发行包内的便携式后端：打开应用，在首页点击 **启动便携式后端**，等待连接成功，再配置 Provider、消息和受众。不需要管理员权限，也不会注册系统服务。
+个人电脑建议使用 Desktop Full 发行包内的便携式后端：打开应用，在首页点击 **启动便携式后端**，等待连接成功，再配置 Provider、消息和受众。不需要管理员权限，也不会注册系统服务。
 
-- 如果 Desktop 没有内置后端，从官方发行页下载与系统、CPU 架构和 Desktop 版本相匹配的完整后端包（包含 lib/wepush-next-service.jar 与 runtime/bin/java 或 java.exe），解压后在首页点击 **选择已解压后端包**。精简包需要本机 Java 25+。
+- Lite 不内置后端：连接已有本机 Service，或在「设置 → 连接与身份」添加可信远程 HTTPS 源。若选择独立解压的后端，请下载匹配系统和架构的完整后端包（包含 lib/wepush-next-service.jar 与 runtime/bin/java 或 java.exe），解压后点击 **选择已解压后端包**。精简包需要本机 Java 25+。
 - 便携式后端只监听本机回环地址（127.0.0.1:18990），使用 Desktop 用户数据目录下独立的 portable-service 数据库、密钥和日志。不会读取系统 Service 的配置或数据库。请保留该目录，不要将它与系统 Service 的数据混用。
 - 在设置的本机 Service 面板，同一便携式后端按钮可启动或安全停止后端，显示实时运行状态；系统服务的启停入口独立。Desktop 退出时会停止自己启动的后端；需要无人值守调度、退出 Desktop 后持续运行，请选用正式系统服务安装方式。如果已安装系统服务，Desktop 优先使用系统服务，不同时启动便携式实例。
+- 仅本机配置提供本机 Service 的启停和维护；远程配置的请求通过 native Broker 按源隔离凭据，不会停止、升级或备份远程 Service。[连接与凭据指南](docs/desktop-connections.md)说明 HTTPS 证书与直连限制。
 - 本机端口被其他程序占用时不会自动终止其他进程。若已手工启动 Service，使用 **重新连接**；若启动失败，查看 **最近日志** 与 **诊断**。
 
 ## 启动 Service
@@ -227,29 +221,10 @@ try (var engine = WePushEngine.builder()
 }
 ```
 
-从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.5.0` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
+从源码安装、依赖声明和完整示例见 [`sdk/README.md`](sdk/README.md) 与 [`sdk/embedded-java/README.md`](sdk/embedded-java/README.md)。`1.8.0` 发行包和独立 Java SDK 附件同时提供 Remote SDK、Embedded SDK、HTTP Provider 与标准渠道 Provider；CMPP、SMGP、SGIP、SMPP 则作为独立签名 Agent 插件发布，不进入 Embedded SDK 的默认依赖。
 
-## `1.5.0` 已交付基线
+## 更多文档
 
-- Desktop 首次提供自动检查、可选后台下载、SHA-256 校验、用户确认安装、旧程序备份和启动失败恢复；macOS 原生拖拽区域修复。Web 可选 Service 自动检查。
-
-- 依赖安全修复、高危/严重审计、三平台共享 Java Runtime 与原生业务回归门禁；Desktop 自有便携后端私有控制通道安全关停。
-
-- Desktop/Web 统一 Classic Logo、favicon 和系统应用图标；支持快捷搜索、导航历史、改进的主题、紧凑布局、运行趋势图和动态表单。便携式 Service 提供同一套 WebUI。
-
-- Core API、Provider SPI、虚拟线程 Engine，以及 HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云/金山云/腾讯云/华为云短信、微信公众号、小程序、企业微信应用消息及极光推送/短信 Provider；CMPP、SMGP、SGIP、SMPP 以四个独立签名插件交付。
-- Agent Protocol、Protobuf/gRPC 双向控制流、Sequence/Fencing Runtime、持久 Journal、加密 Secret Envelope、远端 Core 执行适配与常驻 Agent 包。
-- Service 分层、SQLite/PostgreSQL/Flyway、Workspace 资源治理、跨 Run 账号认证熔断、资源编辑/不可变修订/分页、流式 Audience Import、正式发送确认、关联重发、真实总览、Agent 注册/心跳/持久 Lease、信封加密 Secret Store、Result/Command/Artifact 持久化、SSE，以及可切换的内嵌/远端执行器。
-- PostgreSQL `LISTEN/NOTIFY` 低延迟唤醒、结构化脱敏诊断包、手动及显式启用的自动版本检查、Nginx/Traefik/Kubernetes 自建模板，以及 Agent Presigned Multipart Artifact（最大 5 TiB）。
-- 相互独立的 Remote Java SDK、Embedded Java SDK 和 TypeScript API Client。
-- React WebUI、亮色/暗色/跟随系统主题、低分辨率和键盘可访问性、动态 Provider/SecretRef Schema、渠道消息示例、资源生命周期、CSV/TXT 导入、Dry Run/正式确认/结果/失败重发闭环、真实 Workspace 和运行总览、动态 API 文档、Electron 安全外壳和共享前端 packages。
-- Codex MCP / Skill 接入：Desktop 一键安装，WebUI 与发行包提供 `wepush-ai.mjs`；正式发送仍走既有确认令牌和 Workspace 权限。
-- Java 25 构建与运行基线；完整包内置 Java 25 运行时，精简包和 Java SDK 需要系统 Java 25+。
-- 一体化 Standalone/离线 Windows 安装、含 Java Runtime 完整包、正式备份恢复、升级健康门与自动回退；Desktop 提供本机 Service 运维、系统安全 Token 存储和签名插件 Stage/Activate/Rollback。
-- 架构、单元、契约、浏览器 E2E、Desktop 冒烟、三平台安装/恢复/失败升级以及定时长稳矩阵。
-
-产品范围和迭代优先级以 [`docs/product-scope-and-roadmap.md`](docs/product-scope-and-roadmap.md) 为准；模块边界和实现细节以 [`docs/architecture-and-high-level-design.md`](docs/architecture-and-high-level-design.md)、[`docs/detailed-design.md`](docs/detailed-design.md)、[`docs/implementation-status.md`](docs/implementation-status.md)、[`docs/deployment-and-operations.md`](docs/deployment-and-operations.md) 及 [`docs/adr/`](docs/adr/) 为准。
-
-### 版本更新
-
-Tauri Desktop 与内置便携后端默认开启自动检查、后台校验下载，在「设置 → 版本更新」可随时关闭，安装仍需明确确认；独立 Web/Service 支持可选自动版本检查与管理员安全升级。详见[升级与回滚指南](docs/upgrade-guide.md)。
+- [部署与运维](docs/deployment-and-operations.md)：完整安装、Standalone/Server/HA、Agent Enrollment、插件 Stage/Activate/Rollback、容器方案、数据库与恢复。
+- [生产可靠性与回执](docs/production-reliability.md) · [Classic 迁移](docs/classic-migration.md) · [Workspace 与 Token 管理](docs/workspace-and-token-management.md)。
+- [安全漏洞私下报告](SECURITY.md) · [第三方组件说明](THIRD-PARTY-NOTICES.md) · [MIT License](../LICENSE.txt)。

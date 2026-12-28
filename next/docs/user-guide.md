@@ -4,7 +4,7 @@ WePush Next 是由用户自行下载、安装、部署和运维的开源产品�
 
 本文面向第一次下载和使用 WePush Next 的用户，适用于 `1.8.0` 稳定自部署版。
 
-> `1.8.0` 提供明确的 1.x API、配置、数据库和 Agent 协议兼容承诺。Desktop 与发行包未使用商业代码签名；请只从项目 GitHub Release 下载，并在运行前校验 `SHA256SUMS`。详见[《兼容性策略》](compatibility-policy.md)和 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。
+> `1.8.0` 提供明确的 1.x API、配置、数据库和 Agent 协议兼容承诺。Desktop 与发行包未使用商业代码签名；请只从项目 GitHub Release 下载，并在运行前按[发行安全指南](release-security.md)验证固定公钥签名及清单，再核对 SHA-256。详见[《兼容性策略》](compatibility-policy.md)和 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。
 
 ## 1. 先选择需要的组件
 
@@ -20,9 +20,9 @@ WePush Next 由多个可以独立使用的组件组成：
 | Embedded Java SDK | 在 Java 应用进程内直接装配 Engine 和 Provider，不需要 Service | 按需，`1.8.0` 附件已包含 |
 | Core / Engine | Service 与 Agent 内部的执行引擎 | 不需要单独安装 |
 
-发行包的统一脚本负责安装 Standalone Service；Desktop UI 随包提供便携式 Service 与 Java Runtime（独立子进程），也可以管理已安装的系统 Service。
+发行包的统一脚本负责安装 Standalone Service；Desktop Full 随包提供便携式 Service 与 Java Runtime（独立子进程）；Lite 不含后端，可连接已有本机或远程 HTTPS Service。
 
-Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟的桌面批量推送能力；Next 当前内置 HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云短信、微信公众号、小程序和企业微信应用消息。两者可以并行安装和使用，不自动共享数据；需要转移旧资源时使用 Classic 迁移助手，并先备份来源。
+Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟的桌面批量推送能力；Next 当前有 14 个内置 Provider（HTTP、SMTP Email、飞书/钉钉/企微机器人、阿里云/金山云/腾讯云/华为云短信、微信公众号、小程序、企业微信应用、极光短信和极光推送）以及 4 个可选运营商签名插件。两者可以并行安装和使用，不自动共享数据；需要转移旧资源时使用 Classic 迁移助手，并先备份来源。
 
 ## 2. 下载与系统要求
 
@@ -43,7 +43,8 @@ Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟�
 | `wepush-next-java-sdk-1.8.0.zip` | Remote Java SDK、Embedded Java SDK 及其 POM/JAR 依赖闭包 |
 | `wepush-provider-{cmpp,smgp,sgip,smpp}-1.8.0.zip` | 可选运营商短信 Agent 签名插件；各自附带 `.sha256` |
 | `wepush-provider-trusted-key-1.8.0.env` | 官方插件签名 Key ID/公钥的 Agent 环境配置；附带 `.sha256` 并列入统一 `SHA256SUMS` |
-| `SHA256SUMS` | 全部附件的 SHA-256 |
+| `release-metadata.json` 与 `release-metadata.json.sig` | 绑定标签、Git 提交和清单的 Ed25519 签名元数据 |
+| `SHA256SUMS` | 已绑定签名的发行附件摘要清单 |
 | `wepush-next-1.8.0-sbom.cdx.json` | CycloneDX SBOM |
 
 完整包运行 Service/Agent 不要求预装 Java。精简包、从源码构建和任一种 Java SDK 需要 Java 25 或更高版本：
@@ -52,11 +53,11 @@ Classic 与 Next 是彼此独立的两条产品线。Classic 继续提供成熟�
 java -version
 ```
 
-发行工作流按目标 Runner 架构生成附件；文件名中的 `<arch>` 以 Release 实际列出的 `x64` 或 `arm64` 为准。
+1.8.0 原生完整服务包及 Desktop 资产为 macOS arm64、Windows x64、Linux x64；暂无 macOS Intel 和 Linux ARM64 原生桌面发行。Service/Agent OCI 镜像提供 Linux amd64/arm64；精简包可在兼容的 Java 25+ 环境自部署。
 
 ### 校验下载文件
 
-下载 `SHA256SUMS` 后，计算目标文件的 SHA-256，并与其中同名行比较：
+从[同一官方 Release](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)下载 `release-metadata.json`、`release-metadata.json.sig`、`SHA256SUMS` 和目标安装包。先按[发行安全指南](release-security.md#验证与升级)使用独立可信源码中的固定 Ed25519 公钥验证签名及清单；仅有同源 SHA-256 无法证明发布者身份。验签通过后计算目标文件的 SHA-256，并与其中同名行比较：
 
 Linux：
 
@@ -141,7 +142,7 @@ Lite 不内置后端；可选择已有本机 Service 或添加远程 HTTPS Servi
 
 Tauri Desktop 的 API Token 按连接源通过系统 Keyring 写入操作系统原生安全存储；如果 Linux 桌面没有可用 Keyring，Desktop 会拒绝以弱后端持久化。浏览器 WebUI 默认只写 `sessionStorage`，关闭标签页后即清除，不再使用长期 `localStorage`。
 
-由于发行包没有商业签名，macOS Gatekeeper 或 Windows SmartScreen 可能显示未知开发者/发布者。只有在文件来自项目 Release 且 SHA-256 校验一致时，才使用系统提供的“打开”流程；不要全局关闭系统安全能力。
+由于发行包没有商业签名，macOS Gatekeeper 或 Windows SmartScreen 可能显示未知开发者/发布者。只有在文件来自项目正式 Release、固定公钥签名和 SHA-256 校验均通过时，才使用系统提供的“打开”流程；不要全局关闭系统安全能力。
 
 不想安装 Desktop 时，可以安装或手动启动独立 Service 并使用浏览器 WebUI；如连接同一 Service，两种 UI 共享数据。便携式 Desktop 和系统 Service 默认使用独立数据目录。
 
@@ -150,7 +151,7 @@ Tauri Desktop 的 API Token 按连接源通过系统 Keyring 写入操作系统�
 - 顶部主题选择支持亮色、暗色和跟随系统；选择保存在本地浏览器偏好中，不会上传。
 - 系统管理员可在设置页为当前 Workspace 设置 Agent、活动 Run、总发送并发、Artifact 容量和默认保留期。降低上限不会自动删除资源；超过新上限时，新增操作会给出可诊断拒绝。
 - “生成诊断包”会由 Service 返回结构化脱敏 ZIP；仍应把它视为内部运维资料，不要公开上传。
-- 从 1.3.3 开始 Desktop 提供自动检查与后台下载设置：更早版本用户先手动安装 1.3.3 或更新版本；自 1.7.4 起 Tauri Full/Lite 默认开启每日检查与静默下载，已关闭设置继续生效，随时可在设置中关闭；下载会校验发行签名和 SHA-256，安装须用户确认，先安全关停便携后端，保留旧程序备份并在启动失败时恢复。不发送遥测。
+- 1.3.3 起旧 Electron Desktop 提供自动检查与后台下载设置；旧 Electron 首次升级当前 Tauri 必须手动安装并离线迁移，不支持跨壳自动更新。自 1.7.4 起 Tauri Full/Lite 默认开启每日检查与静默下载，已关闭设置继续生效，随时可在设置中关闭；下载会校验发行签名和 SHA-256，安装须用户确认，先安全关停便携后端，保留旧程序备份并在启动失败时恢复。不发送遥测。
 - Web 也可显式启用每日 Service 版本检查，不会自动重启或修改远程 Service。独立服务器继续使用管理员升级脚本。
 - macOS Desktop 可拖动顶部标题、空白及侧栏品牌区；搜索、主题和导航按钮可正常点击。
 - Account 的认证熔断面板显示跨 Run 认证失败和冷却状态。先修正 Secret/凭据，再由管理员复位；网络失败、限流或 Recipient 错误不会计入认证熔断。
@@ -243,7 +244,7 @@ bob,13100000000,Bob
 
 > 将 `dryRun` 设为 `false` 会真实访问 HTTP 目标。请先使用专用测试端点、小范围受众和服务端幂等机制验证，不要把上面的 `example.com` 示例用于正式运行。
 
-运行结束后进入“运行中心”。PARTIAL 或 FAILED Run 可以选择 FAILED、UNKNOWN、UNSENT 状态并点击失败重发；Service 会显示匹配 Item 数量，再创建带来源 Run ID 的新 Run。重发使用来源 Run 的冻结 Snapshot，不会混入之后编辑的 Message 或 Audience。
+运行结束后进入「运行中心」。终态正式 Run 的明确 FAILED 或 UNSENT 项可点击「重发失败或未发送项」，预览匹配数量，经明确确认后创建带来源 Run ID 的新 Run，沿用来源 Run 冻结的 Snapshot。UNKNOWN 先核对已支持的渠道回执或人工对账，1.8.0 界面不提供直接重发入口。Dry Run 从任务重新发起模拟测试，以免旧 Service 的重试触发正式投递。提交响应不明时先核对运行记录，使用原预览和原幂等请求编号，不重新创建预览盲目重发。
 
 直接调用 API 时同样必须先获取确认上下文：
 
@@ -416,7 +417,7 @@ Service 已开启安全模式。把 Bootstrap Token 或已签发 Token 填入 We
 
 ### 1.8.0：Tauri 多连接与工作流
 
-- Settings → 连接与身份 → 选择本机便携后端（默认），或添加远程 Service 的 HTTPS 源地址（不包含路径、用户名、密码、查询参数）。先测试连接并检查 Service 版本、Workspace 与角色，再切换；凭证按连接源独立保存，远程地址须使用 WebPKI 信任的有效 HTTPS 证书（不接受自签名或私有 CA）。不建议将 Service 裸露公网，应使用可信 HTTPS 反向代理或专网。
+- 设置 → 连接与身份 → 选择本机便携后端（默认），或添加远程 Service 的 HTTPS 源地址（不包含路径、用户名、密码、查询参数）。先测试连接并检查 Service 版本、Workspace 与角色，再切换；凭证按连接源独立保存，远程地址须使用 WebPKI 信任的有效 HTTPS 证书（不接受自签名或私有 CA）。不建议将 Service 裸露公网，应使用可信 HTTPS 反向代理或专网。
 - Full 可以管理本机便携后端；Lite 不内置 Java。远程连接不会启动、停止、升级或恢复独立 Service。桌面签名更新仍是应用自身的更新；独立远程 Service 由管理员升级。
 - 只读身份和断线期间不会显示或允许发送写入。任务中心加载更多保留分页，终态事件流停止重连。
 - 向导中的草稿只在当前已验证身份、连接和 Workspace 的会话内保存；离开页面可返回，切换身份/工作区前需确认丢弃。不会将收件人或凭证写入 Web Storage。新调度默认停用并跳过错过的时段，核对时区和下次执行后才启用。

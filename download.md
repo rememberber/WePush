@@ -1,4 +1,39 @@
-## WePush下载地址(Windows/Mac OS/Linux)  
+# 下载 WePush
+
+仅推荐从项目准确版本的官方 GitHub Release 下载。Classic 与 Next 是独立产品，数据和自动更新通道不共享。
+
+## WePush Classic 5.4.1
+
+[正式 Release](https://github.com/rememberber/WePush/releases/tag/v5.4.1) 提供以下官方安装包：
+
+| 系统 | 推荐首次安装 | 其他官方格式 |
+| --- | --- | --- |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.tar.gz) |
+| macOS Intel | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.tar.gz) |
+| Windows x64 | [EXE](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.exe) | [MSI](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.msi) · [便携 ZIP](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.deb) | [RPM](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64-64.rpm) · [便携 TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.tar.gz) |
+
+完整包内置 Java 25。Mac 应用推荐由已验证 DMG 拖入 Applications。Classic 专用 `classic-update-*.zip` 和签名清单是自动更新资产，不作为普通首装包推荐。手动安装文件可使用 GitHub CLI 验证构建来源，例如：
+
+```bash
+gh attestation verify ./WePush-5.4.1-mac-apple-silicon.dmg --repo rememberber/WePush --signer-workflow rememberber/WePush/.github/workflows/build-installers.yml
+```
+
+[Classic 使用与迁移指南](docs/classic-product-guide.md) · [安全重启更新约定](RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)
+
+## WePush Next 1.8.0
+
+[正式 Release](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0) · [Full / Lite / Service / SDK 详细下载表](next/README.md#下载与安装)
+
+Next 桌面官方原生发行支持 macOS Apple Silicon、Windows x64、Linux x64。Full 内置便携后端和 Java，Lite 连接已有本机或远程 HTTPS Service。Service 和 Agent OCI 镜像提供 Linux amd64、arm64。首次安装前按[发行安全指南](next/docs/release-security.md#验证与升级)验证固定 Ed25519 公钥签名元数据及清单，再校验目标附件的 SHA-256。
+
+## 旧版本与历史记录
+
+[GitHub 全部发行](https://github.com/rememberber/WePush/releases) · [Gitee 历史镜像](https://gitee.com/zhoubochina/WePush/releases)
+
+以下保留的是 2017—2021 年历史自建 HTTP 下载地址，**不是当前安装推荐或可信更新入口**；未验证完整性与当前可用性。应优先使用官方 GitHub Release，不应绕过系统安全提示运行旧资产。仅作历史查阅。
+
+### 旧版自建下载地址（历史存档）
 
 <details>
 <summary>Windows</summary>

@@ -1,14 +1,27 @@
-# Desktop Service connections (Tauri)
+# Desktop Service 连接与凭据（Tauri 1.8.0）
 
-The Full edition initially selects the loopback Service at `http://127.0.0.1:18990`. Lite uses the same local option for a separately installed Service, or can connect to a remote HTTPS Service without installing a local backend.
+Full 默认选择本机回环 Service：`http://127.0.0.1:18990`，可一键管理内置便携后端。Lite 不内置 Java 或 Service，可以连接已独立安装的本机 Service，或者无需本机后端、直接连接可信的远程 HTTPS Service。
 
-1. Open Settings → Service connections. Add the explicit trusted HTTPS origin (host and optional port only, no path, user information, or query). A native prompt displays the canonical origin before trust is established.
-2. Select the new connection, enter its token if authentication is enabled, then choose Verify and switch. The native client reads only system/version and session/workspace metadata before committing the profile switch. Invalid TLS, rejected credentials, an incompatible product/major version, or inaccessible workspace metadata leave the previous active connection in place.
-3. Use the connection's Test connection button to read its Service version and accessible workspaces. Save or replace the current token only after validation; clear a token explicitly to revoke local use of the saved credential (not the server-issued token itself).
-4. Switch back to the local connection to manage the local portable Service, including startup when offline. Remote profiles do not start/stop, maintain, back up or upgrade a remote server. The Desktop updater remains a separate app-local operation.
+## 添加、验证与切换远端
 
-Each remote origin has its own keyring account scoped to the Desktop profile directory. The original local keyring account remains usable for local Service only. The configuration contains non-secret connection names/origins, active ID and OS-vault marker files, never token values. Tokens are read and cached only in native process memory for the active revision. A locked/unavailable vault fails closed; tokens are never copied to browser session/local storage or sent to another origin. Network requests use the native Rust client's rustls/WebPKI certificate verification (publicly trusted CA roots; private/self-signed CA certificates are not supported), with redirects disabled and a fixed API path/header allowlist. The packaged renderer's CSP allows only local assets and native IPC; it cannot fetch remote Services directly.
+1. 打开 **设置 → 连接与身份 → 添加远端连接**，输入连接名称和可信 HTTPS 源站（主机与可选端口，不包含 URL 路径、用户名、密码或查询参数；例如文档占位符 `https://wepush.example.invalid`）。点击「添加并信任源站」，原生确认框会显示规范化源地址，请先核对。
+2. 「选择连接」中选中目标配置，根据需要输入目标源站的 API Token（只写，可留空使用已登记凭据），点击 **验证并切换**。原生客户端只读取系统版本、Session 和 Workspace 元数据来验证。TLS 无效、认证失败、产品或主版本不兼容、工作区不可访问时保持原连接与原凭据。
+3. 当前连接可点击 **测试连接** 查看 Service 版本、可访问工作区。替换凭据时点击「验证并保存 Token」。点击「清除 Token」仅撤除该源站本机保存的凭据，并不撤销服务器颁发的 Token。
+4. 要启停、备份或维护本机便携 Service，先选择本机配置并点击「切换到本机」；即使本机 Service 未启动，也可切回本机。切换连接本身不自动启停后端，远端后端由服务器管理员独立运维。
 
-Switching connection or identity closes previous profile requests and remounts the shared UI to prevent stale workspace/session/draft state from crossing origins. Requests already accepted by a Service may still complete there; verify runs through that original connection before retrying. Native request bodies are bounded to 32 MiB, responses to 64 MiB; SSE streams reconnect periodically with the last event ID. HTTP proxy forwarding is disabled for this broker; configure a directly reachable trusted HTTPS endpoint with a valid certificate. A reverse proxy can expose the Service at the origin root.
+## 安全边界与连接失败
 
-Connection state is stored separately from backend data. Removing an inactive profile clears only its local credential and profile metadata, not remote/server data. Resetting a damaged connection file retains a copy and does not erase OS credentials. Existing Web and legacy Electron flows remain independent.
+- 每个远端源站拥有独立系统 Keyring 凭据；原本机凭据仅用于本机 Service。配置文件只存名称、源地址、活动配置 ID 和系统凭据标记，不保存 Token 值。Token 仅进入活动版本的原生进程内存；安全存储锁定或不可用时拒绝明文保存，不写入浏览器 sessionStorage/localStorage，不发送给另一源站。
+- 原生 Rust 客户端使用 rustls/WebPKI 验证公网受信任 CA，**不支持私有 CA 或自签名证书**，不跟随重定向，限制 API 路径和请求头。Desktop 渲染层只能使用本地资源和原生 IPC，不直接请求远端 Service。
+- 原生网络 Broker 不使用 HTTP 代理，需要可直达、具有有效证书的可信 HTTPS 源站。可使用 HTTPS 反向代理将 Service 暴露在该源站根路径；不建议在公网直接暴露后端。
+- 单次原生请求体上限 32 MiB，响应上限 64 MiB。更大的 CSV 或导出使用同源 WebUI 或服务器工具。活动 SSE 以最后事件 ID 按需重连，终态停止。
+- 切换身份或源站会取消旧配置的请求并重新挂载共享 UI，防止旧工作区、会话与草稿串到新配置。此前 Service 已受理的请求可能仍会完成；遇到不确定提交结果，应切回原连接核对运行，不能盲目重发。
+- 桌面自动更新仅处理本机同版型客户端及其自有便携后端；不停止或升级远端 Service，不访问远端的备份和插件生命周期。独立远端服务升级请阅读[升级与回滚指南](upgrade-guide.md)。
+
+## 移除与恢复
+
+移除不活动的远端配置时，会移除本机配置及其系统凭据，不修改服务器数据。连接配置损坏时先保留其副本，明确重置配置不会清除系统凭据；仍须重新核对可信源站及所需权限。WebUI 与旧 Electron 客户端按其原有独立行为运行，不自动共享 Tauri 新配置。
+
+## 相关文档
+
+[用户指南](user-guide.md) · [部署与运维](deployment-and-operations.md) · [Tauri 迁移](tauri-migration.md)

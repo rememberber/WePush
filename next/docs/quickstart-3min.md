@@ -1,14 +1,16 @@
 # 3 分钟上手：从安装到第一次安全演练
-这是文字教程，所有演练资源使用合成数据，不需要短信、邮件或推送账号，也不会发送真实消息。
+适用于 WePush Next 1.8.0。所有演练资源使用合成数据，不需要短信、邮件或推送账号，也不会发送真实消息。
 
 ## 0:00–0:40 打开应用
-- 下载与你的操作系统、架构匹配的官方 [WePush Next Release](https://github.com/rememberber/WePush/releases)，检查同版本 SHA256SUMS。
-- Desktop 解压后启动，在总览的 **本机 WePush Next Service → 启动便携式后端**（没有安装系统服务时）连接后端。Web 用户连接可信的自建 Service，必要时在设置输入 Workspace API Token。
+- 从 [1.8.0 下载表](../README.md#下载与安装) 选择 Full（首次体验推荐）或 Lite。先按[发行安全指南](release-security.md#验证与升级)核验固定公钥签名及同版清单，再核对附件。macOS 打开 DMG 拖入 Applications；Windows/Linux 解压运行。
+- Full 启动后，在总览的 **本机 WePush Next Service → 启动便携式后端**（没有安装系统服务时）连接后端。Lite 连接已有本机或可信远程 HTTPS Service；Web 用户连接可信的自建 Service，必要时在设置输入 Workspace API Token。
 - 等到顶部连接指示显示 “Service 已连接”。仅查看权限无法执行演练；需要本工作区 Operator 或 Admin。
 
 ## 0:40–1:40 选择一个示例
-总览 → **三分钟安全演练** → 选择“系统告警”或“订单通知”。
+总览 → 展开 **三分钟安全演练**（已有运行时默认折叠） → 选择“系统告警”或“订单通知”。
 展开“预览示例消息与合成受众”。你会看到 HTTP JSON 消息模板和两条合成数据。
+![1.8.0 WebUI 安全演练合成数据预览](screenshots/1.8.0/practice-dark.png)
+
 点击 **创建示例并仅演练**；该操作在当前 Workspace 保存一个示例账号、消息、名单和任务，然后请求 **Dry Run**。不测试外部连接、不创建调度。固定地址为保留的 `https://example.invalid`；无凭据。
 
 ## 1:40–3:00 查看结果
