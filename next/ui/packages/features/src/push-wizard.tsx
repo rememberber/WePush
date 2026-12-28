@@ -182,15 +182,21 @@ function WizardFlow({ client, workspaceId, providers, canManageSecrets, onOpenRu
 
   const dirty = Boolean(!live && (providerId || name !== initialName || step || job || dryKey || uncertain !== undefined || liveAttempt));
   const pendingLive = Boolean(liveAttempt && !live);
+  // A terminal Dry Run has already persisted the job, selected resources and
+  // results. Closing the page loses only an unused confirmation/step position,
+  // not unsaved business data. Keep the guard for interrupted, uncertain or
+  // genuinely unsaved input, including an ambiguous live request.
+  const requiresDraftProtection = dirty && (!job || !dry || !terminal.has(dry.state)
+    || Boolean(dryKey) || pendingLive || uncertain !== undefined || busy || loadingCsv);
   useEffect(() => {
-    onDraftStateChange?.({ dirty, busy: busy || loadingCsv, hasPendingLive: pendingLive });
-  }, [dirty, busy, loadingCsv, pendingLive, onDraftStateChange]);
+    onDraftStateChange?.({ dirty: requiresDraftProtection, busy: busy || loadingCsv, hasPendingLive: pendingLive });
+  }, [requiresDraftProtection, busy, loadingCsv, pendingLive, onDraftStateChange]);
   useEffect(() => {
-    if (!dirty || live) return;
+    if (!requiresDraftProtection) return;
     function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = ""; }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, live]);
+  }, [requiresDraftProtection]);
   useEffect(() => {
     if (active && canWrite) return;
     setAccepted(false);

@@ -105,6 +105,13 @@ test("guided push creates scoped resources, polls Dry Run, requires explicit con
   await expect(page.getByText("这一步将真正发送消息", { exact: true })).toBeVisible();
   expect(runs()).toHaveLength(1);
   await page.getByRole("button", { name: "取消正式发送" }).click();
+  // No business data is unsaved after a terminal dry run and a cancelled live
+  // confirmation. A real native close must not show an unload dialog.
+  await expect.poll(() => page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  })).toBe(false);
   expect(runs()).toHaveLength(1);
   await page.getByRole("button", { name: "进入正式发送确认" }).click();
   await page.getByLabel("我已核对消息内容和实际收件人，确认发出真实消息。").check();
@@ -219,6 +226,11 @@ test("wizard resumes an in-memory draft across navigation and clears it only aft
   await page.getByRole("button", { name: /SMTP 邮件/ }).click();
   await page.getByRole("button", { name: "下一步", exact: true }).click();
   await page.getByLabel("账号名称").fill("synthetic-draft-only");
+  await expect.poll(() => page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  })).toBe(true);
   await nav.getByRole("button", { name: "总览", exact: true }).click();
   await start.click();
   await expect(page.getByLabel("账号名称")).toHaveValue("synthetic-draft-only");
