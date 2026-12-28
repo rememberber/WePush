@@ -1,6 +1,6 @@
 [package]
 name = "wepush-next-tauri"
-version = "1.7.3"
+version = "1.7.4"
 description = "WePush Next lightweight native desktop"
 edition = "2021"
 rust-version = "1.88"

@@ -19,8 +19,8 @@ test("Tauri adapts the native dispatcher before React, supports dragging and gua
               portable: { available: true, owned: false, running: false, phase: "stopped", detail: "" },
             };
             case "updates.state": return {
-              currentVersion: "1.7.0", status: "idle", preferences: { autoCheck: false, autoDownload: false },
-              supported: true, preferencesConfigured: true,
+              currentVersion: "1.7.0", status: "idle", preferences: { autoCheck: true, autoDownload: true },
+              supported: true, preferencesConfigured: false,
             };
             case "lifecycle.state": return {
               preferences: { firstRunComplete: true, launchAtLogin: false, autoStartPortable: false },
@@ -55,6 +55,9 @@ test("Tauri adapts the native dispatcher before React, supports dragging and gua
   await expect.poll(async () => (await calls()).filter((call) => call.command === "plugin:window|start_dragging").length).toBe(1);
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.getByLabel("Bearer Token")).toHaveValue("isolated-token");
+  await expect(page.getByLabel("启动时及每 24 小时自动检查")).toBeChecked();
+  await expect(page.getByLabel("后台自动下载（安装前仍需确认）")).toBeChecked();
+  await expect(page.getByRole("region", { name: "自动更新设置" })).toHaveCount(0);
   await page.getByRole("link", { name: "GitHub 发行页" }).click();
   await expect.poll(async () => (await calls()).some((call) => call.command === "app.openExternal" &&
     JSON.stringify(call.args) === JSON.stringify({ url: "https://github.com/rememberber/WePush/releases" }))).toBe(true);

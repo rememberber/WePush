@@ -1,16 +1,16 @@
 # WePush Next 升级与回滚指南
 
-本文以 `1.5.0` 升级到 `1.7.3` 为当前路径，也适用于 `0.1.0-beta.1` 或 `1.0.0` 经稳定版升级和后续 `1.x` Minor/Patch 升级。完整兼容承诺见[《兼容性策略》](compatibility-policy.md)。
+本文以 `1.5.0` 升级到 `1.7.4` 为当前路径，也适用于 `0.1.0-beta.1` 或 `1.0.0` 经稳定版升级和后续 `1.x` Minor/Patch 升级。完整兼容承诺见[《兼容性策略》](compatibility-policy.md)。
 
-`1.7.3` 沿用 `1.2.0` 的 Java 25 基线，保留 1.7.0 的 V18 独立回执核验表。精简包部署与 Java SDK 使用方须先将系统 Java 升级至 25+；完整包使用随包提供的 Java 25 运行时。旧版发布说明中的 Java 21 要求仅适用于 `1.1.0` 及更早版本。
+`1.7.4` 沿用 `1.2.0` 的 Java 25 基线，保留 1.7.0 的 V18 独立回执核验表。精简包部署与 Java SDK 使用方须先将系统 Java 升级至 25+；完整包使用随包提供的 Java 25 运行时。旧版发布说明中的 Java 21 要求仅适用于 `1.1.0` 及更早版本。
 
 ## 1.7.0 的特别注意
 
 V18 新增核验回执表。升级前暂停发送与调度、正常停止后端，并备份完整数据库、Master Key、Artifact、Agent 元数据与插件。若从 1.7.0 回滚到 1.5.0，须恢复升级前完整备份，不能只回滚程序。1.5.0 的旧更新器尚不具备发行签名能力；首次采用新信任机制时，建议依照[发行安全](release-security.md)独立验证签名和构建来源后再手动安装。新的更新器不会对 1.7.0 及以上版本降级为仅 SHA-256 校验。
 
-## 1.7.3 的特别注意
+## 1.7.4 的特别注意
 
-macOS Full/Lite 沿用 1.7.2 的手动安装 DMG；已有 Tauri 可以继续在设置中通过原生验证的同版型 ZIP 自动升级，无需手动重新安装。Service/Agent 仍使用原压缩包、数据库 V18 不变。详见 [1.7.3 发行说明](releases/1.7.3.md)。
+macOS Full/Lite 沿用 1.7.2 的手动安装 DMG；已有 Tauri 可以继续在设置中通过原生验证的同版型 ZIP 自动升级，无需手动重新安装。Service/Agent 仍使用原压缩包、数据库 V18 不变。详见 [1.7.4 发行说明](releases/1.7.4.md)。
 
 ## 1.7.1 的特别注意
 
@@ -18,7 +18,7 @@ macOS Full/Lite 沿用 1.7.2 的手动安装 DMG；已有 Tauri 可以继续在�
 
 ## Desktop 自动检查和一键更新
 
-从 1.3.3 开始（此前 Desktop 版本需先手动安装 1.3.3），在 **设置 → 版本更新** 可独立检查 Desktop 版本，无需连接 Service。参考 Classic 与 MooTool 的交互，自动检查和后台下载均可选择启用，默认关闭，新装 Desktop 会在主界面提供一次启用入口，以尊重 Next 的离线与隐私设计。启动后及每 24 小时检查一次，手动检查始终可用。只认 `next-vX.Y.Z` 正式稳定版，忽略 Classic、草稿、预览、同版本和降级版本。
+从 1.3.3 开始（此前 Desktop 版本需先手动安装 1.3.3），在 **设置 → 版本更新** 可独立检查 Desktop 版本，无需连接 Service。参考 Classic 与 MooTool 的交互，自 1.7.4 起 Tauri Full/Lite 默认开启自动检查和后台签名校验下载；已有明确关闭选项保持不变，设置中可随时关闭。旧 Electron 回退构建继续保留原有选择，不会自动迁移。启动后及每 24 小时检查一次，手动检查始终可用。只认 `next-vX.Y.Z` 正式稳定版，忽略 Classic、草稿、预览、同版本和降级版本。
 
 - 当前发行组合：macOS Apple Silicon、Windows x64、Linux x64。下载相应 Desktop 全量包（含内置便携后端），显示进度，校验发行页 `SHA256SUMS` 和文件大小，有 GitHub asset digest 时同时比对；安装前重新校验。SHA-256 用于完整性验证，不替代发布者代码签名；请遵守未商业签名发行物的提示。
 - 下载过程中不会退出应用；下载失败可重试。已下载包可在设置中打开位置，重新检查并下载时将复用 SHA-256 正确的缓存。
@@ -31,7 +31,7 @@ macOS Full/Lite 沿用 1.7.2 的手动安装 DMG；已有 Tauri 可以继续在�
 
 1. 确认当前版本至少为 `0.1.0-beta.1`，推荐先处于 `1.3.2`，且 Installation Health 为 `UP`。使用精简包或 Java SDK 时，先安装 Java 25+。
 2. 确认磁盘有足够空间同时容纳当前数据、备份和新发行包；建议可用空间不低于数据目录大小的两倍加发行包大小。
-3. 从 GitHub Release 下载正确平台/架构的 `1.7.3` 包和 `SHA256SUMS`，完成 SHA-256 校验。
+3. 从 GitHub Release 下载正确平台/架构的 `1.7.4` 包和 `SHA256SUMS`，完成 SHA-256 校验。
 4. 阅读 [`UNSIGNED-NOTICE.md`](../UNSIGNED-NOTICE.md)。macOS/Windows 发行物没有商业代码签名。
 5. 暂停新 Schedule 或选择业务低峰。正在运行的外部发送必须先完成或由操作员确认结果处理方式。
 
@@ -43,21 +43,21 @@ Linux：
 
 ```bash
 sudo /opt/wepush-next/current/install/linux/upgrade.sh \
-  wepush-next-1.7.3-linux-x64.tar.gz <sha256>
+  wepush-next-1.7.4-linux-x64.tar.gz <sha256>
 ```
 
 macOS：
 
 ```bash
 sudo /Library/WePushNext/current/install/macos/upgrade.sh \
-  wepush-next-1.7.3-macos-arm64.zip <sha256>
+  wepush-next-1.7.4-macos-arm64.zip <sha256>
 ```
 
 Windows（管理员 PowerShell）：
 
 ```powershell
 & "$env:ProgramFiles\WePush Next\current\install\windows\upgrade.ps1" `
-  -Archive .\wepush-next-1.7.3-windows-x64.zip `
+  -Archive .\wepush-next-1.7.4-windows-x64.zip `
   -ExpectedSha256 <sha256>
 ```
 
@@ -65,10 +65,10 @@ Windows（管理员 PowerShell）：
 
 - `GET /actuator/health/readiness` 返回 `UP`。
 - `GET /actuator/health/installation` 显示数据库迁移和内置 Provider Dry Run 通过。
-- `GET /api/v1/system/info` 返回 `1.7.3`。
+- `GET /api/v1/system/info` 返回 `1.7.4`。
 - Installation Health 显示 Flyway 当前版本为 V18；`workspace_policy`、`account_auth_circuit` 和 `artifact_multipart_upload` 已创建。新增核验回执表。
 - 原 Workspace、Account、Message、Audience、Job、Schedule、历史 Run 和 Artifact 可读取。
-- Agent 重新连接，Provider Catalog 完整；如使用超过 1 GiB Artifact 或运营商插件，确认 Agent 也为 `1.7.3` 并已配置本版本发行签名公钥。先执行 Dry Run，再用自有测试目标执行小规模真实发送。
+- Agent 重新连接，Provider Catalog 完整；如使用超过 1 GiB Artifact 或运营商插件，确认 Agent 也为 `1.7.4` 并已配置本版本发行签名公钥。先执行 Dry Run，再用自有测试目标执行小规模真实发送。
 - 需要 AI 助手时，在 Desktop **设置 → AI 助手接入** 重新安装 MCP/Skill，或使用发行包中的 `ai/wepush-ai.mjs`。旧的 `1.1.0` 安装包没有该安装器。
 - Server/HA 确认周期扫描持续工作，并在 PostgreSQL 日志/指标中检查通知链路；`LISTEN/NOTIFY` 失效不得阻断 Run、Agent 命令或 SSE 推进。
 - 备份文件仍保留在默认备份目录，且可用 Restore 的 `--validate-only` / `-ValidateOnly` 验证。

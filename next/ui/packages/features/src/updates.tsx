@@ -88,7 +88,7 @@ export function UpdateNotice({ updates, onSettings }: { updates: ProductUpdates;
   const version = updates.desktop
     ? (state && ["available", "downloading", "ready", "installing"].includes(state.status) ? state.latestVersion : undefined)
     : updates.serviceState?.updateAvailable ? updates.serviceState.latestVersion : undefined;
-  if (!version && state?.supported && state.preferencesConfigured === false) return <div className="update-notice" role="region" aria-label="自动更新设置">
+  if (!version && state?.supported && state.preferencesConfigured === false && !state.preferences.autoCheck) return <div className="update-notice" role="region" aria-label="自动更新设置">
     <span>开启自动检查新版本，及时发现安全与功能更新。</span>
     <div className="update-actions">
       <Button variant="ghost" disabled={updates.busy} onClick={() => void updates.action("check", { autoCheck: true, autoDownload: false })}>启用自动检查</Button>

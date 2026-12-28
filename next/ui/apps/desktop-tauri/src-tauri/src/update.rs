@@ -292,11 +292,57 @@ fn verify_file(path: &Path, size: u64, digest: &str) -> Result<()> {
     }
     Ok(())
 }
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Preferences {
     auto_check: bool,
     auto_download: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            auto_download: true,
+        }
+    }
+}
+impl Preferences {
+    fn disabled() -> Self {
+        Self {
+            auto_check: false,
+            auto_download: false,
+        }
+    }
+    fn load(path: &Path) -> (Self, bool) {
+        // A new profile opts into verified background downloading. Existing
+        // explicit opt-outs survive upgrades; unreadable/invalid files fail closed.
+        #[derive(Deserialize, Default)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Stored {
+            auto_check: Option<bool>,
+            auto_download: Option<bool>,
+        }
+        match fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
+                Ok(stored) => {
+                    let defaults = Self::default();
+                    let auto_check = stored.auto_check.unwrap_or(defaults.auto_check);
+                    let auto_download =
+                        auto_check && stored.auto_download.unwrap_or(defaults.auto_download);
+                    (
+                        Self {
+                            auto_check,
+                            auto_download,
+                        },
+                        true,
+                    )
+                }
+                Err(_) => (Self::disabled(), true),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (Self::default(), false),
+            Err(_) => (Self::disabled(), true),
+        }
+    }
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -341,12 +387,7 @@ impl UpdateManager {
             .map(|(_, _, edition)| edition)
             .unwrap_or_default();
         let root = data_dir.join("updates-tauri");
-        let preference = fs::read(root.join("preferences.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Preferences>(&b).ok());
-        let configured = preference.is_some();
-        let mut prefs = preference.unwrap_or_default();
-        prefs.auto_download &= prefs.auto_check;
+        let (prefs, configured) = Preferences::load(&root.join("preferences.json"));
         let supported = asset_name(&version, &edition).is_some();
         let state = State {
             current_version: version,
@@ -1523,8 +1564,57 @@ mod tests {
             .is_symlink());
     }
     #[test]
+    fn preferences_enable_updates_for_new_profiles_and_keep_saved_opt_outs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("preferences.json");
+        let (prefs, configured) = Preferences::load(&path);
+        assert!(!configured);
+        assert_eq!(
+            prefs,
+            Preferences {
+                auto_check: true,
+                auto_download: true
+            }
+        );
+        for (data, expected) in [
+            (
+                r#"{"autoCheck":false,"autoDownload":false}"#,
+                Preferences::disabled(),
+            ),
+            (r#"{"autoCheck":false}"#, Preferences::disabled()),
+            (
+                r#"{"autoCheck":true,"autoDownload":false}"#,
+                Preferences {
+                    auto_check: true,
+                    auto_download: false,
+                },
+            ),
+            (
+                r#"{"autoDownload":false}"#,
+                Preferences {
+                    auto_check: true,
+                    auto_download: false,
+                },
+            ),
+            (r#"{"autoCheck":true}"#, Preferences::default()),
+            ("invalid", Preferences::disabled()),
+        ] {
+            fs::write(&path, data).unwrap();
+            let (loaded, configured) = Preferences::load(&path);
+            assert!(configured);
+            assert_eq!(loaded, expected);
+        }
+    }
+    #[test]
     fn cleanup_scheduler_waits_for_renderer_and_idle_updater() {
         let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("updates-tauri");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("preferences.json"),
+            br#"{"autoCheck":false,"autoDownload":false}"#,
+        )
+        .unwrap();
         let m = UpdateManager::new(tmp.path().to_owned(), "1.7.0".into());
         m.cleanup_if_due();
         assert!(m.inner.lock().unwrap().last_cleanup.is_none());
