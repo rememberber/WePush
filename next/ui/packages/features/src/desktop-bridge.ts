@@ -7,7 +7,23 @@ export interface DesktopCommandResult { ok: boolean; message: string; output: st
 export interface DesktopServiceStatus { installed: boolean; running: boolean; platform: string; detail: string; systemRunning?: boolean;
   portable?: { available: boolean; owned: boolean; root?: string; running: boolean; phase?: "starting" | "running" | "stopping" | "stopped"; detail: string } }
 
+export interface DesktopConnectionProfile { id: string; name: string; origin: string; hasToken: boolean }
+export interface DesktopConnectionState {
+  profiles: DesktopConnectionProfile[]; activeId: string; revision: string;
+  edition: "full" | "lite" | "unknown"; blocked: boolean;
+}
+export interface DesktopConnectionProbe { product: string; version: string; mode: string; workspaces: Array<{ id: string; name: string }>; }
+export interface DesktopConnectionBridge {
+  state(): Promise<DesktopConnectionState>;
+  add(revision:string,name:string,origin:string): Promise<DesktopConnectionState>;
+  activate(revision:string,id:string,token?:string): Promise<DesktopConnectionState>;
+  setToken(revision:string,token:string): Promise<DesktopConnectionState>;
+  remove(revision:string,id:string): Promise<DesktopConnectionState>;
+  reset(revision:string): Promise<DesktopConnectionState>;
+  test(revision:string): Promise<DesktopConnectionProbe>;
+}
 export interface WePushDesktopBridge {
+  connection?: DesktopConnectionBridge;
   ai?: AiIntegrationBridge;
   updates?: DesktopUpdateBridge;
   lifecycle?: LifecycleBridge;

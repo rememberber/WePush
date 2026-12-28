@@ -155,15 +155,29 @@ public final class RunApplicationService {
                                 RetryRun command) {
         String key = ApplicationSupport.text(idempotencyKey, "Idempotency-Key");
         Set<String> states = retryStates(command.states());
-        RetryConfirmation confirmation = confirmRetry(workspaceId, sourceRunId, states);
-        verifyConfirmation("retry-run-confirm-v1", command.confirmationToken(),
-                retryFingerprint(workspaceId, get(workspaceId, sourceRunId), states, confirmation.itemCount()));
-        JsonDocument request = json.canonicalize(Map.of("sourceRunId", sourceRunId,
-                "states", states, "confirmation", ApplicationSupport.sha256(command.confirmationToken())));
+        // An exact idempotent replay must be recognized before a confirmation
+        // expires or the source results change. New retries still require a
+        // current confirmation in the same transaction as item selection.
+        String confirmationHash = command.confirmationToken() == null ? "" :
+                ApplicationSupport.sha256(command.confirmationToken());
+        var ordered = states.stream().sorted().toList();
+        String requestHash = retryRequestHash(sourceRunId, ordered, confirmationHash);
+        // Older builds serialized sets in their JVM-specific iteration order.
+        // The domain is at most three states, so recognize exact permutations
+        // of the same original request without permitting changed inputs.
+        Set<String> replayHashes = new java.util.HashSet<>();
+        for (String first : ordered) {
+            if (ordered.size() == 1) replayHashes.add(requestHash);
+            else for (String second : ordered) {
+                if (first.equals(second)) continue;
+                java.util.List<String> sequence = new java.util.ArrayList<>(java.util.List.of(first, second));
+                ordered.stream().filter(state -> !sequence.contains(state)).forEach(sequence::add);
+                replayHashes.add(retryRequestHash(sourceRunId, sequence, confirmationHash));
+            }
+        }
         String keyHash = ApplicationSupport.sha256(key);
-        String requestHash = ApplicationSupport.sha256(request.value());
         Created created = transactions.required(() -> createRetryInTransaction(workspaceId, sourceRunId,
-                states, keyHash, requestHash, confirmation.itemCount()));
+                states, keyHash, requestHash, replayHashes, command.confirmationToken()));
         if (!created.replayed()) {
             events.publish(created.event());
             wakeups.runPending(workspaceId, created.run().id());
@@ -266,13 +280,19 @@ public final class RunApplicationService {
         return json.canonicalize(merged);
     }
 
+    private String retryRequestHash(String sourceRunId, java.util.List<String> states, String confirmationHash) {
+        return ApplicationSupport.sha256(json.canonicalize(Map.of("sourceRunId", sourceRunId,
+                "states", states, "confirmation", confirmationHash)).value());
+    }
+
     private Created createRetryInTransaction(WorkspaceId workspaceId, String sourceRunId,
                                              Set<String> states, String keyHash,
-                                             String requestHash, long count) {
+                                             String requestHash, Set<String> replayHashes, String confirmationToken) {
+        ApplicationSupport.requireWorkspace(workspaces, workspaceId);
         Instant now = clock.instant();
         IdempotencyRecord previous = runs.findIdempotency(workspaceId, "RETRY_RUN", keyHash).orElse(null);
         if (previous != null && previous.expiresAt().isAfter(now)) {
-            if (!previous.requestHash().equals(requestHash)) {
+            if (!replayHashes.contains(previous.requestHash())) {
                 throw new ApplicationProblem(ApplicationProblem.Kind.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
                         "Idempotency-Key was already used for a different retry request");
             }
@@ -280,21 +300,30 @@ public final class RunApplicationService {
         }
         RunDefinition source = runs.findById(workspaceId, sourceRunId)
                 .orElseThrow(() -> notFound("Run", sourceRunId));
+        if (!source.status().terminal()) {
+            throw new ApplicationProblem(ApplicationProblem.Kind.CONFLICT, "RUN_NOT_TERMINAL",
+                    "Only a terminal Run can be retried");
+        }
+        long count = results.countByStates(workspaceId, sourceRunId, states);
+        if (count == 0) throw new ApplicationProblem(ApplicationProblem.Kind.UNPROCESSABLE,
+                "NO_RETRYABLE_ITEMS", "No Run items match the requested retry states");
+        verifyConfirmation("retry-run-confirm-v1", confirmationToken,
+                retryFingerprint(workspaceId, source, states, count));
         JobDefinition sourceJob = jobs.findById(workspaceId, source.jobId())
                 .orElseThrow(() -> notFound("Job", source.jobId()));
-        authenticationCircuits.requireClosed(workspaceId, sourceJob.accountId());
+        if (!source.dryRun()) authenticationCircuits.requireClosed(workspaceId, sourceJob.accountId());
         RunSnapshot sourceSnapshot = runs.findSnapshot(workspaceId, sourceRunId)
                 .orElseThrow(() -> notFound("Run snapshot", sourceRunId));
         String runId = ids.next("run");
         String retryStateText = String.join(",", states.stream().sorted().toList());
         RunDefinition run = new RunDefinition(runId, workspaceId, source.jobId(), RunStatus.PENDING,
-                "retry:" + sourceRunId, false, sourceRunId, retryStateText,
+                "retry:" + sourceRunId, source.dryRun(), sourceRunId, retryStateText,
                 count, 0, 0, 0, 0, 0, 0, now, null, null, now, 0);
         RunSnapshot snapshot = new RunSnapshot(ids.next("runsnap"), runId, workspaceId,
                 sourceSnapshot.provider(), sourceSnapshot.accountConfiguration(), sourceSnapshot.messageContent(),
                 sourceSnapshot.policies(), sourceSnapshot.audienceSnapshotId(), sourceSnapshot.contentHash());
         RunEventRecord event = new RunEventRecord(runId, workspaceId, 1, "RUN_RETRY_CREATED", now,
-                json.canonicalize(Map.of("sourceRunId", sourceRunId, "states", states, "total", count)),
+                json.canonicalize(Map.of("sourceRunId", sourceRunId, "states", states, "total", count, "dryRun", source.dryRun())),
                 RunEventRecord.Severity.INFO);
         IdempotencyRecord idempotency = new IdempotencyRecord(workspaceId, "RETRY_RUN", keyHash,
                 requestHash, runId, 202, now, now.plus(Duration.ofHours(24)));

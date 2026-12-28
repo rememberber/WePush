@@ -43,6 +43,111 @@ fn id(v: &Value) -> Result<String, String> {
         .map(str::to_owned)
         .ok_or("missing fixture ID".into())
 }
+async fn probe_webview(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<DesktopState>();
+    // Exercise the actual WebView's native API transport and deny direct
+    // Service network access via CSP. No credentials or live data are sent.
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Fixture renderer missing")?;
+    window
+        .eval(
+            r#"Promise.all([
+       fetch('http://127.0.0.1:18990/api/v1/system/info').then(()=>false,()=>true),
+       window.wepushDesktop.connection.state().then(s=>window.wepushDesktop.connection.test(s.revision))
+      ])
+      .then(([blocked,broker]) => {
+        if (!blocked) throw Error('Direct WebView API unexpectedly allowed');
+        return window.__TAURI_INTERNALS__.invoke('desktop_smoke_probe', {version:broker.version});
+      })
+      .catch(e => console.error('Isolated WebView broker probe', e));"#,
+        )
+        .map_err(|e| e.to_string())?;
+    for _ in 0..80 {
+        if state
+            .smoke_webview_ok
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    if !state
+        .smoke_webview_ok
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err("Actual WebView native broker/CSP check failed".into());
+    }
+    Ok(())
+}
+
+// Lite is a remote client, so no Java backend belongs in its package. Use a
+// short-lived, read-only loopback stub rather than a user's running Service.
+async fn lite_business(app: &AppHandle) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let state = app.state::<DesktopState>();
+    if state.portable.portable_status().await["available"] != false || !free_ports() {
+        return Err("Lite package unexpectedly includes backend or ports occupied".into());
+    }
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 18990))
+        .map_err(|_| "Refusing to use an existing local Service")?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = stop.clone();
+    let worker = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(25);
+        while !worker_stop.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+                    let mut request = [0_u8; 4096];
+                    if let Ok(n) = stream.read(&mut request) {
+                        let incoming = String::from_utf8_lossy(&request[..n]);
+                        let first = incoming.lines().next().unwrap_or("");
+                        let (status, body) = if first.starts_with("GET /api/v1/system/info ") {
+                            (
+                                "200 OK",
+                                json!({"product":"WePush Next","version":VERSION,
+                                "mode":"standalone","serverTime":"2026-12-01T00:00:00Z"})
+                                .to_string(),
+                            )
+                        } else if first.starts_with("GET /api/v1/session ") {
+                            (
+                                "200 OK",
+                                json!({"securityEnabled":false,"systemAdministrator":true,
+                                "principalId":"synthetic","tokenId":null,"workspaces":[]})
+                                .to_string(),
+                            )
+                        } else if first.starts_with("OPTIONS ") {
+                            ("204 No Content", String::new())
+                        } else {
+                            ("404 Not Found", "{}".into())
+                        };
+                        let reply = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n{body}", body.len());
+                        let _ = stream.write_all(reply.as_bytes());
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    let outcome = probe_webview(app).await;
+    stop.store(true, Ordering::SeqCst);
+    worker.join().map_err(|_| "Lite fixture thread failed")?;
+    if !free_ports() || state.portable.portable_status().await["owned"] == true {
+        return Err("Lite fixture did not release isolated ports".into());
+    }
+    outcome
+}
+
 async fn business(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<DesktopState>();
     let p = &state.portable;
@@ -64,35 +169,9 @@ async fn business(app: &AppHandle) -> Result<(), String> {
             started["message"]
         ));
     }
-    // Exercise the actual WebView's CSP, origin, fetch and native IPC, not just
-    // Rust HTTP. No data or credentials are sent; only the public fixture version.
-    let window = app
-        .get_webview_window("main")
-        .ok_or("Fixture renderer missing")?;
-    window
-        .eval(
-            r#"fetch('http://127.0.0.1:18990/api/v1/system/info')
-      .then(r => { if (!r.ok) throw Error('Fixture request failed'); return r.json(); })
-      .then(v => window.__TAURI_INTERNALS__.invoke('desktop_smoke_probe', {version:v.version}))
-      .catch(e => console.error('Isolated WebView probe', e));"#,
-        )
-        .map_err(|e| e.to_string())?;
-    for _ in 0..80 {
-        if state
-            .smoke_webview_ok
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    if !state
-        .smoke_webview_ok
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
-        return Err("Actual WebView could not reach isolated Service (CSP/CORS/IPC)".into());
-    }
+    probe_webview(app).await?;
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -139,8 +218,11 @@ async fn business(app: &AppHandle) -> Result<(), String> {
         let run = get(&format!("{ws}/runs/{run_id}")).await?;
         if run["endedAt"].is_string() {
             if run["dryRun"] != true
+                || run["state"] != "SUCCEEDED"
                 || run["counters"]["succeeded"] != 2
                 || run["counters"]["total"] != 2
+                || run["counters"]["failed"] != 0
+                || run["counters"]["unknown"] != 0
             {
                 return Err("Synthetic dry run did not pass both items".into());
             }
@@ -152,13 +234,43 @@ async fn business(app: &AppHandle) -> Result<(), String> {
     if !passed {
         return Err("Dry Run fixture timeout".into());
     }
+    let items = get(&format!("{ws}/runs/{run_id}/items?limit=2")).await?;
+    let rows = items["items"].as_array().ok_or("Fixture results missing")?;
+    if rows.len() != 2
+        || items["page"]["hasMore"] != false
+        || rows.iter().any(|v| {
+            v["state"] != "SUCCEEDED"
+                || v["submissionStatus"] != "VALIDATED"
+                || v["deliveryStatus"] != "NOT_APPLICABLE"
+                || v["receiptReference"] != ""
+        })
+        || rows[0]["itemId"] == rows[1]["itemId"]
+        || !rows.iter().any(|v| v["itemId"] == "fixture_1")
+        || !rows.iter().any(|v| v["itemId"] == "fixture_2")
+    {
+        return Err("Dry Run result pagination/classification mismatch".into());
+    }
     let stopped = p.stop().await?;
     if stopped["ok"] != true || !free_ports() {
         return Err("Owned backend failed to release ports".into());
     }
+    if get("/api/v1/system/info").await.is_ok() {
+        return Err("Closed fixture unexpectedly responded after shutdown".into());
+    }
     let started = p.start(None).await?;
     if started["ok"] != true || p.portable_status().await["owned"] != true {
         return Err("Owned backend restart failed".into());
+    }
+    let replay = request(
+        &client,
+        reqwest::Method::POST,
+        &format!("{ws}/jobs/{}/runs", id(&job)?),
+        Some(json!({"dryRun":true,"reason":"tauri-native-smoke"})),
+        Some(&key),
+    )
+    .await?;
+    if id(&replay)? != run_id {
+        return Err("Restart replay did not preserve the original idempotency key".into());
     }
     let persisted = get(&format!("{ws}/runs/{run_id}")).await?;
     if persisted["dryRun"] != true || persisted["counters"]["succeeded"] != 2 {
@@ -177,11 +289,7 @@ pub async fn run(app: AppHandle, mode: String, profile: std::path::PathBuf) {
     let outcome = if mode == "full" {
         business(&app).await
     } else if mode == "lite" {
-        if state.portable.portable_status().await["available"] == false && free_ports() {
-            Ok(())
-        } else {
-            Err("Lite package unexpectedly includes backend or ports occupied".into())
-        }
+        lite_business(&app).await
     } else {
         Err("Invalid smoke mode".into())
     };
@@ -194,7 +302,7 @@ pub async fn run(app: AppHandle, mode: String, profile: std::path::PathBuf) {
             Err("Fixture child shutdown failed".into())
         }
     });
-    let report = json!({"ok":outcome.is_ok(),"edition":mode,"version":VERSION,"rendererReady":true,"webviewServiceReachable":state.smoke_webview_ok.load(std::sync::atomic::Ordering::SeqCst),"dryRunItems":if mode=="full"&&outcome.is_ok(){2}else{0},"persistedAfterRestart":mode=="full"&&outcome.is_ok(),"error":outcome.as_ref().err()});
+    let report = json!({"ok":outcome.is_ok(),"edition":mode,"version":VERSION,"rendererReady":true,"webviewServiceReachable":state.smoke_webview_ok.load(std::sync::atomic::Ordering::SeqCst),"dryRunItems":if mode=="full"&&outcome.is_ok(){2}else{0},"persistedAfterRestart":mode=="full"&&outcome.is_ok(),"disconnectRecovery":mode=="full"&&outcome.is_ok(),"liteRemoteFixture":mode=="lite"&&outcome.is_ok(),"realDispatches":0,"error":outcome.as_ref().err()});
     let _ = std::fs::write(
         profile.join("native-smoke-result.json"),
         serde_json::to_vec_pretty(&report).unwrap(),

@@ -1,0 +1,61 @@
+/* Scoped product-surface polish. Shared run, settings and wizard layouts remain unchanged. */
+.account-list-page .resource-row { min-width: 0; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(82px, .55fr) minmax(150px, .85fr); gap: 9px; padding: 9px 12px; }
+.account-list-page .resource-row--header { padding-block: 7px; }
+.account-list-page .resource-row > span { overflow-wrap: anywhere; }
+.account-list-page .resource-row > .account-row-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px; }
+.account-list-page .account-row-actions .wp-button { min-height: 29px; padding: 3px 7px; white-space: nowrap; }
+.account-list-page .account-more { position: relative; min-width: 0; }
+.account-list-page .account-more summary { color: var(--wp-text-secondary); cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; padding: 5px 4px; white-space: nowrap; }
+.account-list-page .account-more summary::-webkit-details-marker { display: none; }
+.account-list-page .account-more-actions { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px 0; border-top: 1px solid var(--wp-border); }
+.account-list-page .list-toolbar { flex-wrap: wrap; }
+.account-list-page .list-toolbar input { flex: 1 1 140px; min-width: 0; }
+.account-list-page .list-toolbar .wp-button { margin-left: 0; }
+.resource-page .resource-list-panel .resource-card-list article > .heading-actions,
+.resource-page .schedule-panel .resource-card-list article > .heading-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
+.resource-page .resource-card-list article > div { overflow-wrap: anywhere; }
+.resource-page .resource-list-panel .resource-card-list article > .heading-actions .wp-button,
+.resource-page .schedule-panel .resource-card-list article > .heading-actions .wp-button { min-height: 28px; padding: 3px 6px; white-space: nowrap; }
+.resource-page .job-card-list article .job-actions { gap: 4px; flex-wrap: wrap; }
+.resource-page .job-card-list article .job-actions .wp-button { min-height: 29px; padding: 4px 8px; }
+.page--overview .metric-card--link { color: var(--wp-text); text-align: left; cursor: pointer; font: inherit; }
+.page--overview .metric-card--link:hover, .page--overview .overview-run-row:hover { border-color: var(--wp-border-strong); background: var(--wp-surface-muted); }
+.page--overview .metric-card--link:focus-visible, .page--overview .overview-run-row:focus-visible, .overview-practice-toggle:focus-visible, .account-more summary:focus-visible, .api-docs-page .endpoint-item:focus-visible { outline: 2px solid var(--wp-info); outline-offset: -2px; }
+.page--overview .overview-run-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 10px 12px; border: 1px solid var(--wp-border); border-radius: 9px; background: var(--wp-surface); color: var(--wp-text); cursor: pointer; text-align: left; }
+.page--overview .overview-run-info { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.overview-practice { margin-top: 16px; min-width: 0; }
+.overview-practice-toggle { display: flex; gap: 8px; width: 100%; align-items: center; justify-content: space-between; min-height: 40px; padding: 9px 13px; color: var(--wp-text); text-align: left; font-weight: 600; border: 1px solid var(--wp-border); border-radius: var(--wp-radius-md); background: var(--wp-surface); cursor: pointer; }
+.overview-practice-toggle span:last-child { color: var(--wp-text-secondary); font-size: 12px; }
+.overview-practice #overview-practice-content:not([hidden]) { margin-top: 7px; }
+.overview-practice #overview-practice-content[hidden] { display: none; }
+.api-docs-page .api-layout > * { min-width: 0; }
+.api-docs-page .endpoint-list { min-height: 0; }
+.api-docs-page .api-method-filter { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.api-docs-page .api-method-filter select { flex: 1; min-width: 0; }
+.api-docs-page .api-catalog-status { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--wp-text-secondary); }
+.api-docs-page .api-catalog-results { max-height: 590px; overflow-y: auto; overscroll-behavior: contain; }
+.api-docs-page .endpoint-group + .endpoint-group { margin-top: 13px; }
+.api-docs-page .endpoint-item .http-method { width: 44px; }
+.api-docs-page .endpoint-item > span:last-child { flex: 1 1 0; }
+.api-docs-page .endpoint-item small { max-width: 100%; }
+.api-docs-page .endpoint-item strong { overflow-wrap: anywhere; }
+.api-docs-page .endpoint-item--active { box-shadow: inset 3px 0 var(--wp-info); }
+.api-docs-page .api-access-note, .api-docs-page .api-catalog-empty { color: var(--wp-text-secondary); font-size: 12px; padding: 9px; background: var(--wp-surface-muted); border-radius: 6px; margin: 0 0 12px; }
+.api-docs-page .api-path-input { min-width: 0; }
+.api-docs-page .api-curl-example { max-width: 100%; margin: 0; padding: 11px; overflow: auto; background: var(--wp-surface-muted); border: 1px solid var(--wp-border); border-radius: 8px; font: 12px/1.5 var(--wp-mono); }
+@media(max-width: 980px) { .api-docs-page .api-catalog-results { max-height: 280px; } }
+@media(max-width: 720px) {
+  .account-list-page .resource-row--header { display: none; }
+  .account-list-page .resource-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 11px; }
+  .account-list-page .resource-row > span::before { content: attr(data-label); color: var(--wp-text-tertiary); font-size: 10px; }
+  .account-list-page .resource-row > span:first-child { grid-column: 1/-1; }
+  .account-list-page .resource-row > .account-row-actions { grid-column: 1/-1; }
+  .account-list-page .resource-row > .account-row-actions::before { width: 100%; }
+  .resource-page .resource-list-panel .resource-card-list article > .heading-actions, .resource-page .schedule-panel .resource-card-list article > .heading-actions { grid-column: 2/-1; justify-content: flex-start; }
+  .resource-page .resource-card-list article { grid-template-columns: 30px minmax(0, 1fr); }
+  .resource-page .resource-card-list article > .wp-badge { grid-column: 2/-1; justify-self: start; }
+  .api-docs-page .api-console { padding: 14px; }
+  .api-docs-page .api-console-heading { flex-wrap: wrap; }
+  .api-docs-page .api-path-input { flex-basis: 70%; }
+  .api-docs-page .api-console-heading .wp-button { margin-left: auto; }
+}

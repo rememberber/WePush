@@ -312,15 +312,43 @@ class ControlPlaneApiTest {
                 "{\"states\":[\"FAILED\"]}", null), 200);
         assertEquals(1, retryPreview.get("itemCount").longValue());
         FAIL_BOB.set(false);
-        JsonNode retryRun = accepted(post(retryBase + "/retries", """
+        String retryRequest = """
                 {"states":["FAILED"],"confirmationToken":"%s"}
-                """.formatted(retryPreview.get("confirmationToken").textValue()), "retry-run-test"), 202);
+                """.formatted(retryPreview.get("confirmationToken").textValue());
+        JsonNode retryRun = accepted(post(retryBase + "/retries", retryRequest, "retry-run-test"), 202);
         assertEquals(liveRun.get("id").textValue(), retryRun.get("sourceRunId").textValue());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM run_retry_item WHERE run_id = ?",
                 Long.class, retryRun.get("id").textValue()));
         JsonNode retried = awaitTerminalRun(retryRun.get("id").textValue());
         assertEquals("SUCCEEDED", retried.get("state").textValue());
         assertEquals(1, retried.at("/counters/total").longValue());
+
+        // Simulate later reconciliation changing the source item set after a
+        // response was lost. Exact replay still returns the existing retry;
+        // a new key must not bypass current confirmation validation.
+        jdbc.update("UPDATE run_item_result SET state='SUCCEEDED' WHERE run_id=? AND state='FAILED'",
+                liveRun.get("id").textValue());
+        assertEquals(retryRun.get("id").textValue(),
+                accepted(post(retryBase + "/retries", retryRequest, "retry-run-test"), 200).get("id").textValue());
+        assertEquals(422, post(retryBase + "/retries", retryRequest, "new-retry-key").statusCode());
+
+        // A failed Dry Run item is simulated in this isolated test database.
+        // Repeating the validation must never convert it into a live send.
+        String dryBase = "/api/v1/workspaces/ws_default/runs/" + run.get("id").textValue();
+        jdbc.update("UPDATE run_item_result SET state='FAILED' WHERE run_id=? AND item_id='alice'",
+                run.get("id").textValue());
+        JsonNode dryRetryPreview = accepted(post(dryBase + "/retry-confirmation",
+                "{\"states\":[\"FAILED\"]}", null), 200);
+        FAIL_BOB.set(true);
+        PROVIDER_SENDS.set(0);
+        JsonNode dryRetry = accepted(post(dryBase + "/retries", """
+                {"states":["FAILED"],"confirmationToken":"%s"}
+                """.formatted(dryRetryPreview.get("confirmationToken").textValue()), "dry-retry-test"), 202);
+        assertTrue(dryRetry.get("dryRun").booleanValue());
+        JsonNode dryRetried = awaitTerminalRun(dryRetry.get("id").textValue());
+        assertEquals("SUCCEEDED", dryRetried.get("state").textValue());
+        assertEquals(0, PROVIDER_SENDS.get());
+        FAIL_BOB.set(false);
 
         JsonNode overview = accepted(get("/api/v1/workspaces/ws_default/overview"), 200);
         assertTrue(overview.get("totalRuns").longValue() >= 3);

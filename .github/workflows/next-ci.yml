@@ -72,7 +72,22 @@ jobs:
         working-directory: next
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
-          -pl '!distribution' verify
+          -pl '!distribution'
+          -Dwepush.soak.seconds=5
+          -Dwepush.soak.large.items=100
+          verify
+
+      - name: Check short synthetic quality evidence
+        shell: bash
+        run: |
+          test -s next/service/service-app/target/quality-reports/synthetic-soak.json
+          {
+            echo '### Short synthetic regression (not long-run evidence)'
+            echo '```json'
+            cat next/service/service-app/target/quality-reports/synthetic-soak.json
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   postgres:
     name: PostgreSQL 18 migrations

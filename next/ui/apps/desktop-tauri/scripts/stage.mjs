@@ -29,7 +29,7 @@ await cp(join(next,"ui/apps/web/dist"),web,{recursive:true});
 const index=join(web,"index.html");
 const html=await readFile(index,"utf8");
 if (!html.includes("connect-src 'self'")) throw Error("Web CSP 未找到");
-await writeFile(index,html.replace("connect-src 'self'","connect-src 'self' ipc: http://ipc.localhost"));
+await writeFile(index,html.replace(/connect-src 'self'[^;]*;/,"connect-src 'self' ipc: http://ipc.localhost;"));
 await cp(join(next,"ui/packages/ai-integration/dist"),join(resources,"ai"),{recursive:true});
 for(const name of ["UNSIGNED-NOTICE.md","SECURITY.md","THIRD-PARTY-NOTICES.md"]) await cp(join(next,name),join(resources,name));
 await cp(join(repo,"LICENSE.txt"),join(resources,"LICENSE.txt"));

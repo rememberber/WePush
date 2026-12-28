@@ -35,7 +35,7 @@ runs:
       run: |
         unset WEPUSH_DESKTOP_BACKEND_ROOT
         pnpm --filter @wepush-next/desktop-tauri package
-    - name: Native Lite isolated startup smoke
+    - name: Native Lite isolated remote-client smoke
       shell: bash
       working-directory: next/ui/apps/desktop-tauri
       run: |

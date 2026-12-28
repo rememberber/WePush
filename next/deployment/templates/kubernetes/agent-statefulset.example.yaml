@@ -34,7 +34,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/rememberber/wepush-next-agent:1.7.4
+          image: ghcr.io/rememberber/wepush-next-agent:1.8.0
           env:
             - name: WEPUSH_AGENT_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }

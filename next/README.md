@@ -4,11 +4,20 @@ WePush Next 是与 Classic 完全独立的新产品线。Classic 与 Next 可以
 
 > 产品定位：WePush Next 是开源、可下载、可安装、由用户自行部署和运维的消息推送产品。项目不建设官方公共 SaaS、注册计费订阅、公共租户平台或云 KMS/Secret Manager 集成。正式范围和分版本计划见[《产品目标、边界与路线图》](docs/product-scope-and-roadmap.md)。
 
-> 当前版本：`1.7.4`（Tauri 稳定发行）。[下载 `next-v1.7.4`](https://github.com/rememberber/WePush/releases/tag/next-v1.7.4)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.7.4.md`](docs/releases/1.7.4.md)。
+> 当前版本：`1.8.0`（待正式发行）。当前公开稳定下载：`1.7.4`。[下载 `next-v1.7.4`](https://github.com/rememberber/WePush/releases/tag/next-v1.7.4)。Desktop 与安装包按项目约定不使用商业代码签名；下载后必须验证同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/SHA256SUMS)。发行边界和升级承诺见 [`UNSIGNED-NOTICE.md`](UNSIGNED-NOTICE.md)、[《兼容性策略》](docs/compatibility-policy.md)、[《升级与回滚指南》](docs/upgrade-guide.md)与 [`docs/releases/1.7.4.md`](docs/releases/1.7.4.md)。
 
 第一次下载和使用请从[《WePush Next 对外使用指南》](docs/user-guide.md)开始。渠道账号、模板、Recipient、SecretRef、限流和错误语义见[《内置 Provider 指南》](docs/provider-guide.md)，渠道与旧版迁移范围见[Classic/Next 兼容矩阵](docs/classic-next-channel-matrix.md)，受理、送达与异常处理见[生产可靠性指南](docs/production-reliability.md)。
 
 `1.5.0` 聚焦渠道补齐、可靠性、容器部署、AI 助手工作流及工程质量，并优化便携式和系统后端独立启停体验。`1.4.0` 新增新建推送向导、可视化复杂表单、Excel/粘贴导入、Classic 安全迁移以及便携后端和 Workspace/Token 管理；延续 `1.3.3` 的 Desktop 自动检查与安全更新、Web 可选 Service 检查和 macOS 窗口拖拽修复；继续沿用 `1.3.2` 的依赖安全、统一构建门禁、三平台业务回归与便携式后端关停。继续保留 `1.3.1` 的 Classic 品牌与交互优化、`1.3.0` 的 Desktop 便携式后端和 Codex MCP / Skill 接入，支持查询和创建资源、空跑、授权发送及运行控制，快速配置见下方「AI 助手接入」。
+
+## 1.8.0：开发候选 · 任务可靠性与桌面连接
+
+- 运行中心修复终态 SSE 重连风暴、分页覆盖和过期请求；只读或断开连接时暂停写入，切换身份/工作区隔离数据。已提交的重试可安全幂等恢复；Dry Run 的后端重试保持模拟模式，未知结果先核验。
+- Tauri Full/Lite 支持命名连接配置（本机、远程 HTTPS），独立绑定凭证；本机启动、停止、备份和更新与远程 Service 生命周期隔离。
+- 总览优先指标与近期 Run，安全演练可折叠；紧凑资源列表、真实 OpenAPI 搜索和只读调试、设置分类。
+- 向导保留会话内草稿、模板与 CSV 预览；新建调度默认停用，明确时区和下次执行预览。增加规模化合成 Dry Run、恢复和原生发行门禁。
+
+当前公开下载仍为上方 1.7.4；1.8.0 发行后才更新稳定下载地址。详见 [1.8.0 候选说明](docs/releases/1.8.0.md)。
 
 ## 1.7.4：默认自动检查与静默下载
 

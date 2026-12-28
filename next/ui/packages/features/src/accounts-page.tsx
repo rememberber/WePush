@@ -1,34 +1,42 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Account, WePushClient } from "@wepush-next/api-client";
 import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
 import { type PageId } from "./navigation";
 import { Icon } from "./feature-shared";
+import "./p2-resource.css";
 
-export function AccountsPage({ client, workspaceId, onNavigate }: { client: WePushClient; workspaceId: string; onNavigate: (page: PageId) => void }) {
+export function AccountsPage({ client, workspaceId, onNavigate, canWrite = true }: { client: WePushClient; workspaceId: string; onNavigate: (page: PageId) => void; canWrite?: boolean }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [search, setSearch] = useState("");
   const [nextCursor, setNextCursor] = useState<string>();
   const [action, setAction] = useState<string>();
+  const confirmedFilter = useRef("");
+  const loadSequence = useRef(0);
 
-  const load = useCallback(async (append = false) => {
+  const load = useCallback(async (append = false, filter = confirmedFilter.current) => {
+    const sequence = ++loadSequence.current;
+    if (!append) confirmedFilter.current = filter.trim();
     setLoading(true);
     try {
-      const page = await client.accountPage({ name: search || undefined, cursor: append ? nextCursor : undefined }, workspaceId);
+      const page = await client.accountPage({ name: confirmedFilter.current || undefined, cursor: append ? nextCursor : undefined }, workspaceId);
+      if (sequence !== loadSequence.current) return;
       setAccounts((current) => append ? [...current, ...page.items] : page.items);
       setNextCursor(page.page.nextCursor);
       setError(undefined);
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "账号加载失败");
+      if (sequence === loadSequence.current) setError(nextError instanceof Error ? nextError.message : "账号加载失败");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [client, nextCursor, search, workspaceId]);
+  }, [client, nextCursor, workspaceId]);
 
-  useEffect(() => { void load(); }, [client, workspaceId]);
+  useEffect(() => { confirmedFilter.current = ""; void load(); return () => { loadSequence.current++; }; }, [client, workspaceId]);
 
   async function mutate(account: Account, kind: "test" | "circuit" | "edit" | "enable" | "disable" | "archive") {
+    if (!canWrite || action) return;
+    if (kind === "archive" && !window.confirm(`确认归档账号「${account.name}」？`)) return;
     setAction(account.id); setError(undefined);
     try {
       if (kind === "test") {
@@ -54,26 +62,34 @@ export function AccountsPage({ client, workspaceId, onNavigate }: { client: WePu
   }
 
   return (
-    <div className="page resource-page">
+    <div className="page resource-page account-list-page">
       <section className="page-heading page-heading--compact">
         <div><p className="eyebrow">CHANNEL CONFIGURATION</p><h2>账号</h2><p>Provider 连接配置归属当前工作区，敏感值仅保存 Secret 引用。</p></div>
-        <Button variant="primary" onClick={() => onNavigate("providers")}>＋ 新建账号</Button>
+        {canWrite ? <Button variant="primary" onClick={() => onNavigate("providers")}>＋ 新建账号</Button> : <Badge tone="neutral">只读</Badge>}
       </section>
       <section className="panel resource-table-panel">
-        <div className="list-toolbar"><strong>全部账号</strong><Badge>{accounts.length}</Badge><input placeholder="按名称筛选" value={search} onChange={(event) => setSearch(event.target.value)} /><Button variant="ghost" onClick={() => void load()}>筛选</Button></div>
+        <form className="list-toolbar" onSubmit={(event) => { event.preventDefault(); void load(false, search); }}><strong>全部账号</strong><Badge>{accounts.length}</Badge><input aria-label="按名称筛选" placeholder="按名称筛选" value={search} onChange={(event) => setSearch(event.target.value)} /><Button type="submit" variant="ghost" disabled={loading}>筛选</Button></form>
         {loading ? <div className="loading-row"><Spinner />正在读取账号…</div> : null}
         {error ? <div className="inline-error">{error}</div> : null}
-        {!loading && !error && accounts.length === 0 ? <EmptyState icon={<Icon name="key" />} title="还没有账号" description="从 Provider 页面打开动态 Schema 表单，保存第一个渠道账号。" action={<Button onClick={() => onNavigate("providers")}>配置 Provider</Button>} /> : null}
+        {!loading && !error && accounts.length === 0 ? <EmptyState icon={<Icon name="key" />} title={confirmedFilter.current ? "没有匹配的账号" : "还没有账号"} description={confirmedFilter.current ? "请调整名称筛选条件。" : canWrite ? "从 Provider 页面打开动态 Schema 表单，保存第一个渠道账号。" : "当前 Workspace 暂无账号；请联系具有写权限的操作员。"} action={canWrite && !confirmedFilter.current ? <Button onClick={() => onNavigate("providers")}>配置 Provider</Button> : undefined} /> : null}
         {accounts.length ? <div className="resource-table">
-          <div className="resource-row resource-row--header"><span>名称</span><span>Provider</span><span>状态</span><span>操作</span></div>
+          <div className="resource-row resource-row--header"><span>名称</span><span>Provider</span><span>状态</span><span>{canWrite ? "操作" : "访问权限"}</span></div>
           {accounts.map((account) => <div className="resource-row" key={account.id}>
-            <span><strong>{account.name}</strong><small>{account.id}</small></span>
-            <span>{account.providerId}<small>v{account.providerVersion}</small></span>
-            <span><Badge tone="success">{account.status}</Badge></span>
-            <span className="heading-actions"><Button variant="ghost" disabled={action === account.id} onClick={() => void mutate(account, "test")}>测试</Button><Button variant="ghost" disabled={action === account.id} onClick={() => void mutate(account, "circuit")}>认证熔断</Button><Button variant="ghost" onClick={() => void mutate(account, "edit")}>编辑</Button>{account.status === "ACTIVE" ? <Button variant="ghost" onClick={() => void mutate(account, "disable")}>停用</Button> : account.status === "DISABLED" ? <Button variant="ghost" onClick={() => void mutate(account, "enable")}>启用</Button> : null}{account.status !== "ARCHIVED" ? <Button variant="ghost" onClick={() => void mutate(account, "archive")}>归档</Button> : null}</span>
+            <span data-label="名称"><strong title={account.name}>{account.name}</strong><small title={account.id}>{account.id}</small></span>
+            <span data-label="Provider">{account.providerId}<small>v{account.providerVersion}</small></span>
+            <span data-label="状态"><Badge tone={account.status === "ACTIVE" ? "success" : account.status === "DISABLED" ? "warning" : "neutral"}>{account.status === "ACTIVE" ? "已启用" : account.status === "DISABLED" ? "已停用" : account.status === "ARCHIVED" ? "已归档" : account.status}</Badge></span>
+            <span data-label="操作" className="account-row-actions heading-actions">{canWrite ? <>
+              <Button variant="ghost" disabled={Boolean(action) || account.status === "ARCHIVED"} onClick={() => void mutate(account, "test")}>测试</Button>
+              <Button variant="ghost" disabled={Boolean(action) || account.status === "ARCHIVED"} onClick={() => void mutate(account, "edit")}>编辑</Button>
+              <details className="account-more"><summary aria-label={`更多操作：${account.name}`}>更多 ▾</summary><div className="account-more-actions">
+                <Button variant="ghost" disabled={Boolean(action) || account.status === "ARCHIVED"} onClick={() => void mutate(account, "circuit")}>认证熔断</Button>
+                {account.status === "ACTIVE" ? <Button variant="ghost" disabled={Boolean(action)} onClick={() => void mutate(account, "disable")}>停用</Button> : account.status === "DISABLED" ? <Button variant="ghost" disabled={Boolean(action)} onClick={() => void mutate(account, "enable")}>启用</Button> : null}
+                {account.status !== "ARCHIVED" ? <Button variant="ghost" disabled={Boolean(action)} onClick={() => void mutate(account, "archive")}>归档</Button> : null}
+              </div></details>
+            </> : <span>只读</span>}</span>
           </div>)}
         </div> : null}
-        {nextCursor ? <div className="load-more-row"><Button variant="ghost" onClick={() => void load(true)}>加载更多</Button></div> : null}
+        {nextCursor ? <div className="load-more-row"><Button variant="ghost" disabled={loading} onClick={() => void load(true)}>加载更多</Button></div> : null}
       </section>
     </div>
   );

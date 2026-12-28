@@ -37,10 +37,11 @@ class ServiceRestartIntegrationTest {
     }
     @Test void persistedDryRunReplaysAfterServiceRestart() throws Exception {
         String ws="/api/v1/workspaces/ws_default";
-        String job,run;
+        String job,run,disconnectedBase;
         try(HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()) {
             try(var ctx=start()) {
                 String base=url(ctx);
+                disconnectedBase = base;
                 String account=create(client,base+ws+"/accounts",Map.of("name","restart-fixture","providerId","wepush.http","providerVersion","0.1.0",
                         "configuration",Map.of("baseUrl","https://example.invalid","auth",Map.of("type","NONE"))),201,null);
                 String message=create(client,base+ws+"/messages",Map.of("name","restart-msg","providerId","wepush.http","providerVersion","0.1.0",
@@ -57,12 +58,28 @@ class ServiceRestartIntegrationTest {
                 }
                 assertThat(settled).isTrue();
             }
+            // A real connection to this closed, owned random-port Service must fail.
+            // No production network interfaces, system sleep or unrelated process is changed.
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    get(client, disconnectedBase + ws + "/runs/" + run))
+                    .isInstanceOf(java.io.IOException.class);
             try(var ctx=start()) {
                 String base=url(ctx);
                 assertThat(create(client,base+ws+"/jobs/"+job+"/runs",Map.of("dryRun",true,"reason","restart-test"),200,"restart-test")).isEqualTo(run);
                 var result=json.readTree(get(client,base+ws+"/runs/"+run));
                 assertThat(result.path("state").asText()).isEqualTo("SUCCEEDED");
                 assertThat(result.at("/counters/succeeded").asInt()).isEqualTo(1);
+                assertThat(result.path("dryRun").asBoolean()).isTrue();
+                assertThat(result.at("/counters/failed").asInt()).isZero();
+                assertThat(result.at("/counters/unknown").asInt()).isZero();
+                var items = json.readTree(get(client, base + ws + "/runs/" + run + "/items?limit=1"));
+                assertThat(items.path("items").size()).isEqualTo(1);
+                assertThat(items.at("/items/0/itemId").asText()).isEqualTo("fixture");
+                assertThat(items.at("/items/0/submissionStatus").asText()).isEqualTo("VALIDATED");
+                assertThat(items.at("/items/0/deliveryStatus").asText()).isEqualTo("NOT_APPLICABLE");
+                assertThat(items.at("/page/hasMore").asBoolean()).isFalse();
+                var listed = json.readTree(get(client, base + ws + "/runs?limit=50"));
+                assertThat(listed.path("items").size()).isEqualTo(1);
             }
         }
     }

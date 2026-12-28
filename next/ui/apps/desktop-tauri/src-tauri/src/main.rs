@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod connection;
 mod lifecycle;
 mod native;
 mod portable;
@@ -17,6 +18,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRODUCT: &str = "wepush-next-tauri";
 struct DesktopState {
     portable: portable::PortableManager,
+    connection: connection::ConnectionManager,
     lifecycle: lifecycle::LifecycleManager,
     updater: update::UpdateManager,
     operation: Mutex<()>,
@@ -185,7 +187,7 @@ async fn desktop_command(
             | "service.diagnose"
             | "updates.state"
             | "lifecycle.state"
-            | "token.load"
+            | "connection.state"
     );
     // Serialize mutation of the owned child, portable data, and updater.
     let _guard = if read_only {
@@ -201,7 +203,12 @@ async fn desktop_command(
     if state.shutdown_started.load(Ordering::SeqCst) && !read_only {
         return Err("Desktop 正在退出".into());
     }
+    // Local lifecycle/maintenance commands never act on a remote Service.
+    if matches!(namespace, "service" | "lifecycle" | "plugins") && !state.connection.local() {
+        return Err("当前连接为远端或未启用；请切换到本机连接才能管理本机后端".into());
+    }
     match namespace {
+        "connection" => connection::dispatch(&app, &state.connection, action, args).await,
         "service" => {
             let p = &state.portable;
             let result = match action {
@@ -262,7 +269,10 @@ async fn desktop_command(
             Ok(value)
         }
         "updates" => update_command(&app, &state, action, args).await,
-        "token" | "ai" | "plugins" => native::dispatch(&app, &command, args).await,
+        // Keyring credentials are write-only to the renderer and only loaded
+        // by the authenticated, origin-bound native transport.
+        "token" => Err("请通过 Service 连接管理凭据".into()),
+        "ai" | "plugins" => native::dispatch(&app, &command, args).await,
         "app" if action == "openExternal" => {
             let raw = args.get("url").and_then(Value::as_str).ok_or("链接缺失")?;
             let url = url::Url::parse(raw).map_err(|_| "无效链接")?;
@@ -304,7 +314,10 @@ fn desktop_smoke_probe(
 ) -> Result<(), String> {
     if window.label() != "main"
         || !state.smoke_started.load(Ordering::SeqCst)
-        || !state.smoke.as_ref().is_some_and(|(mode, _)| mode == "full")
+        || !state
+            .smoke
+            .as_ref()
+            .is_some_and(|(mode, _)| matches!(mode.as_str(), "full" | "lite"))
         || version != VERSION
     {
         return Err("无效的隔离测试探针".into());
@@ -328,6 +341,8 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             desktop_command,
+            connection::desktop_api_request,
+            connection::desktop_api_cancel,
             desktop_ready,
             desktop_smoke_probe
         ])
@@ -347,9 +362,20 @@ fn main() {
                 portable.data_root(),
                 VERSION.into(),
             );
-            let auto = lifecycle.auto_start() && !lifecycle.recovery_pending();
+            let edition =
+                std::fs::read(resource_root(app.handle()).join("wepush-next-package.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .and_then(|value| value["edition"].as_str().map(str::to_owned))
+                    .filter(|edition| matches!(edition.as_str(), "full" | "lite"))
+                    .unwrap_or_else(|| "unknown".into());
+            let connection = connection::ConnectionManager::new(&profile, edition)
+                .map_err(std::io::Error::other)?;
+            let auto =
+                connection.local() && lifecycle.auto_start() && !lifecycle.recovery_pending();
             app.manage(DesktopState {
                 portable,
+                connection,
                 lifecycle,
                 updater: update::UpdateManager::new(profile, VERSION.into()),
                 operation: Mutex::new(()),
@@ -376,7 +402,9 @@ fn main() {
                 tauri::async_runtime::spawn(async move {
                     let s = app.state::<DesktopState>();
                     let _lock = s.operation.lock().await;
-                    let _ = s.portable.start(None).await;
+                    if s.connection.local() {
+                        let _ = s.portable.start(None).await;
+                    }
                 });
             }
             Ok(())

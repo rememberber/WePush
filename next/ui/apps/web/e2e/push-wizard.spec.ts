@@ -6,7 +6,8 @@ const common = { workspaceId, createdAt: timestamp, updatedAt: timestamp, versio
 const provider = { providerId: "smtp", displayName: "SMTP 邮件", implementationVersion: "1.0.0", capabilities: ["dry_run"], maximumConcurrency: 16,
   links: { accountSchema: "/api/v1/schemas/account", messageSchema: "/api/v1/schemas/message", recipientSchema: "/api/v1/schemas/recipient" } };
 
-async function fixture(page: Page, dryPass = true) {
+async function fixture(page: Page, dryPass = true, twoWorkspaces = false) {
+  const schedules: Record<string, unknown>[] = [];
   const accounts: Record<string, unknown>[] = [], messages: Record<string, unknown>[] = [], audiences: Record<string, unknown>[] = [], jobs: Record<string, unknown>[] = [];
   const calls: Array<{ path: string; body: Record<string, unknown>; key?: string }> = [];
   let polls = 0;
@@ -23,7 +24,7 @@ async function fixture(page: Page, dryPass = true) {
     if (path.endsWith("/system/info")) response = { product: "WePush Next", version: "1.4.0", mode: "standalone", serverTime: timestamp };
     else if (path.endsWith("/providers")) response = [provider];
     else if (path.endsWith("/agents")) response = [];
-    else if (path.endsWith("/workspaces")) response = [{ id: workspaceId, name: "Local workspace", status: "ACTIVE", createdAt: timestamp, version: 1 }];
+    else if (path.endsWith("/workspaces")) response = [{ id: workspaceId, name: "Local workspace", status: "ACTIVE", createdAt: timestamp, version: 1 }, ...(twoWorkspaces ? [{ id: "ws_other", name: "Second workspace", status: "ACTIVE", createdAt: timestamp, version: 1 }] : [])];
     else if (path.endsWith("/overview")) response = { activeRuns: 0, totalRuns: 0, succeededRuns: 0, problemRuns: 0, active: [], recent: [], trend: [] };
     else if (path.endsWith("/schemas/account")) response = { type: "object", properties: { host: { type: "string", title: "服务器", default: "localhost" } }, required: ["host"] };
     else if (path.endsWith("/schemas/message")) response = { type: "object", properties: { subject: { type: "string", title: "主题", default: "测试消息" } }, required: ["subject"] };
@@ -40,6 +41,9 @@ async function fixture(page: Page, dryPass = true) {
     } else if (path.endsWith("/jobs")) {
       if (method === "POST") { response = { ...common, ...body, id: "job_test", archived: false, policies: {} }; jobs.push(response as Record<string, unknown>); }
       else response = pageOf(jobs);
+    } else if (path.endsWith("/schedules")) {
+      if (method === "POST") { response = { ...common, ...body, id: "schedule_test", nextFireAt: "2026-12-28T01:00:00Z" }; schedules.push(response as Record<string, unknown>); }
+      else response = pageOf(schedules);
     } else if (path.endsWith("/run-confirmation")) {
       response = { jobId: "job_test", jobName: jobs[0]?.name, providerId: "smtp", providerVersion: "1.0.0", accountId: "account_test", accountName: accounts[0]?.name, audienceId: "audience_test", audienceName: audiences[0]?.name, audienceCount: 2, targetConcurrency: 1, rateLimitPermits: 1, rateLimitPeriod: "PT1S", policies: {}, estimatedItems: 2, expiresAt: new Date(Date.now() + 300_000).toISOString(), confirmationToken: "test-only-token" };
     } else if (path.endsWith("/runs") && method === "POST") {
@@ -53,7 +57,7 @@ async function fixture(page: Page, dryPass = true) {
     } else response = pageOf([]);
     await route.fulfill({ json: response });
   });
-  return { calls, accounts, messages, audiences, jobs, failNextLiveResponse: () => { rejectFirstLive = true; }, loseNextAccountResponse: () => { loseAccountResponse = true; } };
+  return { calls, accounts, messages, audiences, jobs, schedules, failNextLiveResponse: () => { rejectFirstLive = true; }, loseNextAccountResponse: () => { loseAccountResponse = true; } };
 }
 
 async function fillWizard(page: Page) {
@@ -160,4 +164,74 @@ test("an account save with a lost response reloads the resource instead of creat
   await page.getByRole("button", { name: "下一步", exact: true }).click();
   await expect(page.getByLabel("消息名称")).toBeVisible();
   expect(mock.calls.filter((call) => call.path.endsWith("/accounts"))).toHaveLength(1);
+});
+
+test("CSV file maps source columns, shows sample variable substitution and saves exactly validated recipients", async ({ page }) => {
+  const mock = await fixture(page);
+  await page.goto("/");
+  await expect(page.getByText("Service 已连接")).toBeVisible();
+  await page.getByRole("navigation", {name:"主导航"}).getByRole("button", {name:"新建推送", exact:true}).click();
+  await page.getByRole("button", {name:/SMTP 邮件/}).click();
+  await page.getByRole("button",{name:"下一步",exact:true}).click();
+  await page.getByRole("button",{name:"保存账号并继续"}).click();
+  await page.locator("#schema-field-subject").fill("你好 {{name}}");
+  await page.getByText("模板变量预览 · 1 个").click();
+  await page.getByLabel("示例变量 name").fill("示例用户");
+  await expect(page.locator(".template-preview pre")).toContainText("你好 示例用户");
+  await page.getByRole("button",{name:"保存消息并继续"}).click();
+  await page.getByLabel("导入 CSV / TSV / TXT 文件").setInputFiles({name:"fixture.csv",mimeType:"text/csv",buffer:Buffer.from('Email,Title\r\n"one@example.invalid","甲,同学"\r\n"two@example.invalid","乙"')});
+  await expect(page.getByLabel("名单列名")).toHaveValue("Email, Title");
+  await page.getByLabel("名单列名").fill("email, name");
+  await expect(page.getByText("有效名单")).toContainText("2");
+  await page.getByText("预览前 5 条（数据只在本地显示）").click();
+  await expect(page.locator(".wizard-preview-table")).toContainText("甲,同学");
+  await page.getByRole("button",{name:"保存受众并继续"}).click();
+  await expect(page.getByRole("heading",{name:"模拟测试",exact:true})).toBeVisible();
+  expect(mock.calls.find(call => call.path.endsWith("/audiences"))?.body.recipients).toEqual([{itemId:"one@example.invalid",fields:{email:"one@example.invalid",name:"甲,同学"}},{itemId:"two@example.invalid",fields:{email:"two@example.invalid",name:"乙"}}]);
+  expect(mock.calls.filter(call=>call.path.endsWith("/runs"))).toHaveLength(0);
+});
+
+test("schedule preview uses explicit timezone and creation does not enable real delivery", async ({page})=>{
+  const mock = await fixture(page);
+  mock.jobs.push({...common,id:"job_schedule",name:"Synthetic job",enabled:true,policies:{},accountId:"a",messageId:"m",audienceId:"r"});
+  await page.goto("/");
+  await expect(page.getByText("Service 已连接")).toBeVisible();
+  await page.getByRole("navigation",{name:"主导航"}).getByRole("button",{name:"任务与调度", exact:true}).click();
+  await page.getByLabel("调度时区").fill("not/a-zone");
+  await expect(page.getByRole("button",{name:"创建停用调度"})).toBeDisabled();
+  await page.getByLabel("调度时区").fill("Asia/Shanghai");
+  await expect(page.locator(".schedule-preview")).toContainText("Asia/Shanghai");
+  await expect(page.locator(".schedule-preview")).toContainText("09:00:00");
+  await page.getByRole("button",{name:"创建停用调度"}).click();
+  await expect(page.getByText("参考时间（停用）", {exact:false})).toBeVisible();
+  expect(mock.calls.find(call => call.path.endsWith("/schedules"))?.body).toMatchObject({jobId:"job_schedule",timezone:"Asia/Shanghai",enabled:false,misfirePolicy:"SKIP"});
+  expect(mock.calls.filter(call=>call.path.endsWith("/runs"))).toHaveLength(0);
+});
+
+
+test("wizard resumes an in-memory draft across navigation and clears it only after an explicit workspace switch", async ({ page }) => {
+  const mock = await fixture(page, true, true);
+  await page.goto("/");
+  await expect(page.locator(".connection-pill")).toHaveAttribute("aria-label", "Service 已连接");
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const start = nav.getByRole("button", { name: "新建推送", exact: true });
+  await start.click();
+  await page.getByRole("button", { name: /SMTP 邮件/ }).click();
+  await page.getByRole("button", { name: "下一步", exact: true }).click();
+  await page.getByLabel("账号名称").fill("synthetic-draft-only");
+  await nav.getByRole("button", { name: "总览", exact: true }).click();
+  await start.click();
+  await expect(page.getByLabel("账号名称")).toHaveValue("synthetic-draft-only");
+  const picker = page.getByRole("combobox", { name: "选择 Workspace" });
+  page.once("dialog", dialog => dialog.dismiss());
+  await picker.selectOption("ws_other");
+  await expect(picker).toHaveValue("ws_default");
+  await expect(page.getByLabel("账号名称")).toHaveValue("synthetic-draft-only");
+  page.once("dialog", dialog => dialog.accept());
+  await picker.selectOption("ws_other");
+  await expect(page.locator(".connection-pill")).toHaveAttribute("aria-label", "Service 已连接");
+  await expect(picker).toHaveValue("ws_other");
+  await expect(page.getByLabel("账号名称")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("synthetic-draft-only");
+  expect(mock.calls).toHaveLength(0);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type SystemInfo, type Workspace } from "@wepush-next/api-client";
 import { Badge } from "@wepush-next/ui";
 import { type PageId, navigation } from "./navigation";
@@ -9,9 +9,9 @@ export function serviceDisplayHost(baseUrl: string): string {
 }
 
 export function Sidebar({ activePage, onNavigate, connected, system, workspaces, workspaceId, onWorkspaceChange,
-  activeRuns, serviceHost, globalAdmin, workspaceAdmin }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
+  activeRuns, serviceHost, globalAdmin, workspaceAdmin, canWrite, portableControl }: { activePage: PageId; onNavigate: (page: PageId) => void; connected: boolean;
     system?: SystemInfo; workspaces: Workspace[]; workspaceId: string; onWorkspaceChange: (id: string) => void;
-    activeRuns: number; serviceHost: string; globalAdmin: boolean; workspaceAdmin: boolean }) {
+    activeRuns: number; serviceHost: string; globalAdmin: boolean; workspaceAdmin: boolean; canWrite: boolean; portableControl?: ReactNode }) {
   const standalone = system?.mode.toLowerCase() === "standalone";
   const selected = workspaces.find((workspace) => workspace.id === workspaceId);
   return (
@@ -33,7 +33,7 @@ export function Sidebar({ activePage, onNavigate, connected, system, workspaces,
         {navigation.map((group) => (
           <section key={group.label}>
             <h2>{group.label}</h2>
-            {group.items.filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration")).map((item) => (
+            {group.items.filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration") && (canWrite || item.id !== "wizard")).map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -55,6 +55,7 @@ export function Sidebar({ activePage, onNavigate, connected, system, workspaces,
         <span className={connected ? "status-dot status-dot--online" : "status-dot"} />
         <span><strong>{connected ? "Service 已连接" : "Service 未连接"}</strong><small title={serviceHost}>{serviceHost}</small></span>
       </div>
+      {portableControl}
       <button className="profile-row" type="button" title="设置与诊断" aria-label="设置与诊断" onClick={() => onNavigate("settings")}>
         <span className="profile-avatar"><Icon name="settings" /></span>
         <span><strong>设置与诊断</strong><small>Service · Token</small></span>
@@ -95,7 +96,7 @@ export function Topbar({ title, connected, theme, onToggleTheme, onOpenCommand, 
   );
 }
 
-export function CommandPalette({ open, onClose, onNavigate, globalAdmin, workspaceAdmin }: { open: boolean; onClose: () => void; onNavigate: (page: PageId) => void; globalAdmin: boolean; workspaceAdmin: boolean }) {
+export function CommandPalette({ open, onClose, onNavigate, globalAdmin, workspaceAdmin, canWrite }: { open: boolean; onClose: () => void; onNavigate: (page: PageId) => void; globalAdmin: boolean; workspaceAdmin: boolean; canWrite: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -106,7 +107,7 @@ export function CommandPalette({ open, onClose, onNavigate, globalAdmin, workspa
     jobs: "job schedule 定时 任务 调度", agents: "agent 执行器", docs: "api 文档 接口", migration: "classic migrate 迁移 导入 旧版", settings: "setting 设置 诊断 token AI MCP",
   };
   const matches = navigation.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })))
-    .filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration"))
+    .filter((item) => (globalAdmin || item.id !== "agents") && (workspaceAdmin || item.id !== "migration") && (canWrite || item.id !== "wizard"))
     .filter((item) => (item.label + " " + searchTerms[item.id]).toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(() => {
     const dialog = dialogRef.current;

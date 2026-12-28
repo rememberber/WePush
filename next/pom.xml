@@ -6,7 +6,7 @@
 
     <groupId>com.fangxuele.wepush.next</groupId>
     <artifactId>wepush-next-parent</artifactId>
-    <version>1.7.4</version>
+    <version>1.8.0</version>
     <packaging>pom</packaging>
 
     <name>WePush Next</name>

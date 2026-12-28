@@ -6,7 +6,7 @@ import { SecretSetupPanel } from "./secret-setup";
 import { type DesktopCommandResult } from "./desktop-bridge";
 import { PanelHeader, Icon } from "./feature-shared";
 
-export function ProvidersPage({ client, workspaceId, providers, loading, canManageSecrets }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[]; loading: boolean; canManageSecrets: boolean }) {
+export function ProvidersPage({ client, workspaceId, providers, loading, canManageSecrets, canWrite = true, isLocalConnection = true }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[]; loading: boolean; canManageSecrets: boolean; canWrite?: boolean; isLocalConnection?: boolean }) {
   const [selectedId, setSelectedId] = useState<string>();
   const selected = providers.find((provider) => provider.providerId === selectedId) ?? providers[0];
   const [schema, setSchema] = useState<JsonSchema>();
@@ -18,7 +18,7 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
   const [pluginName, setPluginName] = useState<string>();
   const [pluginResult, setPluginResult] = useState<DesktopCommandResult>();
   const [pluginBusy, setPluginBusy] = useState(false);
-  const desktopPlugins = window.wepushDesktop?.plugins;
+  const desktopPlugins = isLocalConnection ? window.wepushDesktop?.plugins : undefined;
 
   useEffect(() => {
     if (!selected) return;
@@ -42,7 +42,7 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
   }, [client, selected]);
 
   async function saveAccount() {
-    if (!selected || !schema || saving || !accountName.trim() || validateSchema(schema, formValue).length) return;
+    if (!canWrite || !selected || !schema || saving || !accountName.trim() || validateSchema(schema, formValue).length) return;
     setSaving(true);
     setSchemaError(undefined);
     try {
@@ -61,7 +61,7 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
   }
 
   async function stagePlugin() {
-    if (!desktopPlugins) return;
+    if (!canWrite || !canManageSecrets || !desktopPlugins) return;
     setPluginBusy(true);
     try {
       const result = await desktopPlugins.selectAndStage();
@@ -73,7 +73,7 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
   }
 
   async function changePlugin(action: "activate" | "rollback") {
-    if (!desktopPlugins || !pluginName) return;
+    if (!canWrite || !canManageSecrets || !desktopPlugins || !pluginName) return;
     setPluginBusy(true);
     try {
       setPluginResult(await desktopPlugins[action](pluginName));
@@ -86,7 +86,7 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
     <div className="page">
       <section className="page-heading page-heading--compact">
         <div><p className="eyebrow">EXTENSIBILITY</p><h2>Providers</h2><p>发现消息能力，并通过 Provider Schema 可视化配置连接。</p></div>
-        <Button variant="primary" disabled={!desktopPlugins || pluginBusy} onClick={() => void stagePlugin()}>
+        <Button variant="primary" disabled={!canWrite || !canManageSecrets || !desktopPlugins || pluginBusy} onClick={() => void stagePlugin()}>
           {pluginBusy ? "处理中…" : "＋ 本地安装 Provider"}
         </Button>
       </section>
@@ -122,13 +122,13 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
               </div>
               <div className="section-divider" />
               <div className="form-heading"><div><h3>连接配置</h3><p>字段来自当前 Provider 的 Account Schema。</p></div><Badge tone="info">Dynamic Schema</Badge></div>
-              <label className="simple-field"><span>账号名称</span><input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></label>
+              <fieldset disabled={!canWrite} className="readonly-form"><label className="simple-field"><span>账号名称</span><input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></label>
               {schemaError ? <div className="inline-error">{schemaError}</div> : null}
               {savedAccount ? <div className="inline-success">账号 {savedAccount.name} 已保存，可以继续创建消息和受众。</div> : null}
               {!schema && !schemaError ? <div className="loading-row"><Spinner />正在加载配置 Schema…</div> : null}
               {canManageSecrets ? <SecretSetupPanel client={client} workspaceId={workspaceId} /> : <p className="api-description">密钥请由工作区管理员准备，再填写 SecretRef。</p>}
               {schema ? <SchemaForm schema={schema} value={formValue} onChange={setFormValue} /> : null}
-              <div className="form-actions"><Button disabled={!savedAccount} onClick={() => savedAccount && void client.testAccount(savedAccount.id, "PT10S", workspaceId).then((result) => window.alert(result.successful ? "连接成功" : result.diagnostic))}>测试已保存连接</Button><Button variant="primary" onClick={() => void saveAccount()} disabled={saving || !schema || !accountName.trim() || validateSchema(schema, formValue).length > 0}>{saving ? "保存中…" : "保存账号"}</Button></div>
+              <div className="form-actions"><Button disabled={!canWrite || !savedAccount} onClick={() => savedAccount && void client.testAccount(savedAccount.id, "PT10S", workspaceId).then((result) => window.alert(result.successful ? "连接成功" : result.diagnostic))}>测试已保存连接</Button><Button variant="primary" onClick={() => void saveAccount()} disabled={!canWrite || saving || !schema || !accountName.trim() || validateSchema(schema, formValue).length > 0}>{saving ? "保存中…" : "保存账号"}</Button></div></fieldset>
             </>
           ) : <EmptyState icon={<Icon name="plug" />} title="选择一个 Provider" description="发现 Provider 后即可查看并渲染其实时配置 Schema。" />}
         </section>
@@ -140,9 +140,9 @@ export function ProvidersPage({ client, workspaceId, providers, loading, canMana
         {pluginResult ? <div className={pluginResult.ok ? "inline-success" : "inline-error"}>{pluginResult.message}</div> : null}
         {pluginResult?.output ? <pre className="response-body"><code>{pluginResult.output}</code></pre> : null}
         <div className="form-actions">
-          <Button disabled={!desktopPlugins || pluginBusy} onClick={() => void stagePlugin()}>校验并 Stage</Button>
-          <Button variant="primary" disabled={!desktopPlugins || !pluginName || pluginBusy} onClick={() => void changePlugin("activate")}>Activate</Button>
-          <Button disabled={!desktopPlugins || !pluginName || pluginBusy} onClick={() => void changePlugin("rollback")}>Rollback</Button>
+          <Button disabled={!canWrite || !canManageSecrets || !desktopPlugins || pluginBusy} onClick={() => void stagePlugin()}>校验并 Stage</Button>
+          <Button variant="primary" disabled={!canWrite || !canManageSecrets || !desktopPlugins || !pluginName || pluginBusy} onClick={() => void changePlugin("activate")}>Activate</Button>
+          <Button disabled={!canWrite || !canManageSecrets || !desktopPlugins || !pluginName || pluginBusy} onClick={() => void changePlugin("rollback")}>Rollback</Button>
         </div>
         {pluginName ? <p className="api-description">当前操作目标：<code>{pluginName}</code></p> : null}
       </section>

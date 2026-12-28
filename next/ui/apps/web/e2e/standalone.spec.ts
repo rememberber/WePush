@@ -14,7 +14,7 @@ test("loads the self-hosted workspace, discovers Providers and keeps browser tok
   await expect(page.getByText("Service 已连接")).toBeVisible();
   await expect(page.getByText("Standalone", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Providers" }).click();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Providers", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Providers", level: 2 })).toBeVisible();
   await expect(page.getByText("Local HTTP", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("浏览器不会获得本机文件或服务管理权限")).toBeVisible();
@@ -307,4 +307,23 @@ test("Desktop update UI works with Service offline, reports download progress an
   expect(await page.evaluate(() => (window as unknown as { installs: number }).installs)).toBe(0);
   await page.getByRole("button", { name: "退出并自动安装" }).click();
   expect(await page.evaluate(() => (window as unknown as { installs: number }).installs)).toBe(1);
+});
+
+
+test("rejected replacement Token does not alter saved credentials or verified identity", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("wepush.apiToken", "synthetic-old-token"));
+  await page.route("**/api/v1/**", async (route) => {
+    if (route.request().headers()["authorization"] === "Bearer synthetic-invalid-token") {
+      return route.fulfill({ status: 401, json: { error: "fixture rejected" } });
+    }
+    return respond(route);
+  });
+  await page.goto("/");
+  await expect(page.locator(".connection-pill")).toHaveAttribute("aria-label", "Service 已连接");
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByLabel("Bearer Token").fill("synthetic-invalid-token");
+  await page.getByRole("button", { name: "保存并验证" }).click();
+  await expect(page.getByText(/HTTP 401/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("wepush.apiToken"))).toBe("synthetic-old-token");
+  await expect(page.locator(".connection-pill")).toHaveAttribute("aria-label", "Service 已连接");
 });

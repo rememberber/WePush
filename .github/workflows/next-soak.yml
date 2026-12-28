@@ -11,6 +11,12 @@ on:
         default: '3600'
         type: choice
         options: ['300', '3600']
+      large_recipients:
+        description: One persisted synthetic volume Dry Run before steady soak
+        required: false
+        default: '100000'
+        type: choice
+        options: ['1000', '100000']
 
 permissions:
   contents: read
@@ -19,7 +25,7 @@ jobs:
   standalone-soak:
     name: ${{ matrix.database }} / Java ${{ matrix.java }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +51,7 @@ jobs:
       WEPUSH_TEST_POSTGRES_USERNAME: wepush
       WEPUSH_TEST_POSTGRES_PASSWORD: wepush-test
       SOAK_SECONDS: ${{ inputs.duration_seconds || '3600' }}
+      LARGE_RECIPIENTS: ${{ inputs.large_recipients || '100000' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -60,4 +67,29 @@ jobs:
           -Dtest=StandaloneSoakIntegrationTest
           -Dsurefire.failIfNoSpecifiedTests=false
           -Dwepush.soak.seconds=${SOAK_SECONDS}
+          -Dwepush.soak.large.items=${LARGE_RECIPIENTS}
+          -Dwepush.soak.large.timeout.seconds=1800
+          '-Dwepush.test.jvm.args=--enable-native-access=ALL-UNNAMED -Xmx2g'
           test
+      - name: Publish actual synthetic evidence and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-soak-${{ matrix.database }}-java-${{ matrix.java }}
+          path: |
+            next/service/service-app/target/quality-reports/synthetic-soak.json
+            next/service/service-app/target/surefire-reports/*StandaloneSoakIntegrationTest*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Summarize successful run
+        if: success()
+        shell: bash
+        run: |
+          test -s next/service/service-app/target/quality-reports/synthetic-soak.json
+          {
+            echo '### Isolated synthetic test evidence'
+            echo '```json'
+            cat next/service/service-app/target/quality-reports/synthetic-soak.json
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

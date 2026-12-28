@@ -373,10 +373,12 @@ export class ApiError extends Error {
 export class WePushClient {
   readonly baseUrl: string;
   private token: string;
+  private readonly transport?: typeof fetch;
 
-  constructor(baseUrl = defaultBaseUrl(), token = defaultToken()) {
+  constructor(baseUrl = defaultBaseUrl(), token = defaultToken(), transport?: typeof fetch) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.token = token;
+    this.transport = transport;
   }
 
   setToken(token: string): void {
@@ -418,7 +420,7 @@ export class WePushClient {
   }
 
   async diagnosticBundle(signal?: AbortSignal): Promise<Blob> {
-    const response = await fetch(this.resolve("/api/v1/system/diagnostics"), {
+    const response = await this.request(this.resolve("/api/v1/system/diagnostics"), {
       method: "POST", headers: this.headers({ Accept: "application/zip" }), signal,
     });
     if (!response.ok) throw new ApiError(response.status, await response.text());
@@ -468,7 +470,7 @@ export class WePushClient {
 
   async resetAuthenticationCircuit(accountId: string, workspaceId = "ws_default",
     signal?: AbortSignal): Promise<AuthenticationCircuit> {
-    const response = await fetch(this.resolve(this.workspacePath(workspaceId,
+    const response = await this.request(this.resolve(this.workspacePath(workspaceId,
       `/accounts/${pathId(accountId)}/authentication-circuit`)), {
       method: "DELETE", headers: this.headers({ Accept: "application/json" }), signal,
     });
@@ -553,7 +555,7 @@ export class WePushClient {
     if (request.itemIdColumn) form.set("itemIdColumn", request.itemIdColumn);
     if (request.delimiter) form.set("delimiter", request.delimiter);
     form.set("fieldMapping", JSON.stringify(request.fieldMapping ?? {}));
-    const response = await fetch(this.resolve(this.workspacePath(workspaceId, "/audience-imports")),
+    const response = await this.request(this.resolve(this.workspacePath(workspaceId, "/audience-imports")),
       { method: "POST", headers: this.headers({ Accept: "application/json" }), body: form, signal });
     const body = await response.text();
     if (!response.ok) throw new ApiError(response.status, body);
@@ -561,7 +563,7 @@ export class WePushClient {
   }
 
   async previewClassicMigration(file: File, workspaceId = "ws_default", signal?: AbortSignal,scheduleTimezone?: string): Promise<ClassicMigrationPreview> {
-    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, "/classic-migration/preview"+(scheduleTimezone?"?"+new URLSearchParams({scheduleTimezone}):""))), {
+    const response = await this.request(this.secureUploadDestination(this.workspacePath(workspaceId, "/classic-migration/preview"+(scheduleTimezone?"?"+new URLSearchParams({scheduleTimezone}):""))), {
       method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
     });
     const body = await response.text();
@@ -572,7 +574,7 @@ export class WePushClient {
   async commitClassicMigration(file: File, fingerprint: string, workspaceId = "ws_default", signal?: AbortSignal,scheduleTimezone?: string): Promise<ClassicMigrationResult> {
     const query = new URLSearchParams({ fingerprint, backupConfirmed: "true" });
     if(scheduleTimezone) query.set("scheduleTimezone",scheduleTimezone);
-    const response = await fetch(this.secureUploadDestination(this.workspacePath(workspaceId, `/classic-migration/commit?${query}`)), {
+    const response = await this.request(this.secureUploadDestination(this.workspacePath(workspaceId, `/classic-migration/commit?${query}`)), {
       method: "POST", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/octet-stream" }), body: file, signal,
     });
     const body = await response.text();
@@ -588,7 +590,7 @@ export class WePushClient {
 
   async downloadAudienceImportErrors(importId: string, workspaceId = "ws_default",
     signal?: AbortSignal): Promise<Blob> {
-    const response = await fetch(this.resolve(this.workspacePath(workspaceId,
+    const response = await this.request(this.resolve(this.workspacePath(workspaceId,
       `/audience-imports/${pathId(importId)}/errors.csv`)), { headers: this.headers(), signal });
     if (!response.ok) throw new ApiError(response.status, await response.text());
     return response.blob();
@@ -681,28 +683,68 @@ export class WePushClient {
     workspaceId = "ws_default", signal?: AbortSignal): Promise<string> {
     const headers = this.headers({ Accept: "text/event-stream" });
     if (afterSequence) headers["Last-Event-ID"] = afterSequence;
-    const response = await fetch(this.runEventsUrl(runId, workspaceId), { headers, signal });
+    const response = await this.request(this.runEventsUrl(runId, workspaceId), { headers, signal });
     if (!response.ok || !response.body) throw new ApiError(response.status, await response.text());
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     let lastSequence = afterSequence;
-    while (true) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
-      let boundary = buffer.indexOf("\n\n");
-      while (boundary >= 0) {
-        const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
-        let id = ""; let type = "message"; const data: string[] = [];
-        for (const line of block.split("\n")) {
-          if (line.startsWith("id:")) id = line.slice(3).trimStart();
-          else if (line.startsWith("event:")) type = line.slice(6).trimStart();
-          else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+    let id = "";
+    let type = "message";
+    let data: string[] = [];
+    let eventSize = 0;
+    const line = (value: string) => {
+      eventSize += value.length + 1;
+      if (eventSize > 1024 * 1024) throw new Error("Service event frame exceeds 1 MiB");
+      if (value === "") {
+        if (data.length && !signal?.aborted) {
+          // Every Service event is identified by a monotonic numeric sequence.
+          // Keep the checkpoint stable if an intermediary replays old frames.
+          const forward = !id || !lastSequence || !/^\d+$/.test(id) || !/^\d+$/.test(lastSequence)
+            || BigInt(id) > BigInt(lastSequence);
+          if (forward) {
+            receive({ id, type, data: data.join("\n") });
+            if (id) lastSequence = id;
+          }
         }
-        if (id || data.length) { receive({ id, type, data: data.join("\n") }); if (id) lastSequence = id; }
-        boundary = buffer.indexOf("\n\n");
+        id = ""; type = "message"; data = []; eventSize = 0;
+        return;
       }
-      if (done) return lastSequence;
+      if (value.startsWith(":")) return;
+      const delimiter = value.indexOf(":");
+      const field = delimiter < 0 ? value : value.slice(0, delimiter);
+      const raw = delimiter < 0 ? "" : value.slice(delimiter + 1);
+      const content = raw.startsWith(" ") ? raw.slice(1) : raw;
+      if (field === "id" && !content.includes("\0")) id = content;
+      else if (field === "event") type = content;
+      else if (field === "data") data.push(content);
+    };
+    const abort = () => { void reader.cancel().catch(() => undefined); };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      if (signal?.aborted) abort();
+      while (!signal?.aborted) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        // Hold a trailing CR until the next chunk to distinguish CRLF split
+        // across reads from bare CR line termination.
+        let boundary = buffer.search(/[\r\n]/);
+        while (boundary >= 0 && !signal?.aborted) {
+          if (!done && buffer[boundary] === "\r" && boundary === buffer.length - 1) break;
+          const separator = buffer[boundary] === "\r" && buffer[boundary + 1] === "\n" ? 2 : 1;
+          line(buffer.slice(0, boundary));
+          buffer = buffer.slice(boundary + separator);
+          boundary = buffer.search(/[\r\n]/);
+        }
+        if (buffer.length + eventSize > 1024 * 1024) throw new Error("Service event frame exceeds 1 MiB");
+        // Do not dispatch an incomplete event at EOF.
+        if (done) break;
+      }
+      return lastSequence;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
     }
   }
 
@@ -747,7 +789,7 @@ export class WePushClient {
 
   async downloadArtifact(artifactId: string, workspaceId = "ws_default",
     signal?: AbortSignal): Promise<Blob> {
-    const response = await fetch(this.resolve(
+    const response = await this.request(this.resolve(
       this.workspacePath(workspaceId, `/artifacts/${pathId(artifactId)}/content`),
     ), {
       headers: this.headers({ Accept: "application/octet-stream" }),
@@ -790,7 +832,7 @@ export class WePushClient {
 
   async replaceSecretSecure(namespace: string, name: string, version: string, value: string,
     workspaceId = "ws_default", signal?: AbortSignal): Promise<SecretMetadata> {
-    const response = await fetch(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
+    const response = await this.request(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
       method: "PUT", redirect: "error", headers: this.headers({ Accept: "application/json", "Content-Type": "application/json" }),
       body: JSON.stringify({ value }), signal,
     });
@@ -801,7 +843,7 @@ export class WePushClient {
 
   async secureSecretMetadata(namespace: string, name: string, version: string,
     workspaceId = "ws_default", signal?: AbortSignal): Promise<SecretMetadata> {
-    const response = await fetch(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
+    const response = await this.request(this.secureUploadDestination(this.secretPath(workspaceId, namespace, name, version)), {
       method: "GET", redirect: "error", headers: this.headers({ Accept: "application/json" }), signal,
     });
     const body = await response.text();
@@ -887,7 +929,7 @@ export class WePushClient {
   async debugRequest(path: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
     requestBody?: string, signal?: AbortSignal): Promise<DebugResponse> {
     const startedAt = performance.now();
-    const response = await fetch(this.resolve(path), {
+    const response = await this.request(this.resolve(path), {
       method,
       headers: this.headers({ Accept: "application/json, text/plain, */*",
         ...(requestBody ? { "Content-Type": "application/json" } : {}) }),
@@ -909,7 +951,7 @@ export class WePushClient {
   }
 
   private async getJson<T>(path: string, signal?: AbortSignal, accept = "application/json"): Promise<T> {
-    const response = await fetch(this.resolve(path), {
+    const response = await this.request(this.resolve(path), {
       headers: this.headers({ Accept: accept }),
       signal,
     });
@@ -921,7 +963,7 @@ export class WePushClient {
   }
 
   private async requestText(path: string, signal?: AbortSignal): Promise<string> {
-    const response = await fetch(this.resolve(path), { headers: this.headers(), signal });
+    const response = await this.request(this.resolve(path), { headers: this.headers(), signal });
     const body = await response.text();
     if (!response.ok) {
       throw new ApiError(response.status, body);
@@ -936,7 +978,7 @@ export class WePushClient {
       "Content-Type": "application/json",
     });
     if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-    const response = await fetch(this.resolve(path), {
+    const response = await this.request(this.resolve(path), {
       method: "POST",
       headers,
       body: JSON.stringify(value),
@@ -948,7 +990,7 @@ export class WePushClient {
   }
 
   private async putJson<T>(path: string, value: unknown, signal?: AbortSignal): Promise<T> {
-    const response = await fetch(this.resolve(path), {
+    const response = await this.request(this.resolve(path), {
       method: "PUT",
       headers: this.headers({ Accept: "application/json", "Content-Type": "application/json" }),
       body: JSON.stringify(value),
@@ -960,7 +1002,7 @@ export class WePushClient {
   }
 
   private async patchJson<T>(path: string, value: unknown, signal?: AbortSignal): Promise<T> {
-    const response = await fetch(this.resolve(path), {
+    const response = await this.request(this.resolve(path), {
       method: "PATCH",
       headers: this.headers({ Accept: "application/json", "Content-Type": "application/json" }),
       body: JSON.stringify(value), signal,
@@ -971,12 +1013,16 @@ export class WePushClient {
   }
 
   private async deleteRequest(path: string, signal?: AbortSignal): Promise<void> {
-    const response = await fetch(this.resolve(path), { method: "DELETE", headers: this.headers(), signal });
+    const response = await this.request(this.resolve(path), { method: "DELETE", headers: this.headers(), signal });
     if (!response.ok) throw new ApiError(response.status, await response.text());
   }
 
+  private request(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return this.transport ? this.transport(input, init) : fetch(input, init);
+  }
+
   private headers(values: Record<string, string> = {}): Record<string, string> {
-    return this.token ? { ...values, Authorization: `Bearer ${this.token}` } : values;
+    return this.token && !this.transport ? { ...values, Authorization: `Bearer ${this.token}` } : values;
   }
 
   private runCommand(runId: string, command: string, value: unknown, idempotencyKey: string,
@@ -1016,7 +1062,7 @@ export class WePushClient {
       }
       return target.toString();
     }
-    if (path.startsWith("//") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) {
+    if (path.startsWith("//") || path.includes("\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) {
       throw new Error("API path must be relative to the configured Service");
     }
     return `${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { type Message, type ProviderSummary, WePushClient } from "@wepush-next/api-client";
 import { defaultsForSchema, SchemaForm, validateSchema, type JsonSchema } from "@wepush-next/schema-renderer";
 import { Badge, Button, EmptyState, Spinner } from "@wepush-next/ui";
+import { TemplatePreview } from "./template-preview";
 import { PanelHeader, shortId, Icon } from "./feature-shared";
 
-export function MessagesPage({ client, workspaceId, providers }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[] }) {
+export function MessagesPage({ client, workspaceId, providers, canWrite = true }: { client: WePushClient; workspaceId: string; providers: ProviderSummary[]; canWrite?: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [providerId, setProviderId] = useState<string>();
   const [schema, setSchema] = useState<JsonSchema>();
@@ -53,7 +54,7 @@ export function MessagesPage({ client, workspaceId, providers }: { client: WePus
   }, [client, selected]);
 
   async function createMessage() {
-    if (!selected || !schema || saving || !name.trim() || validateSchema(schema, content).length) return;
+    if (!canWrite || !selected || !schema || saving || !name.trim() || validateSchema(schema, content).length) return;
     setSaving(true);
     setError(undefined);
     try {
@@ -82,6 +83,7 @@ export function MessagesPage({ client, workspaceId, providers }: { client: WePus
   }
 
   async function messageAction(message: Message, kind: "copy" | "status") {
+    if (!canWrite) return;
     try {
       if (kind === "copy") {
         const copyName = window.prompt("副本名称", `${message.name} copy`); if (!copyName) return;
@@ -101,15 +103,16 @@ export function MessagesPage({ client, workspaceId, providers }: { client: WePus
       <div className="composer-layout">
         <section className="panel composer-panel">
           <PanelHeader title={editing ? `编辑 revision ${editing.revision}` : "新建消息"} description="保存内容变更会创建新的不可变 Revision" />
-          <label className="simple-field"><span>名称</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="simple-field"><span>Provider</span><select disabled={Boolean(editing)} value={selected?.providerId ?? ""} onChange={(event) => setProviderId(event.target.value)}>
+          <label className="simple-field"><span>名称</span><input readOnly={!canWrite} value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label className="simple-field"><span>Provider</span><select disabled={!canWrite || Boolean(editing)} value={selected?.providerId ?? ""} onChange={(event) => setProviderId(event.target.value)}>
             {providers.map((provider) => <option value={provider.providerId} key={provider.providerId}>{provider.displayName} · {provider.implementationVersion}</option>)}
           </select></label>
           {error ? <div className="inline-error">{error}</div> : null}
           {editing && !selected ? <div className="inline-error">原 Provider 版本暂不可用；请安装相同版本，或取消编辑。</div> : null}
           {!schema && selected ? <div className="loading-row"><Spinner />正在读取 Message Schema…</div> : null}
-          {schema ? <SchemaForm schema={schema} value={content} onChange={setContent} /> : null}
-          <div className="form-actions"><Button variant="primary" disabled={!selected || !schema || saving || !name.trim() || validateSchema(schema, content).length > 0} onClick={() => void createMessage()}>{saving ? "保存中…" : editing ? "保存新 Revision" : "保存消息"}</Button>{editing ? <Button onClick={() => { setEditing(undefined); setName(`Message ${messages.length + 1}`); setContent(schema ? defaultsForSchema(schema) : {}); }}>取消编辑</Button> : null}</div>
+          {schema ? <SchemaForm schema={schema} value={content} onChange={setContent} disabled={!canWrite} /> : null}
+          {schema ? <TemplatePreview content={content} /> : null}
+          <div className="form-actions"><Button variant="primary" disabled={!canWrite || !selected || !schema || saving || !name.trim() || validateSchema(schema, content).length > 0} onClick={() => void createMessage()}>{saving ? "保存中…" : editing ? "保存新 Revision" : "保存消息"}</Button>{editing ? <Button onClick={() => { setEditing(undefined); setName(`Message ${messages.length + 1}`); setContent(schema ? defaultsForSchema(schema) : {}); }}>取消编辑</Button> : null}</div>
           {editing ? <div className="api-safety-note"><span>Δ</span><p><strong>修订历史</strong><br />{revisions.map((item) => `r${item.revision}`).join(" → ") || "加载中"}<br />最近 Diff: {diff?.join(", ") || "无顶层字段变化"}</p></div> : null}
         </section>
         <section className="panel resource-list-panel">
@@ -118,7 +121,7 @@ export function MessagesPage({ client, workspaceId, providers }: { client: WePus
           <div className="resource-card-list">{messages.map((message) => <article key={message.id}>
             <span className="resource-card-icon"><Icon name="message" /></span>
             <div><strong>{message.name}</strong><small>{message.providerId} · revision {message.revision}</small><code>{shortId(message.contentHash)}</code></div>
-            <div className="heading-actions"><Badge tone="success">{message.status}</Badge><Button variant="ghost" onClick={() => void inspect(message)}>编辑/历史</Button><Button variant="ghost" onClick={() => void messageAction(message, "copy")}>复制</Button><Button variant="ghost" onClick={() => void messageAction(message, "status")}>{message.status === "ACTIVE" ? "停用" : "启用"}</Button></div>
+            <div className="heading-actions"><Badge tone="success">{message.status}</Badge><Button variant="ghost" onClick={() => void inspect(message)}>编辑/历史</Button><Button variant="ghost" disabled={!canWrite} onClick={() => void messageAction(message, "copy")}>复制</Button><Button variant="ghost" disabled={!canWrite} onClick={() => void messageAction(message, "status")}>{message.status === "ACTIVE" ? "停用" : "启用"}</Button></div>
           </article>)}</div>
           {nextCursor ? <div className="load-more-row"><Button variant="ghost" onClick={() => void load(true)}>加载更多</Button></div> : null}
         </section>

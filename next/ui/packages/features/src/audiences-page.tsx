@@ -4,7 +4,7 @@ import { Badge, Button, EmptyState } from "@wepush-next/ui";
 import { AudienceImportSource, type PreparedAudienceSource } from "./import-tools";
 import { PanelHeader, shortId, downloadBlob, Icon } from "./feature-shared";
 
-export function AudiencesPage({ client, workspaceId }: { client: WePushClient; workspaceId: string }) {
+export function AudiencesPage({ client, workspaceId, canWrite = true }: { client: WePushClient; workspaceId: string; canWrite?: boolean }) {
   const [audiences, setAudiences] = useState<Audience[]>([]);
   const [name, setName] = useState("Sample audience");
   const [file, setFile] = useState<File>();
@@ -41,6 +41,7 @@ export function AudiencesPage({ client, workspaceId }: { client: WePushClient; w
   }
 
   function chooseSource(source?: PreparedAudienceSource) {
+    if (!canWrite) return;
     setFile(source?.file); setPreview(undefined); setHeaders(source?.headers ?? []);
     setFormat(source?.format ?? "CSV"); setDelimiter(source?.delimiter); setError(undefined);
     if (!source) { setMapping({}); setItemIdColumn("itemId"); return; }
@@ -50,12 +51,14 @@ export function AudiencesPage({ client, workspaceId }: { client: WePushClient; w
       .filter((item) => item !== guessed || !/^(item_?id|id)$/i.test(item)).map((item) => [item, item])));
   }
 
+  useEffect(() => { if (!canWrite) { setFile(undefined); setPreview(undefined); setMapping({}); setHeaders([]); } }, [canWrite]);
+
   // The server's preview represents a specific file and mapping; changing inputs
   // invalidates it before any snapshot can be committed.
   useEffect(() => { setPreview(undefined); }, [name, file, format, delimiter, itemIdColumn, mapping, targetAudienceId]);
 
   async function uploadAudience() {
-    if (!file || saving || !name.trim()) return;
+    if (!canWrite || !file || saving || !name.trim()) return;
     const fieldMapping = Object.fromEntries(Object.entries(mapping).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
     if (new Set(Object.values(fieldMapping)).size !== Object.values(fieldMapping).length) { setError("映射目标字段不能重复。"); return; }
     setSaving(true);
@@ -71,7 +74,7 @@ export function AudiencesPage({ client, workspaceId }: { client: WePushClient; w
   }
 
   async function commitImport() {
-    if (!preview || saving) return; setSaving(true);
+    if (!canWrite || !preview || saving) return; setSaving(true);
     try { await client.commitAudienceImport(preview.id, workspaceId); setPreview(undefined); await load(); }
     catch (nextError) { setError(nextError instanceof Error ? nextError.message : "快照提交失败"); }
     finally { setSaving(false); }
@@ -92,16 +95,16 @@ export function AudiencesPage({ client, workspaceId }: { client: WePushClient; w
       <div className="composer-layout">
         <section className="panel composer-panel">
           <PanelHeader title="导入受众" description="选择文件 → 字段映射 → 预览 → 提交快照" />
-          <label className="simple-field"><span>名称</span><input disabled={saving} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="simple-field"><span>更新已有受众（可选）</span><select disabled={saving} value={targetAudienceId} onChange={(event) => setTargetAudienceId(event.target.value)}><option value="">创建新受众</option>{audiences.map((item) => <option key={item.id} value={item.id}>{item.name} · r{item.revision}</option>)}</select></label>
-          <AudienceImportSource onPrepared={chooseSource} disabled={saving} />
-          {headers.length ? <><label className="simple-field"><span>itemId 字段</span><select disabled={saving} value={itemIdColumn} onChange={(event) => setItemIdColumn(event.target.value)}>{headers.map((header) => <option key={header}>{header}</option>)}</select></label>
-            <div className="field-mapping"><strong>字段映射（可将 ID 同时映射为消息变量）</strong><small>配置至少一个映射时，空白列会被忽略；全部留空则使用 Service 默认映射。</small>{headers.map((header) => <label className="simple-field" key={header}><span>{header} →</span><input disabled={saving} value={mapping[header] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [header]: event.target.value }))} /></label>)}</div></> : null}
+          <label className="simple-field"><span>名称</span><input disabled={!canWrite || saving} value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label className="simple-field"><span>更新已有受众（可选）</span><select disabled={!canWrite || saving} value={targetAudienceId} onChange={(event) => setTargetAudienceId(event.target.value)}><option value="">创建新受众</option>{audiences.map((item) => <option key={item.id} value={item.id}>{item.name} · r{item.revision}</option>)}</select></label>
+          <AudienceImportSource onPrepared={chooseSource} disabled={!canWrite || saving} />
+          {headers.length ? <><label className="simple-field"><span>itemId 字段</span><select disabled={!canWrite || saving} value={itemIdColumn} onChange={(event) => setItemIdColumn(event.target.value)}>{headers.map((header) => <option key={header}>{header}</option>)}</select></label>
+            <div className="field-mapping"><strong>字段映射（可将 ID 同时映射为消息变量）</strong><small>配置至少一个映射时，空白列会被忽略；全部留空则使用 Service 默认映射。</small>{headers.map((header) => <label className="simple-field" key={header}><span>{header} →</span><input disabled={!canWrite || saving} value={mapping[header] ?? ""} onChange={(event) => setMapping((current) => ({ ...current, [header]: event.target.value }))} /></label>)}</div></> : null}
           {error ? <div className="inline-error">{error}</div> : null}
-          <div className="form-actions"><Button variant="primary" disabled={saving || !name.trim() || !file} onClick={() => void uploadAudience()}>{saving ? "流式导入中…" : "上传并预览"}</Button></div>
+          <div className="form-actions"><Button variant="primary" disabled={!canWrite || saving || !name.trim() || !file} onClick={() => void uploadAudience()}>{saving ? "流式导入中…" : "上传并预览"}</Button></div>
           {preview ? <div className="import-preview"><div className="run-counter-grid"><div><span>总行数</span><strong>{preview.totalRows}</strong></div><div><span>接受</span><strong>{preview.acceptedRows}</strong></div><div><span>错误</span><strong>{preview.rejectedRows}</strong></div><div><span>重复</span><strong>{preview.duplicateRows}</strong></div></div>
             <div className="result-table"><div className="result-row result-row--header"><span>Item</span><span>字段</span><span>状态</span><span>行</span><span>说明</span></div>{[...preview.acceptedPreview, ...preview.errorPreview].slice(0, 20).map((row) => <div className="result-row" key={row.sequence}><span>{row.itemId}</span><span>{Object.keys(row.fields).join(", ")}</span><span><Badge tone={row.accepted ? "success" : "danger"}>{row.accepted ? "ACCEPT" : "ERROR"}</Badge></span><span>{row.sequence}</span><span>{row.errorMessage || "—"}</span></div>)}</div>
-            <div className="form-actions"><Button variant="primary" disabled={!preview.acceptedRows || saving} onClick={() => void commitImport()}>确认并生成 Snapshot</Button>{preview.rejectedRows ? <Button onClick={() => void downloadErrors()}>下载错误行 CSV</Button> : null}</div></div> : null}
+            <p className="api-description">将仅保存 {preview.acceptedRows} 条接受记录；错误和重复记录不会进入快照。</p><div className="form-actions"><Button variant="primary" disabled={!canWrite || !preview.acceptedRows || saving} onClick={() => void commitImport()}>确认并生成 Snapshot</Button>{preview.rejectedRows ? <Button onClick={() => void downloadErrors()}>下载错误行 CSV</Button> : null}</div></div> : null}
         </section>
         <section className="panel resource-list-panel">
           <div className="list-toolbar"><strong>受众快照</strong><Badge>{audiences.length}</Badge><Button variant="ghost" onClick={() => void load()}>刷新</Button></div>

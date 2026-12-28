@@ -1,6 +1,6 @@
 {
   "name": "@wepush-next/features",
-  "version": "1.7.4",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,7 +8,8 @@
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@wepush-next/api-client": "workspace:*",

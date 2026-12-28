@@ -5,6 +5,46 @@ import { ApiError, WePushClient } from "./index";
 describe("WePushClient", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("decodes SSE split CRLF, deduplicates replay, and preserves whitespace", async () => {
+    const chunks = ["id: 8\r", "\nevent: PROGRESS\r\ndata:  payload\r", "\n\r\nid: 8\ndata: duplicate\n\n",
+      "id: 9\nevent: RUN_FINALIZED\ndata: done\n\n", "id: 10\ndata: unfinished"];
+    const body = new ReadableStream({ start(controller) {
+      chunks.forEach(chunk => controller.enqueue(new TextEncoder().encode(chunk)));
+      controller.close();
+    } });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const receive = vi.fn();
+    const client = new WePushClient("http://localhost:18990");
+    expect(await client.streamRunEvents("run", "7", receive, "workspace")).toBe("9");
+    expect(receive.mock.calls).toEqual([[{ id: "8", type: "PROGRESS", data: " payload" }],
+      [{ id: "9", type: "RUN_FINALIZED", data: "done" }]]);
+    expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ "Last-Event-ID": "7" }) }));
+  });
+
+  it("delegates native requests without passing renderer-held credentials and preserves scope", async () => {
+    const transport = vi.fn().mockResolvedValue(new Response(JSON.stringify({product:"WePush Next",version:"1.8.0",mode:"standalone"})));
+    const client = new WePushClient("https://fixture.invalid","renderer-secret",transport);
+    client.setToken("unexpected-local-secret");
+    await client.systemInfo();
+    expect(transport).toHaveBeenCalledWith("https://fixture.invalid/api/v1/system/info", expect.objectContaining({headers:{Accept:"application/json"}}));
+    await expect(client.debugGet("https://wrong.invalid/api/v1/system/info")).rejects.toThrow("Cross-origin");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("parses native SSE events across CRLF and multibyte chunk boundaries", async () => {
+    const bytes = new TextEncoder().encode("id: 17\r\nevent: item\r\ndata: 合成样本\r\n\r\n");
+    const stream = new ReadableStream({start(controller){
+      for(let i=0;i<bytes.length;i++)controller.enqueue(bytes.slice(i,i+1));
+      controller.close();
+    }});
+    const transport = vi.fn().mockResolvedValue(new Response(stream,{headers:{"Content-Type":"text/event-stream"}}));
+    const client = new WePushClient("https://fixture.invalid","",transport);
+    const receive=vi.fn();
+    expect(await client.streamRunEvents("run_1","16",receive,"ws_fixture")).toBe("17");
+    expect(receive).toHaveBeenCalledWith({id:"17",type:"item",data:"合成样本"});
+    expect(transport).toHaveBeenCalledWith("https://fixture.invalid/api/v1/workspaces/ws_fixture/runs/run_1/events",expect.objectContaining({headers:{Accept:"text/event-stream","Last-Event-ID":"16"}}));
+  });
   it("normalizes the base URL and reads system information", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ product: "WePush Next", version: "0.1.0", mode: "standalone", serverTime: "now" })),

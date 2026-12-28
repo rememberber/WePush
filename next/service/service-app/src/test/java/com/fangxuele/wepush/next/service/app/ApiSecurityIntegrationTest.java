@@ -26,6 +26,14 @@ class ApiSecurityIntegrationTest {
 
     @DynamicPropertySource
     static void configuration(DynamicPropertyRegistry registry) {
+        registry.add("wepush.mode", () -> "standalone");
+        registry.add("wepush.execution.mode", () -> "embedded");
+        registry.add("wepush.database.kind", () -> "sqlite");
+        registry.add("wepush.artifact.kind", () -> "local");
+        registry.add("wepush.artifact.root", () -> ROOT.resolve("artifacts").toString());
+        registry.add("wepush.secret.master-key-base64", () -> "");
+        registry.add("server.address", () -> "127.0.0.1");
+        registry.add("wepush.agent.grpc.address", () -> "127.0.0.1");
         registry.add("wepush.database.path", () -> ROOT.resolve("service.db").toString());
         registry.add("wepush.secret.master-key-path", () -> ROOT.resolve("master-key.json").toString());
         registry.add("wepush.agent.identity.ca-key-path", () -> ROOT.resolve("ca-key.pem").toString());
@@ -179,6 +187,92 @@ class ApiSecurityIntegrationTest {
         JsonNode revoked = json.readTree(get(path + "/api-tokens", workspaceAdmin).body());
         assertTrue(java.util.stream.StreamSupport.stream(revoked.spliterator(), false).anyMatch(
                 item -> viewerTokenId.equals(item.get("tokenId").asText()) && !item.get("revokedAt").isNull()));
+    }
+
+    @Test
+    void scopedRoleMatrixProtectsSyntheticBusinessWritesAndCrossTenantResults() throws Exception {
+        String wsId = json.readTree(post("/api/v1/workspaces", ADMIN,
+                "{\"name\":\"P3 synthetic role fixture\"}").body()).path("id").asText();
+        String ws = "/api/v1/workspaces/" + wsId;
+        String viewer = issue(ws, "VIEWER").path("token").asText();
+        JsonNode issuedOperator = issue(ws, "OPERATOR");
+        String operator = issuedOperator.path("token").asText();
+        String admin = issue(ws, "ADMIN").path("token").asText();
+        String accountBody = """
+                {"name":"synthetic-account","providerId":"wepush.http","providerVersion":"0.1.0",
+                 "configuration":{"baseUrl":"https://example.invalid","auth":{"type":"NONE"}}}
+                """;
+        for (String resource : java.util.List.of("accounts", "messages", "audiences", "jobs", "runs", "schedules", "overview")) {
+            for (String role : java.util.List.of(viewer, operator, admin)) {
+                assertEquals(200, get(ws + "/" + resource, role).statusCode(), resource);
+                assertEquals(403, get("/api/v1/workspaces/ws_default/" + resource, role).statusCode(), resource);
+            }
+        }
+        assertEquals(403, post(ws + "/accounts", viewer, accountBody).statusCode());
+        String account = createId(ws + "/accounts", operator, accountBody);
+        String message = createId(ws + "/messages", operator, """
+                {"name":"synthetic-message","providerId":"wepush.http","providerVersion":"0.1.0",
+                 "content":{"method":"POST","path":"/never-deliver","bodyTemplate":"{{text}}"}}
+                """);
+        String audience = createId(ws + "/audiences", operator, """
+                {"name":"synthetic-audience","recipients":[{"itemId":"fixture","fields":{"text":"fixture"}}]}
+                """);
+        String job = createId(ws + "/jobs", operator, """
+                {"name":"synthetic-job","accountId":"%s","messageId":"%s","audienceId":"%s","enabled":true}
+                """.formatted(account, message, audience));
+        String runPath = ws + "/jobs/" + job + "/runs";
+        String key = "role-matrix-" + UUID.randomUUID();
+        assertEquals(403, dryRun(runPath, viewer, key).statusCode());
+        HttpResponse<String> submitted = dryRun(runPath, operator, key);
+        assertEquals(202, submitted.statusCode(), submitted.body());
+        String run = json.readTree(submitted.body()).path("id").asText();
+        assertEquals(run, json.readTree(dryRun(runPath, operator, key).body()).path("id").asText());
+        assertEquals(403, dryRun("/api/v1/workspaces/ws_default/jobs/" + job + "/runs", operator, key).statusCode());
+        String runResource = ws + "/runs/" + run;
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+        JsonNode terminal = null;
+        while (System.nanoTime() < deadline) {
+            var state = json.readTree(get(runResource, viewer).body());
+            if (state.hasNonNull("endedAt")) { terminal = state; break; }
+            Thread.sleep(100);
+        }
+        assertTrue(terminal != null, "Synthetic Dry Run did not settle");
+        assertTrue(terminal.path("dryRun").asBoolean());
+        assertEquals("SUCCEEDED", terminal.path("state").asText());
+        assertEquals(1, terminal.at("/counters/succeeded").asInt());
+        assertEquals(0, terminal.at("/counters/unknown").asInt());
+        for (String role : java.util.List.of(viewer, operator, admin)) {
+            assertEquals(200, get(runResource, role).statusCode());
+            var page = json.readTree(get(runResource + "/items?limit=1", role).body());
+            assertEquals("VALIDATED", page.at("/items/0/submissionStatus").asText());
+            assertEquals("NOT_APPLICABLE", page.at("/items/0/deliveryStatus").asText());
+            assertEquals(403, get("/api/v1/workspaces/ws_default/runs/" + run + "/items", role).statusCode());
+        }
+        assertEquals(403, post(runResource + "/artifacts/result-export", viewer, "{}").statusCode());
+        assertEquals(403, post(runResource + "/receipt-check", viewer, "{\"itemId\":\"fixture\"}").statusCode());
+        assertEquals(403, get(ws + "/api-tokens", viewer).statusCode());
+        assertEquals(403, get(ws + "/api-tokens", operator).statusCode());
+        assertEquals(200, get(ws + "/api-tokens", admin).statusCode());
+        assertEquals(204, delete(ws + "/api-tokens/" + issuedOperator.path("tokenId").asText(), admin).statusCode());
+        assertEquals(401, get(runResource, operator).statusCode());
+        assertEquals(401, dryRun(runPath, operator, key).statusCode());
+        assertEquals(200, get(runResource, viewer).statusCode());
+    }
+
+    private String createId(String path, String token, String body) throws Exception {
+        var response = post(path, token, body);
+        assertEquals(201, response.statusCode(), response.body());
+        return json.readTree(response.body()).path("id").asText();
+    }
+
+    private HttpResponse<String> dryRun(String path, String token, String key) throws Exception {
+        return http.send(HttpRequest.newBuilder(uri(path))
+                .timeout(java.time.Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("Idempotency-Key", key)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"dryRun\":true,\"reason\":\"role-matrix\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private JsonNode issue(String path, String role) throws Exception {

@@ -1,6 +1,6 @@
 {
   "name": "@wepush-next/web",
-  "version": "1.7.4",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json",
     "preview": "vite preview --host 127.0.0.1",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test": "vitest run src/native-transport.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

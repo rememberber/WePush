@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::{Child, Command},
@@ -177,13 +177,6 @@ pub struct PortableManager {
     operation: Mutex<()>,
 }
 impl PortableManager {
-    pub fn new(app: AppHandle) -> Self {
-        let profile = app
-            .path()
-            .app_data_dir()
-            .expect("app data directory unavailable");
-        Self::with_profile(app, profile)
-    }
     pub fn with_profile(app: AppHandle, profile: PathBuf) -> Self {
         let bundled = crate::resource_root(&app).join("backend");
         Self {
@@ -229,20 +222,12 @@ impl PortableManager {
             Err(_) => None,
         }
     }
-    pub fn preferred_root(&self) -> Option<PathBuf> {
-        let v: Value = serde_json::from_slice(&fs::read(self.selection_path()).ok()?).ok()?;
-        if v["preferred"].as_bool()? {
-            Some(PathBuf::from(v["root"].as_str()?))
-        } else {
-            None
-        }
-    }
     pub fn backend_version(&self) -> Option<String> {
         let v: Value = serde_json::from_slice(
             &fs::read(self.state_root.join("portable-service-version.json")).ok()?,
         )
         .ok()?;
-        if self.root()? == PathBuf::from(v["root"].as_str()?) {
+        if self.root()? == Path::new(v["root"].as_str()?) {
             Some(v["version"].as_str()?.to_owned())
         } else {
             None
@@ -270,9 +255,6 @@ impl PortableManager {
         let mut state = self.state.lock().await;
         Self::reap(&mut state);
         state.child.is_none()
-    }
-    pub async fn is_owned_or_busy(&self) -> bool {
-        !self.idle().await
     }
     pub async fn ensure_idle(&self) -> Result<(), String> {
         if !self.idle().await {

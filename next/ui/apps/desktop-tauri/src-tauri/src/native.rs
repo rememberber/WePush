@@ -93,7 +93,7 @@ fn secure_entry(app: &AppHandle) -> Result<keyring::Entry, String> {
 fn token_marker(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(crate::profile_directory(app)?.join("token-in-keyring"))
 }
-fn token_load(app: &AppHandle) -> Result<Value, String> {
+pub(crate) fn token_load(app: &AppHandle) -> Result<Value, String> {
     // Fresh profiles don't touch Keychain/Secret Service. Never decrypt or import
     // Electron's api-token.enc. Users explicitly re-enter their token on migration.
     if !token_marker(app)?.is_file() {
@@ -105,7 +105,7 @@ fn token_load(app: &AppHandle) -> Result<Value, String> {
         Err(_) => Err("无法读取系统安全存储；请解锁后重试".into()),
     }
 }
-fn token_save(app: &AppHandle, token: &str) -> Result<Value, String> {
+pub(crate) fn token_save(app: &AppHandle, token: &str) -> Result<Value, String> {
     let token = token.trim();
     if token.is_empty() {
         return token_clear(app);
@@ -117,7 +117,11 @@ fn token_save(app: &AppHandle, token: &str) -> Result<Value, String> {
     persist_token(&marker, &secure_entry(app)?, token)?;
     Ok(Value::Null)
 }
-fn persist_token(marker: &Path, entry: &keyring::Entry, token: &str) -> Result<(), String> {
+pub(crate) fn persist_token(
+    marker: &Path,
+    entry: &keyring::Entry,
+    token: &str,
+) -> Result<(), String> {
     let parent = marker.parent().ok_or("无法定位桌面配置目录")?;
     fs::create_dir_all(parent).map_err(|_| "无法创建桌面配置目录")?;
     // Prepare only the non-secret marker before updating the vault. A marker
@@ -152,7 +156,7 @@ fn persist_token(marker: &Path, entry: &keyring::Entry, token: &str) -> Result<(
     Ok(())
 }
 
-fn token_clear(app: &AppHandle) -> Result<Value, String> {
+pub(crate) fn token_clear(app: &AppHandle) -> Result<Value, String> {
     let marker = token_marker(app)?;
     if marker.is_file() {
         match secure_entry(app)?.delete_credential() {

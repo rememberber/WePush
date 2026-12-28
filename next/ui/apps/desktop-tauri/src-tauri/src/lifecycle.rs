@@ -661,9 +661,6 @@ impl LifecycleManager {
         }
         serde_json::from_str(&read_small(&p, 65536)?).map_err(err)
     }
-    pub fn preferences(&self) -> Value {
-        serde_json::to_value(self.prefs().unwrap_or_default()).unwrap_or_default()
-    }
     pub fn recovery_pending(&self) -> bool {
         match self.record() {
             Ok(Some(r)) => r.phase == "pending",

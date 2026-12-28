@@ -51,7 +51,7 @@ test("run result rendering separates acceptance, delivery and dry-run with legac
   await expect(dryResult).not.toContainText("渠道受理");
 });
 
-test("P3 receipt queries update delivery only and unknown retry is explicitly separated", async ({ page }) => {
+test("receipt queries update delivery only and UNKNOWN is reconcile-only", async ({ page }) => {
   const writes: Array<{ path: string; body: unknown; key?: string }> = [];
   let checked = false;
   let retries = 0;
@@ -72,6 +72,7 @@ test("P3 receipt queries update delivery only and unknown retry is explicitly se
     else if (path.endsWith("/runs/live-fixture/items")) body = pageOf([
       { ...result, runId: "live-fixture", itemId: "receipt-fixture", providerCode: "ALIYUN_OK", submissionStatus: "ACCEPTED",
         deliveryStatus: checked ? "DELIVERED" : "NOT_VERIFIED", deliveryCheckedAt: checked ? now : undefined, receiptReference: "biz-fixture" },
+      { ...result, runId: "live-fixture", itemId: "unknown-fixture", state: "UNKNOWN", submissionStatus: "UNKNOWN", deliveryStatus: "UNKNOWN" },
     ]);
     else if (path.endsWith("/receipt-check")) {
       writes.push({ path, body: request.postDataJSON() });
@@ -101,13 +102,14 @@ test("P3 receipt queries update delivery only and unknown retry is explicitly se
   await expect(page.getByText("状态: FAILED, UNSENT", { exact: true })).toBeVisible();
   expect(writes[1].body).toEqual({ states: ["FAILED", "UNSENT"] });
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  page.once("dialog", dialog => dialog.dismiss());
-  await page.getByRole("button", { name: "核对后重发未知项" }).click();
+  await page.getByRole("button", { name: "查看未知项并核对" }).click();
+  await expect(page.locator(".result-row--run").filter({ hasText: "unknown-fixture" })).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "核对后重发未知项" })).toHaveCount(0);
   expect(writes.length).toBe(2);
-  page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "核对后重发未知项" }).click();
-  await expect(page.getByText("未知项可能已送达；仅在渠道对账后确认重发。此操作可能重复投递。")).toBeVisible();
-  expect(writes[2].body).toEqual({ states: ["UNKNOWN"] });
+  await page.getByRole("button", { name: "重发失败或未发送项" }).click();
+  await expect(page.getByText("状态: FAILED, UNSENT", { exact: true })).toBeVisible();
+  expect(writes[2].body).toEqual({ states: ["FAILED", "UNSENT"] });
   // Simulated responses only. A lost response must not change idempotency key.
   await page.getByRole("button", { name: "确认重发", exact: true }).click();
   await expect(page.getByText(/再次确认将复用本次请求编号/)).toBeVisible();

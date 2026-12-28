@@ -2,12 +2,20 @@
 // only inside Tauri. The Rust dispatcher remains independently allowlisted.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { WePushDesktopBridge } from "@wepush-next/features";
+import { probeConnection } from "./native-transport";
+import type { DesktopConnectionState, WePushDesktopBridge } from "@wepush-next/features";
 
 const command = <T>(name: string, args: Record<string, unknown> = {}): Promise<T> =>
   invoke<T>("desktop_command", { command: name, args }).catch((error: unknown) => {
     throw error instanceof Error ? error : new Error(String(error));
   });
+
+export const connectionChangedEvent = "wepush-desktop-connection-changed";
+const connectionMutation = async (action:string,args:Record<string,unknown>) => {
+  const next = await command<DesktopConnectionState>("connection."+action,args);
+  window.dispatchEvent(new CustomEvent(connectionChangedEvent,{detail:next}));
+  return next;
+};
 
 export function installTauriBridge(): boolean {
   if (window.wepushDesktop || !isTauri()) return false;
@@ -37,10 +45,24 @@ export function installTauriBridge(): boolean {
       upgrade: () => command("lifecycle.upgrade"),
       rollback: () => command("lifecycle.rollback"),
     }),
+    connection: Object.freeze<NonNullable<WePushDesktopBridge["connection"]>>({
+      state:()=>command("connection.state"),
+      add:(revision,name,origin)=>connectionMutation("add",{revision,name,origin}),
+      activate:(revision,id,token)=>connectionMutation("activate",{revision,id,token}),
+      setToken:(revision,token)=>connectionMutation("setToken",{revision,token}),
+      remove:(revision,id)=>connectionMutation("remove",{revision,id}),
+      reset:(revision)=>connectionMutation("reset",{revision}),
+      test:async(revision)=>{
+        const state=await command<DesktopConnectionState>("connection.state");
+        if(state.revision!==revision)throw new Error("连接已切换，请重新测试");
+        return probeConnection(state);
+      }
+    }),
     token: Object.freeze<NonNullable<WePushDesktopBridge["token"]>>({
-      load: () => command("token.load"),
-      save: (token) => command("token.save", { token }),
-      clear: () => command("token.clear"),
+      // Retain the compatibility shape, never expose native Token plaintext.
+      load: async () => "",
+      save: async () => { throw new Error("请通过 Service 连接管理凭据"); },
+      clear: async () => { throw new Error("请通过 Service 连接管理凭据"); },
     }),
     ai: Object.freeze<NonNullable<WePushDesktopBridge["ai"]>>({
       install: (target, url, workspace) => command("ai.install", { target, url, workspace }),

@@ -30,3 +30,10 @@
 .push-wizard textarea { resize: vertical; width: 100%; }
 @media(max-width: 1080px) { .push-wizard .wizard-layout { grid-template-columns: minmax(0, 1fr); } }
 @media(max-width: 640px) { .push-wizard .wizard-progress { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; } .push-wizard .wizard-progress li { padding: 6px 2px; } }
+.wizard-csv-options { display:grid; gap: 8px; }
+.wizard-preview-table { overflow:auto; max-height:240px; }
+.wizard-preview-table table { border-collapse:collapse; width:100%; font-size:12px; }
+.wizard-preview-table th,.wizard-preview-table td { border:1px solid var(--wp-border); padding:7px 9px; text-align:left; max-width:240px; overflow-wrap:anywhere; }
+.template-preview { margin:12px 0; }
+.template-preview summary { cursor:pointer; color:var(--wp-accent); }
+.template-preview .wizard-content-preview { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:250px; }
