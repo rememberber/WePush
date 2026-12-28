@@ -50,9 +50,10 @@ try {
   await stat(executable);
   const child=spawn(executable,["--wepush-profile-dir="+profile,"--wepush-native-smoke="+edition],{stdio:"inherit",cwd:profile});
   const code=await new Promise((ok,fail)=>{
-    child.once("error",fail);child.once("exit",ok);
+    // Wait for the owned process to exit AND its stdio handles to close.
+    child.once("error",fail);child.once("close",ok);
     timer=setTimeout(()=>{child.kill("SIGTERM");fail(Error("Native fixture timed out"));},180000);
-  });
+  }).finally(()=>clearTimeout(timer));
   const report=JSON.parse(await readFile(join(profile,"native-smoke-result.json"),"utf8"));
   if(code!==0||report.ok!==true||report.rendererReady!==true||report.edition!==edition||report.version!==version||
     report.webviewServiceReachable!==true||report.dryRunItems!==(edition==="full"?2:0)||report.persistedAfterRestart!==(edition==="full")||
@@ -60,13 +61,19 @@ try {
   const evidence={...report,platform:os,architecture:arch,checkedAt:new Date().toISOString(),
     archive:archiveName,archiveSha256:await digest(archive),actualInstallFormat:os==="macos"?"dmg":os==="linux"?"tar.gz":"zip",
     ...(os==="macos"?{dmgSha256:await digest(join(root,"release",stem+".dmg"))}:{})};
+  // WebView2 can release its isolated profile/install file handles shortly
+  // after the Tauri process closes. Node's bounded recursive rm retries handle
+  // transient EBUSY/EPERM/ENOTEMPTY without swallowing a genuine cleanup failure.
+  // Twenty linear 250ms retries allow at most 52.5s of delay per directory.
+  const cleanupOptions={recursive:true,force:true,maxRetries:20,retryDelay:250};
+  await rm(profile,cleanupOptions);
+  if(installRoot) await rm(installRoot,cleanupOptions);
+  console.log("Isolated profile and installation removed");
   console.log(JSON.stringify(evidence));
   await writeFile(join(root,"release",`native-smoke-${edition}.json`),JSON.stringify(evidence,null,2));
   if(process.env.GITHUB_STEP_SUMMARY) {
     const {appendFile}=await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY,`### Verified native ${edition} (${os}/${arch})\n\n\`\`\`json\n${JSON.stringify(evidence,null,2)}\n\`\`\`\n`);
   }
-  await rm(profile,{recursive:true,force:true});
-  if(installRoot) await rm(installRoot,{recursive:true,force:true});
 } catch(e) { console.error("Retained isolated fixture for diagnosis:",profile,installRoot||""); throw e; }
 finally {clearTimeout(timer);}
