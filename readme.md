@@ -19,26 +19,26 @@ WePush 采用 Classic 与 Next 双轨发展。两条产品线彼此独立，允�
 | 产品线 | 当前定位 | 适合场景 | 入口 |
 | --- | --- | --- | --- |
 | WePush Classic | 稳定桌面客户端 | 微信、短信、邮件、HTTP 等成熟批量推送场景 | [Classic 5.4.1 下载](https://github.com/rememberber/WePush/releases/tag/v5.4.1) |
-| WePush Next | `1.7.4` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.7.4 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.7.4) |
+| WePush Next | `1.8.0` Stable | 三平台离线自部署、1.x 兼容承诺、Service/Agent、资源治理、AI 助手接入、可恢复运维、WebUI/Desktop 与可扩展 Provider | [Next 1.8.0 下载](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0) |
 
 当前源码的 Classic 与 Next 均要求 JDK 25+ 构建；不含运行时的发行包及 Java SDK 要求 Java 25+。完整安装包内置 Java 25 运行时。
 
-### Next 3 分钟快速体验（1.7.4）
+### Next 3 分钟快速体验（1.8.0）
 
 | 本机系统 | Desktop Full（含 Java 和便携后端） | Desktop Lite（纯客户端） |
 | --- | --- | --- |
-| macOS Apple Silicon | [下载 DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-1.7.4-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-1.7.4-macos-arm64.zip) | [DMG](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-lite-1.7.4-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-lite-1.7.4-macos-arm64.zip) |
-| Windows x64 | [下载 ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-1.7.4-windows-x64.zip) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-lite-1.7.4-windows-x64.zip) |
-| Linux x64 | [下载 TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-1.7.4-linux-x64.tar.gz) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/wepush-next-desktop-tauri-lite-1.7.4-linux-x64.tar.gz) |
+| macOS Apple Silicon | [下载 DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.zip) | [DMG](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.dmg) · [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.zip) |
+| Windows x64 | [下载 ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-windows-x64.zip) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-windows-x64.zip) |
+| Linux x64 | [下载 TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-linux-x64.tar.gz) | [下载](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-linux-x64.tar.gz) |
 
-1. 首次从 Electron 升级请先阅读 [Tauri 迁移指南](next/docs/tauri-migration.md)。下载并核对签名元数据和同一 [Release 的 SHA256SUMS](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/SHA256SUMS)，macOS 双击 DMG 拖入 Applications（或解压 ZIP）；Windows/Linux 解压打开 Desktop。
-2. 点击 **启动便携式后端**，等待 **Service 已连接**；不需要管理员权限。
+1. 首次从 Electron 升级请先阅读 [Tauri 迁移指南](next/docs/tauri-migration.md)。下载并核对签名元数据和同一 [Release 的 SHA256SUMS](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/SHA256SUMS)，macOS 双击 DMG 拖入 Applications（或解压 ZIP）；Windows/Linux 解压打开 Desktop。
+2. Full 点击 **启动便携式后端**；Lite 连接现有本机 Service，或在设置 → 连接与身份添加远程 HTTPS Service。等待 **Service 已连接**。
 3. 使用 **新建推送** 向导选择渠道，准备账号、消息和受众，先执行 **Dry Run**，核对结果。Dry Run 不会投递真实消息。
-4. 需要退出或维护数据时，在设置的本机 Service 面板点击 **停止便携式后端**，或正常退出应用；数据会保留。
+4. Full 需要退出或维护本机数据时，在设置的本机 Service 面板点击 **停止便携式后端**，或正常退出应用；数据会保留。退出远程连接不会停止独立 Service。
 
 [完整用户指南](next/docs/user-guide.md) · [渠道兼容矩阵](next/docs/classic-next-channel-matrix.md) · [Classic 迁移指南](next/docs/classic-migration.md)
 
-团队自建：Service 与 Agent 提供公开的多架构 OCI 镜像，可使用 Docker Compose 或 Kubernetes；发布版本为固定标签 `ghcr.io/rememberber/wepush-next-service:1.7.4` 与 `ghcr.io/rememberber/wepush-next-agent:1.7.4`。安装、认证、备份与升级请参阅[部署与运维](next/docs/deployment-and-operations.md)。
+团队自建：Service 与 Agent 提供公开的多架构 OCI 镜像，可使用 Docker Compose 或 Kubernetes；发布版本为固定标签 `ghcr.io/rememberber/wepush-next-service:1.8.0` 与 `ghcr.io/rememberber/wepush-next-agent:1.8.0`。安装、认证、备份与升级请参阅[部署与运维](next/docs/deployment-and-operations.md)。
 
 ### AI 助手接入：Codex、MCP 与 Skill
 
@@ -70,6 +70,10 @@ Classic 和 Next 均支持让 Codex 等 AI 助手使用 WePush。可一键安装
 Next 是位于 [`next/`](next/) 的完整新架构产品线，包含 Core Engine、Provider SPI、可安装 Service、远程 Agent、Remote/Embedded Java SDK、React WebUI 和 Tauri Desktop。`1.7.0` 在 1.5.0 基线上继承 P3，并切换为原生轻量外壳；保持 1.x API 与 Agent 协议兼容，新数据库 V18 回滚须恢复升级前备份。
 
 Next 的长期定位是由用户自行下载、安装、部署和运维的开源产品。项目不建设承载用户业务数据的官方公共 SaaS，不提供注册、计费、订阅或公共租户平台，也不规划云 KMS/Secret Manager 集成。用户可以在自己的环境中运行 Standalone，或自行搭建 Server/HA 和远程 Agent。
+
+#### 1.8.0：任务可靠性、桌面多连接与工作流
+
+运行中心终态事件流停止、分页保持；Tauri Full/Lite 按源隔离本机与远程 HTTPS 凭证，远程服务不受桌面启停影响。向导草稿保护、CSV 与模板预览、默认停用调度、紧凑资源列表和可搜索 OpenAPI。详见 [1.8.0 发行说明](next/docs/releases/1.8.0.md)。
 
 #### 1.7.4：默认自动更新，保留用户选择
 
@@ -149,7 +153,7 @@ Tauri 主界面正常加载后以及持续运行每 24 小时，自动回收过�
 
 当前典型调用关系为：`WebUI / Desktop UI / Remote Java SDK → Service API → Service → 内嵌 Core Engine`；远程执行时则由 `Service → Agent → Core Engine → Provider` 完成发送。进程内集成使用 `业务 Java 应用 → Embedded Java SDK → Core Engine → Provider`，不经过 Service。
 
-第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.7.4` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.7.4) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.7.4/SHA256SUMS) 校验完整性。
+第一次使用请从[《WePush Next 对外使用指南》](next/docs/user-guide.md)开始。macOS/Windows 发行物按项目约定不使用商业代码签名，请只从 [`next-v1.8.0` GitHub Release](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0) 下载，并使用同一 Release 中的 [`SHA256SUMS`](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/SHA256SUMS) 校验完整性。
 
 - [Next 项目说明](next/README.md)
 - [产品目标、边界与路线图](next/docs/product-scope-and-roadmap.md)
