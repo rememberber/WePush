@@ -55,6 +55,8 @@ mvn clean package -Pmac-apple-silicon -Dmaven.test.skip=true
 
 ## Classic 5.1.5 起的安全重启更新
 
+- 首次安装或缺失对应设置时，默认自动检查更新和静默下载；保留明确保存的关闭选择。后台下载不自动安装，继续使用已验证签名及用户确认的重启流程。
+
 - Classic 继续使用 `v{semver}` 标签，Next 的 `next-v*` 和两者数据目录保持独立。首次从 5.1.4 或更早版升级到 5.1.5，须退出旧应用，从官方 GitHub Release 手动安装；5.1.5 起使用新机制。
 - `version_summary.json` 仅作为更新提示；更新包从准确版本的 GitHub Release 获取。发行工作流为四个平台打包 `WePush-{version}-classic-update-{platform}.zip`，用实际 Java 更新器解压、验证身份及 macOS ad-hoc 签名。`classic-update-manifest.txt` 和 64 字节 `.sig` 绑定仓库、标签、提交、四个包的大小/ SHA-256，使用固定官方 Ed25519 公钥及独立 Classic 签名域。私钥只在正式发行 job 使用。GitHub 来源证明和原有手动安装附件均保留。
 - 传统 `download_links.json` 仅指向普通安装器或旧便携压缩包，绝不指向内部 OTA ZIP。手动补传不允许修改已签名 OTA 资产。正式 Release 已存在时停止，不自动覆盖。
