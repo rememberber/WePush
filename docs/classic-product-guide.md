@@ -1,6 +1,6 @@
-# Classic 5.4.1 使用与迁移指南
+# Classic 5.4.2 使用与迁移指南
 
-Classic 是独立的 Java 25 + Swing + FlatLaf 桌面客户端，不依赖 Next 后端。当前稳定版为 [5.4.1](https://github.com/rememberber/WePush/releases/tag/v5.4.1)，请从[官方下载表](../download.md)选择 Windows x64、Linux x64 或 macOS Apple Silicon/Intel 完整安装包，内置 Java Runtime。Mac 安装推荐已核验 DMG 拖入 Applications，不关闭系统安全保护。现有 WePush 首页的内容、Logo、赞赏与帮助入口保留，独立新增「工作台」标签；原来的五步推送流程仍可直接使用。
+Classic 是独立的 Java 25 + Swing + FlatLaf 桌面客户端，不依赖 Next 后端。当前稳定版为 [5.4.2](https://github.com/rememberber/WePush/releases/tag/v5.4.2)，请从[官方下载表](../download.md)选择 Windows x64、Linux x64 或 macOS Apple Silicon/Intel 完整安装包，内置 Java Runtime。Mac 安装推荐已核验 DMG 拖入 Applications，不关闭系统安全保护。现有 WePush 首页的内容、Logo、赞赏与帮助入口保留，独立新增「工作台」标签；原来的五步推送流程仍可直接使用。
 
 ![Classic 5.4.1 原生工作台（独立合成配置）](../assets/screenshots/classic-5.4.1/workbench-dark.png)
 
@@ -26,7 +26,7 @@ Classic 是独立的 Java 25 + Swing + FlatLaf 桌面客户端，不依赖 Next 
 
 - 工作台、渠道、账号、消息、人群和任务分别提供快捷入口，窗口大小、字体主题和分栏根据系统与使用习惯调整。设置分为常规、邮件通知和外部数据库；邮件联通测试必须明确同意实际发送，不修改保存的账号。新外部数据库配置推荐验证 TLS 证书，已有配置保留兼容模式并显示安全提醒。
 - 诊断或日志分享前仍需核对敏感信息；维护仅针对本软件可识别、已明确允许、安全到期的文件，用户自有数据和不确定的备份不得被自动删除。
-- 5.4.1 新配置默认采用 Flat macOS Dark 风格，默认自动检查和静默验证下载，已有关闭选择保留。更新继续使用 5.1.5 起的签名 ZIP、独立助手、就绪信号和回滚，安装须明确确认重启；不在任务执行期间替换程序，不擅自覆盖业务数据。5.1.4 及更早用户先退出旧版手动安装当前 5.4.1；系统安装器管理的版本仍手动升级。详见[安全更新约定](../RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)。不含签名发布的本地候选不应作为公共自动更新版本。
+- 5.4.2 升级 FlatLaf 至 3.8.1，新配置仍默认采用 Flat macOS Dark 风格，默认自动检查和静默验证下载，已有关闭选择保留。更新继续使用 5.1.5 起的签名 ZIP、独立助手、就绪信号和回滚，安装须明确确认重启；不在任务执行期间替换程序，不擅自覆盖业务数据。5.1.4 及更早用户先退出旧版手动安装当前 5.4.2；系统安装器管理的版本仍手动升级。详见[安全更新约定](../RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)。不含签名发布的本地候选不应作为公共自动更新版本。
 
 ## 验证方法
 
@@ -48,8 +48,15 @@ python3 scripts/run_classic_ui_smoke.py
 - 已加入三平台 CI 原生截图及空跑回归工作项；Windows、Linux 的新候选实际原生 CI 尚未运行，外部真实供应商及数据库接入、跨机器迁移尚未实测。原 WePush 首页源码与 Next 均未修改，发布前单独完成上述本机验证；正式发行需经远程三平台 CI 与带签名的四平台构建。
 
 
-### Classic 5.4.1 当前验证
+### Classic 5.4.1 验证（历史记录）
 
 - [正式发行构建](https://github.com/rememberber/WePush/actions/runs/52201873536) 对应准确源码提交 `3db10b23f88ae549473ac50913271f8bfcb555d7`，成功发布 18 项附件。
 - 文档更新时在 Mac Apple Silicon 独立工作树重编译该 tag，两种主题原生合成验收均通过：7 个标签、独立工作台、2/2 空跑，本机 HTTP 实际请求为 0。[截图来源](readme-screenshots.md)。
 - 本地合成验收不代表真实供应商送达或所有跨版本、跨机器数据迁移组合已经验证。
+
+
+### Classic 5.4.2 当前验证
+
+- [正式发行构建](https://github.com/rememberber/WePush/actions/runs/52551488470) 对应准确源码提交 `7d688baebba2029e74b6fa8ce9fc5d04911d75d5`，成功发布 18 项附件，四平台自动更新资产的 Ed25519 签名清单与 GitHub SHA-256、大小一致。
+- [三平台原生回归](https://github.com/rememberber/WePush/actions/runs/52551488381) 全部通过；本地 Maven 125/125、发布工具 18/18。本机 Apple Silicon 双主题原生合成验收通过，真实发送为 0。
+- 正式 Release 实际下载的 ARM DMG 与 OTA ZIP 大小及 SHA-256 完全一致，DMG 校验与原更新包 Java 提取、macOS 签名校验均通过。保留 5.4.1 版本的历史合成截图；本次不调整界面布局或更新通道。

@@ -2,21 +2,21 @@
 
 仅推荐从项目准确版本的官方 GitHub Release 下载。Classic 与 Next 是独立产品，数据和自动更新通道不共享。
 
-## WePush Classic 5.4.1
+## WePush Classic 5.4.2
 
-[正式 Release](https://github.com/rememberber/WePush/releases/tag/v5.4.1) 提供以下官方安装包：
+[正式 Release](https://github.com/rememberber/WePush/releases/tag/v5.4.2) 提供以下官方安装包：
 
 | 系统 | 推荐首次安装 | 其他官方格式 |
 | --- | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.tar.gz) |
-| macOS Intel | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.tar.gz) |
-| Windows x64 | [EXE](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.exe) | [MSI](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.msi) · [便携 ZIP](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.deb) | [RPM](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64-64.rpm) · [便携 TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.tar.gz) |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-apple-silicon.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-apple-silicon.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-apple-silicon.tar.gz) |
+| macOS Intel | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-intel.dmg) | [PKG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-intel.pkg) · [TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-intel.tar.gz) |
+| Windows x64 | [EXE](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-windows-x64.exe) | [MSI](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-windows-x64.msi) · [便携 ZIP](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64.deb) | [RPM](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64-1-64.rpm) · [便携 TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64.tar.gz) |
 
 完整包内置 Java 25。Mac 应用推荐由已验证 DMG 拖入 Applications。Classic 专用 `classic-update-*.zip` 和签名清单是自动更新资产，不作为普通首装包推荐。手动安装文件可使用 GitHub CLI 验证构建来源，例如：
 
 ```bash
-gh attestation verify ./WePush-5.4.1-mac-apple-silicon.dmg --repo rememberber/WePush --signer-workflow rememberber/WePush/.github/workflows/build-installers.yml
+gh attestation verify ./WePush-5.4.2-mac-apple-silicon.dmg --repo rememberber/WePush --signer-workflow rememberber/WePush/.github/workflows/build-installers.yml
 ```
 
 [Classic 使用与迁移指南](docs/classic-product-guide.md) · [安全重启更新约定](RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)

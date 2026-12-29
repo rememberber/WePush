@@ -6,7 +6,7 @@
 
 > 专注批量推送的小而美的开源工具。让消息模板、目标人群、批量发送和执行结果更容易管理。
 
-[![Classic 5.4.1](https://img.shields.io/badge/Classic-5.4.1-blue.svg)](https://github.com/rememberber/WePush/releases/tag/v5.4.1)
+[![Classic 5.4.2](https://img.shields.io/badge/Classic-5.4.2-blue.svg)](https://github.com/rememberber/WePush/releases/tag/v5.4.2)
 [![Next 1.8.0](https://img.shields.io/badge/Next-1.8.0-green.svg)](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0)
 [![GitHub stars](https://img.shields.io/github/stars/rememberber/WePush.svg)](https://github.com/rememberber/WePush)
 [![Gitee stars](https://gitee.com/zhoubochina/WePush/badge/star.svg?theme=gvp)](https://gitee.com/zhoubochina/WePush/stargazers)
@@ -18,7 +18,7 @@
 
 WePush Classic 与 WePush Next 是独立演进的两条产品线，可以同时安装，不共享业务数据。它们均由用户自行运行，使用自己的渠道账号，不依赖 WePush 官方公共 SaaS、不提供代发或计费订阅。
 
-| | WePush Classic · 5.4.1 | WePush Next · 1.8.0 |
+| | WePush Classic · 5.4.2 | WePush Next · 1.8.0 |
 | --- | --- | --- |
 | 推荐给 | 希望在电脑上直接管理和批量推送消息的用户 | 希望轻量桌面、自建 Web 服务、定时任务、分布式 Agent 或 API 集成的用户 |
 | 应用形态 | Java Swing + FlatLaf 独立桌面软件 | Tauri 轻量桌面、WebUI、独立 Service/Agent、Java SDK |
@@ -26,18 +26,18 @@ WePush Classic 与 WePush Next 是独立演进的两条产品线，可以同时�
 | 渠道 | 27 项消息类型，包含历史渠道 | 14 个内置 Provider，另有 4 个可选独立签名运营商短信插件 |
 | AI 接入 | MCP / Skill：`wepush-classic` | MCP / Skill：`wepush` |
 | 文档 | [Classic 使用指南](docs/classic-product-guide.md) | [Next 产品说明](next/README.md) · [快速体验](next/docs/quickstart-3min.md) |
-| 稳定发行 | [Classic 5.4.1](https://github.com/rememberber/WePush/releases/tag/v5.4.1) | [Next 1.8.0](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0) |
+| 稳定发行 | [Classic 5.4.2](https://github.com/rememberber/WePush/releases/tag/v5.4.2) | [Next 1.8.0](https://github.com/rememberber/WePush/releases/tag/next-v1.8.0) |
 
 从 Classic 迁移到 Next 前，请先阅读[渠道兼容矩阵](next/docs/classic-next-channel-matrix.md)及[Classic 迁移指南](next/docs/classic-migration.md)。不要混用两版数据库。
 
 ## 下载与安装
 
-| 系统 | Classic 5.4.1 | Next Full 1.8.0（内置 Java 和便携后端） | Next Lite 1.8.0（纯客户端） |
+| 系统 | Classic 5.4.2 | Next Full 1.8.0（内置 Java 和便携后端） | Next Lite 1.8.0（纯客户端） |
 | --- | --- | --- | --- |
-| macOS Apple Silicon | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-apple-silicon.dmg) | [DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.dmg) | [DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.dmg) |
-| macOS Intel | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-mac-intel.dmg) | 暂无原生桌面包 | 暂无原生桌面包 |
-| Windows x64 | [EXE](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.exe) · [便携 ZIP](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-windows-x64.zip) | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-windows-x64.zip) | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.deb) · [RPM](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64-64.rpm) · [便携 TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.1/WePush-5.4.1-linux-x64.tar.gz) | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-linux-x64.tar.gz) | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-linux-x64.tar.gz) |
+| macOS Apple Silicon | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-apple-silicon.dmg) | [DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-macos-arm64.dmg) | [DMG（推荐）](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-macos-arm64.dmg) |
+| macOS Intel | [DMG](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-mac-intel.dmg) | 暂无原生桌面包 | 暂无原生桌面包 |
+| Windows x64 | [EXE](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-windows-x64.exe) · [便携 ZIP](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-windows-x64.zip) | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-windows-x64.zip) | [ZIP](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64.deb) · [RPM](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64-1-64.rpm) · [便携 TAR.GZ](https://github.com/rememberber/WePush/releases/download/v5.4.2/WePush-5.4.2-linux-x64.tar.gz) | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-1.8.0-linux-x64.tar.gz) | [TAR.GZ](https://github.com/rememberber/WePush/releases/download/next-v1.8.0/wepush-next-desktop-tauri-lite-1.8.0-linux-x64.tar.gz) |
 
 [更多下载格式、Service、SDK 和历史版本](download.md)。
 
@@ -50,7 +50,7 @@ WePush Classic 与 WePush Next 是独立演进的两条产品线，可以同时�
 
 ## WePush Classic
 
-稳定、独立的桌面客户端，保留原 WePush 首页和五步推送流程，并新增工作台、渠道搜索、导入校验、任务与历史保护、维护工具。5.4.1 默认采用 FlatLaf macOS Dark 风格，自动检查更新和后台静默验签下载默认开启；已有的明确关闭选择保持不变，安装仍需确认重启。
+稳定、独立的桌面客户端，保留原 WePush 首页和五步推送流程，并新增工作台、渠道搜索、导入校验、任务与历史保护、维护工具。5.4.2 升级 FlatLaf 至 3.8.1，保持现有界面及默认 macOS Dark 风格，自动检查更新和后台静默验签下载默认开启；已有的明确关闭选择保持不变，安装仍需确认重启。
 
 ![Classic 5.4.1 原生桌面：按分类搜索和收藏消息渠道](assets/screenshots/classic-5.4.1/channels-dark.png)
 
@@ -92,7 +92,7 @@ WePush Classic 与 WePush Next 是独立演进的两条产品线，可以同时�
 
 ### 更新与维护
 
-5.1.5 起提供签名验证、独立助手、原子替换、失败回滚、安全静默清理。5.1.4 或更早版本请先退出旧应用并手动安装当前正式版 5.4.1。官方可写 macOS 应用及用户目录 Windows/Linux 便携版可使用「重启安装新版本」；系统安装器管理的版本或权限受限时请手动升级。不跨版本覆盖业务数据。升级前先另存备份，详见[Classic 自动更新与发布约定](RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)。
+5.1.5 起提供签名验证、独立助手、原子替换、失败回滚、安全静默清理。5.1.4 或更早版本请先退出旧应用并手动安装当前正式版 5.4.2。官方可写 macOS 应用及用户目录 Windows/Linux 便携版可使用「重启安装新版本」；系统安装器管理的版本或权限受限时请手动升级。不跨版本覆盖业务数据。升级前先另存备份，详见[Classic 自动更新与发布约定](RELEASE_CONVENTIONS.md#classic-515-起的安全重启更新)。
 
 ## WePush Next
 
