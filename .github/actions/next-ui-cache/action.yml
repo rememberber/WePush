@@ -12,7 +12,7 @@ runs:
         store=$(pnpm store path)
         test -n "$store"
         printf 'store=%s\n' "$store" >> "$GITHUB_OUTPUT"
-        printf 'ELECTRON_CACHE=%s/wepush-next-electron-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        printf 'electron_config_cache=%s/wepush-next-electron-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
       continue-on-error: true
       with:
