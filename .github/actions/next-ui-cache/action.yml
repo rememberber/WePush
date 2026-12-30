@@ -1,0 +1,25 @@
+name: Cache locked UI dependencies
+description: Cache pnpm content-addressed store and upstream Electron archive, never node_modules or packages
+runs:
+  using: composite
+  steps:
+    - name: Resolve pnpm store and Electron cache
+      id: paths
+      shell: bash
+      working-directory: next/ui
+      run: |
+        set -euo pipefail
+        store=$(pnpm store path)
+        test -n "$store"
+        printf 'store=%s\n' "$store" >> "$GITHUB_OUTPUT"
+        printf 'ELECTRON_CACHE=%s/wepush-next-electron-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      continue-on-error: true
+      with:
+        path: ${{ steps.paths.outputs.store }}
+        key: wepush-next-pnpm-v11-node24-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('next/ui/pnpm-lock.yaml', 'next/ui/pnpm-workspace.yaml') }}
+    - uses: actions/cache@v4
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/wepush-next-electron-cache
+        key: wepush-next-electron-locked-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('next/ui/pnpm-lock.yaml') }}

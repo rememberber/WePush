@@ -14,27 +14,58 @@ runs:
       run: |
         rustup toolchain install stable --profile minimal
         rustup default stable
+    - name: Resolve exact Rust toolchain cache identity
+      id: rust
+      shell: bash
+      run: |
+        set -euo pipefail
+        identity=$({ rustc -vV; printf "%s\n" "${ImageOS:-unknown}" "${ImageVersion:-unknown}"; } | node -e 'const crypto=require("crypto"); let h=crypto.createHash("sha256"); process.stdin.on("data",x=>h.update(x)); process.stdin.on("end",()=>console.log(h.digest("hex")))')
+        echo "identity=$identity" >> "$GITHUB_OUTPUT"
+    - name: Restore locked Rust dependency cache
+      id: rust-cache
+      uses: actions/cache/restore@v4
+      continue-on-error: true
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+          ~/.cargo/git/db
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/deps
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/build
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/.fingerprint
+          next/ui/apps/desktop-tauri/src-tauri/target/release/deps
+          next/ui/apps/desktop-tauri/src-tauri/target/release/build
+          next/ui/apps/desktop-tauri/src-tauri/target/release/.fingerprint
+        key: wepush-next-rust-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.identity }}-${{ hashFiles('next/ui/apps/desktop-tauri/src-tauri/Cargo.lock', 'next/ui/apps/desktop-tauri/src-tauri/Cargo.toml') }}
+    - name: Remove app-specific outputs before compiling actual candidate
+      shell: bash
+      working-directory: next/ui/apps/desktop-tauri/src-tauri
+      run: |
+        cargo clean --locked --manifest-path Cargo.toml -p wepush-next-tauri
+        cargo clean --locked --manifest-path Cargo.toml --release -p wepush-next-tauri
     - name: Compile shared renderer and Rust tests
       shell: bash
       working-directory: next/ui
       run: |
         pnpm --filter @wepush-next/desktop-tauri prepare:desktop
         pnpm --filter @wepush-next/desktop-tauri test:native
-    - name: Build Full with Java runtime
+    - name: Build Full with Java runtime from this job's already staged renderer
       shell: bash
-      working-directory: next/ui
-      run: pnpm --filter @wepush-next/desktop-tauri package
+      working-directory: next/ui/apps/desktop-tauri
+      run: node scripts/package.mjs
     - name: Native Full isolated business smoke
       shell: bash
       working-directory: next/ui/apps/desktop-tauri
       run: |
         if [[ "$RUNNER_OS" == Linux ]]; then dbus-run-session -- xvfb-run -a node scripts/native-smoke.mjs full; else node scripts/native-smoke.mjs full; fi
-    - name: Build Lite without Java runtime
+    - name: Build Lite without Java runtime from the same freshly built renderer
       shell: bash
-      working-directory: next/ui
+      working-directory: next/ui/apps/desktop-tauri
       run: |
         unset WEPUSH_DESKTOP_BACKEND_ROOT
-        pnpm --filter @wepush-next/desktop-tauri package
+        node scripts/stage.mjs
+        node scripts/package.mjs
     - name: Native Lite isolated remote-client smoke
       shell: bash
       working-directory: next/ui/apps/desktop-tauri
@@ -44,3 +75,27 @@ runs:
       shell: bash
       working-directory: next/ui/apps/desktop-tauri/src-tauri
       run: cargo test --locked update::tests::packaged_archives_prepare_update -- --ignored --exact
+    - name: Strip app-specific outputs before saving dependency cache
+      if: steps.rust-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: next/ui/apps/desktop-tauri/src-tauri
+      run: |
+        cargo clean --locked --manifest-path Cargo.toml -p wepush-next-tauri
+        cargo clean --locked --manifest-path Cargo.toml --release -p wepush-next-tauri
+    - name: Save only locked dependency cache after successful real smoke
+      if: steps.rust-cache.outputs.cache-hit != 'true' && steps.rust-cache.outputs.cache-primary-key != ''
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/src
+          ~/.cargo/git/db
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/deps
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/build
+          next/ui/apps/desktop-tauri/src-tauri/target/debug/.fingerprint
+          next/ui/apps/desktop-tauri/src-tauri/target/release/deps
+          next/ui/apps/desktop-tauri/src-tauri/target/release/build
+          next/ui/apps/desktop-tauri/src-tauri/target/release/.fingerprint
+        key: ${{ steps.rust-cache.outputs.cache-primary-key }}

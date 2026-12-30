@@ -5,6 +5,8 @@ on:
     branches: ['**']
     paths:
       - 'next/**'
+      - '!next/docs/screenshots/**'
+      - '!next/ui/README.md'
       - '.github/workflows/next-ci.yml'
       - '.github/workflows/next-release.yml'
       - '.github/workflows/next-soak.yml'
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - 'next/**'
+      - '!next/docs/screenshots/**'
+      - '!next/ui/README.md'
       - '.github/workflows/next-ci.yml'
       - '.github/workflows/next-release.yml'
       - '.github/workflows/next-soak.yml'
@@ -25,6 +29,12 @@ on:
       - 'icons/web/**'
       - 'src/main/resources/icon/logo-*.png'
   workflow_dispatch:
+
+# Serialize only trusted same-SHA branch pushes. Either branch may build first;
+# the other reuses only a complete successful exact-commit run.
+concurrency:
+  group: wepush-next-ci-${{ (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_name == 'develop')) && github.sha || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -44,15 +54,15 @@ jobs:
           persist-credentials: false
       - name: Test artifact promotion policy (full verification is the default)
         run: python3 next/scripts/test-ci-artifacts.py
-      - name: Reuse only fully verified develop CI for the same master commit
+      - name: Reuse only fully verified mainline CI for the exact commit
         id: exact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           version=$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' next/pom.xml | head -1)
-          python3 next/scripts/ci-artifacts.py --version "$version" resolve --branch develop --optional
+          python3 next/scripts/ci-artifacts.py --version "$version" resolve --branch develop --branch master --optional
 
   java:
     name: Java, SQLite and architecture
@@ -177,9 +187,10 @@ jobs:
           node-version: '24'
       - name: Install pinned pnpm
         run: npm install --global pnpm@11.22.0
+      - uses: ./.github/actions/next-ui-cache
       - name: Install UI dependencies
         working-directory: next/ui
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
       - name: Verify UI module boundaries
         run: node next/scripts/verify-ui-boundaries.mjs
       - name: Audit UI dependency security (high and critical)
@@ -211,9 +222,10 @@ jobs:
           node-version: '24'
       - name: Install pinned pnpm
         run: npm install --global pnpm@11.22.0
+      - uses: ./.github/actions/next-ui-cache
       - name: Install UI dependencies
         working-directory: next/ui
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
       - name: Install pinned Electron runtime
         working-directory: next/ui
         run: node apps/desktop/node_modules/electron/install.js
@@ -290,9 +302,10 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --global pnpm@11.22.0
+      - uses: ./.github/actions/next-ui-cache
       - name: Build WebUI
         working-directory: next/ui
-        run: pnpm install --frozen-lockfile && pnpm --filter @wepush-next/web build
+        run: pnpm install --frozen-lockfile --prefer-offline && pnpm --filter @wepush-next/web build
       - name: Prepare pinned offline Windows service wrapper
         run: next/scripts/prepare-winsw.sh
       - name: Build release archives after verified jobs
@@ -451,9 +464,10 @@ jobs:
           node-version: '24'
       - name: Install pinned pnpm
         run: npm install --global pnpm@11.22.0
+      - uses: ./.github/actions/next-ui-cache
       - name: Install UI dependencies
         working-directory: next/ui
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
       - name: Install pinned Electron runtime
         working-directory: next/ui
         run: node apps/desktop/node_modules/electron/install.js

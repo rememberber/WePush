@@ -61,6 +61,9 @@ jobs:
             --body-output release-notes/java.md \
             --github-output "$GITHUB_OUTPUT"
 
+      - name: Test compact release evidence and strict archive source checks
+        run: python -m unittest scripts.test_release_evidence
+
       - name: Test release tooling
         run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
 
@@ -120,8 +123,10 @@ jobs:
         with:
           name: mac-apple-silicon
           path: |
-            dist/mac-apple-silicon
+            dist/mac-apple-silicon/*
+            !dist/mac-apple-silicon/*.jar
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
 
   package-windows-x64:
@@ -181,8 +186,10 @@ jobs:
         with:
           name: windows-x64
           path: |
-            dist/windows-x64
+            dist/windows-x64/*
+            !dist/windows-x64/*.jar
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
 
   package-linux-x64:
@@ -241,8 +248,10 @@ jobs:
         with:
           name: linux-x64
           path: |
-            dist/linux-x64
+            dist/linux-x64/*
+            !dist/linux-x64/*.jar
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
 
   package-mac-intel:
@@ -302,8 +311,10 @@ jobs:
         with:
           name: mac-intel
           path: |
-            dist/mac-intel
+            dist/mac-intel/*
+            !dist/mac-intel/*.jar
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
 
   release:
@@ -312,6 +323,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: read
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
       - validate-release
@@ -337,11 +349,10 @@ jobs:
           --tag "${{ github.ref_name }}"
           --body-output release-notes/java.md
 
-      - name: Download packaged artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
+      - name: Download exact candidate archives and verify GitHub SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_evidence.py fetch-classic release-assets source.json
 
       - name: Prepare release upload files
         run: |
@@ -368,6 +379,16 @@ jobs:
         shell: bash
         run: node scripts/sign_classic_update.mjs release-upload "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
 
+      - name: Verify persisted Classic signature and record exact byte digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/verify_classic_update.mjs release-upload "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          python scripts/release_evidence.py create release-upload classic source.json release-evidence.json
+
       - name: Attest Classic update artifacts
         uses: actions/attest@v4
         with:
@@ -385,6 +406,19 @@ jobs:
           test "${#files[@]}" -gt 0
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "$RELEASE_TITLE" --notes-file release-notes/java.md "${files[@]}"
+
+      - name: Verify published GitHub asset digests without downloading assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > published.json
+          python scripts/release_evidence.py verify-published release-evidence.json published.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classic-release-evidence
+          path: release-evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   release-manual-assets:
     name: Append assets to existing GitHub Release
@@ -465,16 +499,16 @@ jobs:
           ref: master
           fetch-depth: 1
 
-      - name: Download packaged artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
+      - name: Fetch published asset metadata only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > published.json
 
       - name: Generate download_links.json
         run: |
           ARGS=(
-            --assets-dir release-assets
+            --release-json published.json
             --tag "${{ steps.release.outputs.tag }}"
             --output download_links.json
             --merge-existing

@@ -68,8 +68,8 @@ def find_installer(assets: Iterable[Path], version: str, target_label: str, suff
     return None
 
 
-def match_assets(assets_dir: Path, version: str) -> list[AssetMatch]:
-    assets = list_assets(assets_dir)
+def match_assets(assets_dir: Path | list[Path], version: str) -> list[AssetMatch]:
+    assets = list_assets(assets_dir) if isinstance(assets_dir, Path) else assets_dir
     matches: list[AssetMatch] = []
 
     for platform_key, target_labels in PLATFORM_RULES.items():
@@ -84,7 +84,7 @@ def match_assets(assets_dir: Path, version: str) -> list[AssetMatch]:
 
 
 def build_links(
-    assets_dir: Path,
+    assets_dir: Path | list[Path],
     tag: str,
     repo: str = DEFAULT_REPO,
     existing_links: dict[str, str] | None = None,
@@ -114,7 +114,9 @@ def load_existing_links(path: Path | None) -> dict[str, str]:
 
 def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--assets-dir", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--assets-dir", type=Path)
+    source.add_argument("--release-json", type=Path)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--repo", default=DEFAULT_REPO)
     parser.add_argument("--output", required=True, type=Path)
@@ -122,7 +124,17 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     existing_links = load_existing_links(args.output) if args.merge_existing else {}
-    links = build_links(args.assets_dir.resolve(), args.tag, args.repo, existing_links)
+    if args.release_json:
+        released = json.loads(args.release_json.read_text(encoding="utf-8"))
+        if released.get("tag_name") != normalize_tag(args.tag) or released.get("draft") is not False:
+            raise ValueError("Unexpected published release identity")
+        names = [asset["name"] for asset in released["assets"]]
+        if len(set(names)) != len(names) or any(Path(n).name != n or n in ("", ".", "..") for n in names):
+            raise ValueError("Unsafe published asset names")
+        assets = [Path(n) for n in names if "-classic-update-" not in n]
+    else:
+        assets = args.assets_dir.resolve()
+    links = build_links(assets, args.tag, args.repo, existing_links)
     if not links:
         raise SystemExit("No release assets matched the expected CI naming convention")
 

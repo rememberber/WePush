@@ -7,6 +7,10 @@ on:
       - 'pom.xml'
       - 'scripts/package_classic_update.py'
       - 'scripts/sign_classic_update.mjs'
+      - 'scripts/verify_classic_update.mjs'
+      - 'scripts/release_evidence.py'
+      - 'scripts/test_release_evidence.py'
+      - 'next/scripts/ci-artifacts.py'
       - 'scripts/test_classic_update_package.py'
       - 'scripts/run_classic_ui_smoke.py'
       - 'scripts/generate_download_links.py'
@@ -21,6 +25,10 @@ on:
       - 'pom.xml'
       - 'scripts/package_classic_update.py'
       - 'scripts/sign_classic_update.mjs'
+      - 'scripts/verify_classic_update.mjs'
+      - 'scripts/release_evidence.py'
+      - 'scripts/test_release_evidence.py'
+      - 'next/scripts/ci-artifacts.py'
       - 'scripts/test_classic_update_package.py'
       - 'scripts/run_classic_ui_smoke.py'
       - 'scripts/generate_download_links.py'
@@ -51,7 +59,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Test Classic release update archive tooling
-        run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package
+        run: python -m unittest scripts.test_manage_releases scripts.test_generate_download_links scripts.test_collect_release_assets scripts.test_classic_update_package scripts.test_release_evidence
       - name: Test Classic and local AI bridge
         run: mvn -B -ntp test "-Djava.awt.headless=true"
       - name: Build native Swing smoke classpath

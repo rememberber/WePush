@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Test compact release evidence and strict archive source checks
+        run: python3 -m unittest scripts.test_release_evidence
       - name: Resolve and validate exact commit and unexpired CI artifacts
         id: exact
         env:
@@ -193,10 +195,10 @@ jobs:
           VERSION: ${{ needs.source.outputs.version }}
         shell: bash
         run: python3 next/scripts/ci-artifacts.py --version "$VERSION" download --group all --destination release-assets
-      - uses: actions/download-artifact@v4
-        with:
-          name: wepush-next-signed-plugins
-          path: signed-plugins
+      - name: Download verified signed plugin archive by exact run and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_evidence.py fetch-next-plugins signed-plugins plugins-source.json
       - name: Verify and add signed carrier assets without replacing CI files
         shell: bash
         run: |
@@ -253,6 +255,16 @@ jobs:
           done
           test "$(wc -l < SHA256SUMS)" -eq 27
           sha256sum --check SHA256SUMS
+      - name: Record exact signed candidate byte digests and source plan
+        env:
+          WEPUSH_CI_ARTIFACT_PLAN: ${{ needs.source.outputs.plan }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'if(JSON.parse(require("fs").readFileSync("release-assets/release-metadata.json")).commit !== process.env.GITHUB_SHA) process.exit(1)'
+          python3 -c 'import os,json; p=json.loads(os.environ["WEPUSH_CI_ARTIFACT_PLAN"]); p["signed_plugins"]=json.load(open("plugins-source.json")); json.dump(p,open("source.json","w"))'
+          python3 scripts/release_evidence.py create release-assets next source.json release-evidence.json
       - name: Attest official release assets
         uses: actions/attest@v4
         with:
@@ -280,3 +292,15 @@ jobs:
             --title "$title" \
             --notes-file "$notes" \
             release-assets/*
+      - name: Verify published GitHub asset digests without downloading assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > published.json
+          python3 scripts/release_evidence.py verify-published release-evidence.json published.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-release-evidence
+          path: release-evidence.json
+          if-no-files-found: error
+          retention-days: 30
